@@ -15,7 +15,7 @@ try {
   await home.run('window.pilot.send("home:done")'); await sleep(900); await bar.picture('20-bar');
   check('the bar opens ready to type', (await bar.run('document.activeElement?.id')) === 'ask', await bar.run('document.activeElement?.id || document.activeElement?.tagName'));
   // With no key, a task must end in a plain explanation, never in silence.
-  await bar.run('window.pilot.send("bar:submit","open the calendar")'); await sleep(1200); await bar.picture('21-no-key');
-  check('a missing key is explained', /API key/.test(await bar.run('document.querySelector(".say")?.innerText ?? ""')));
+  await bar.run('window.pilot.send("bar:submit","summarize this page in three points")'); await sleep(1200); await bar.picture('21-no-key');
+  const said = await bar.run('document.querySelector(".say")?.innerText ?? ""'); check('a missing key is explained', /API key/.test(said), said);
 } catch (e) { check('ran to the end', false, e.message); }
 await app.end();

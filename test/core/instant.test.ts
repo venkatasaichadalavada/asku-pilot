@@ -24,3 +24,9 @@ test('heavy work is told from light', () => { for (const t of ['design a poster'
 test('settings, and what people really said', () => {
   assert.equal(does('So where is the settings icon'), 'settings'); assert.equal(does('open Asku settings'), 'settings'); assert.equal(does('search for YouTube'), 'url https://www.youtube.com youtube'); assert.equal(does('Can you open safari'), 'app Safari');
 });
+test('a search right after a browser', () => {
+  assert.equal(does('open safari and search for YouTube'), 'app Safari > url https://www.youtube.com YouTube');
+  assert.equal(does('Open chrome and search for best shoes'), 'app Google Chrome > url https://www.google.com/search?q=best%20shoes the web');
+  assert.equal(does('open youtube and search for Telugu songs'), 'url https://www.youtube.com/results?search_query=Telugu%20songs YouTube');
+  for (const t of ['search for 2026 music', 'open safari and search for my passport in finder', 'open notes and search for milk']) assert.equal(instant(t, { apps: ['Safari', 'Notes'], mac: true }), null, t);
+});

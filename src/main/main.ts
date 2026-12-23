@@ -1,4 +1,5 @@
 import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell, type BrowserWindow } from 'electron';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
@@ -84,7 +85,7 @@ function start(): void {
   on('bar:over', (over: boolean) => bar.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:over', (over: boolean) => overlay.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:clear', () => pilot.clear());
-  on('bar:settings', (page: string) => { if (page.startsWith('allow:')) void allow(page.slice(6)); else showHome(String(page || 'General')); });
+  on('bar:settings', (page: string) => { showHome(page.startsWith('allow:') ? 'access' : String(page || 'General')); });
   pilot.onSettings = () => showHome('General');
   on('bar:drag', (dx: number | null) => {
     if (dx !== null) { dragFrom ??= bar.getBounds().x; bar.setPosition(Math.round(dragFrom + dx), bar.getBounds().y); return; }
@@ -127,6 +128,17 @@ function start(): void {
     }
     return p;
   }
+  /**
+   * macOS ties a permission to the signature of the copy that got it. After another copy is installed the switch still
+   * shows on but no longer counts. This forgets Asku Pilot's own entries, and only those, so macOS can ask again.
+   */
+  handle('permissions:renew', async () => {
+    const now = await helper.call('permissions') as Record<string, string>;
+    if (!isMac || !app.isPackaged) return now;
+    const off = ([['screen', 'ScreenCapture'], ['control', 'Accessibility']] as const).filter(([k]) => now[k] !== 'granted');
+    for (const [, service] of off) await new Promise<void>((done, fail) => execFile('/usr/bin/tccutil', ['reset', service, 'com.rentuku.askupilot'], (e) => (e ? fail(new Error('macOS would not clear the old permission. Remove Asku Pilot from the list in System Settings with the minus button, then add it again.')) : done())));
+    return off[0] ? allow(off[0][0]) : now;
+  });
   handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), chip: (cpus()[0]?.model ?? '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/g, '').replace(/\s+/g, ' ').trim(), hasKey: store.hasKey(), log: store.log }));
   handle('settings:set', (c: Partial<Settings>) => { change(c); return store.settings; });
   handle('key:check', async (p: ProviderId, key: string, base?: string) => { const models = await listModels(connection(p, String(key).trim(), base)); return { models }; });

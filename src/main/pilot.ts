@@ -194,7 +194,7 @@ export class Pilot {
     }
     const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: who.provider === 'local' ? 0 : result.cost };
     const off = result.outcome === 'failed' ? /^(Screen recording|Accessibility) is off/.exec(result.reply)?.[1] : null;
-    if (off) this.set({ ...common, mode: 'problem', problem: { title: off === 'Accessibility' ? 'I can’t click and type yet' : 'I can’t see your screen yet', text: `Turn on Asku Pilot in System Settings, under ${off === 'Accessibility' ? 'Accessibility' : 'Screen Recording'}. If it is already on, turn it off and on again.`, page: `allow:${off === 'Accessibility' ? 'control' : 'screen'}` } });
+    if (off) this.set({ ...common, mode: 'problem', problem: { title: off === 'Accessibility' ? 'I can’t click and type yet' : 'I can’t see your screen yet', text: `Turn on Asku Pilot in System Settings, under ${off === 'Accessibility' ? 'Accessibility' : 'Screen Recording'}. If it is already on, choose Fix it on the next page.`, page: `allow:${off === 'Accessibility' ? 'control' : 'screen'}` } });
     else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });

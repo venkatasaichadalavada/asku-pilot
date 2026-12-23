@@ -6,8 +6,11 @@ export const dangling = /(^|\s)(open|play|find|search|look|go|for|to|the|a|an|an
  * sentence that is not finished gets time to think. Everything else gets a comfortable pause.
  */
 export function pauseAfter(said: string, complete: boolean): number {
-  if (dangling.test(said)) return 6000;
+  const text = said.trim(), words = text.split(/\s+/).length;
+  // A whole answer by itself: "yes", "stop", "go on".
+  if (/^(yes|no|stop|cancel|continue|go on|ok(ay)?)[.!…]*$/i.test(text)) return 600;
+  if (dangling.test(text)) return 6000;
   if (complete) return 450;
   // A short beginning often has more to come: "make a poster", then for what.
-  return said.trim().split(/\s+/).length <= 5 && !/^(yes|no|stop|cancel|continue|go on|done|ok(ay)?|thanks|thank you)\b/i.test(said.trim()) ? 2700 : /^(yes|no|stop|cancel|continue|go on|ok(ay)?)\b/i.test(said.trim()) && said.trim().split(/\s+/).length <= 3 ? 600 : 2300;
+  return words <= 5 ? 2700 : 2300;
 }

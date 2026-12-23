@@ -310,7 +310,8 @@ final class Eyes {
         shot.wait()
         switch picture {
         case .success(let i): out["image"] = i
-        case .failure(let f): throw f
+        // Without a picture Asku can still work from the list of controls, so only having neither is an error.
+        case .failure(let f): if f.code != "permission" || (out["elements"] as? [JSON] ?? []).isEmpty { throw f }
         case nil: break
         }
         out["ms"] = ms

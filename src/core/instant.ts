@@ -77,6 +77,14 @@ export function instant(words: string, k: Known): Quick[] | null {
   // "Open calculator and work out 48 times 17": the sum also goes into the app they asked for.
   const work = /^(?:please )?(?:calculate|work out|compute|do|solve|type)?\s*(.+?)[.!]?$/i.exec(m[2]!.trim()), opened = first[0]!, v = work ? sum(work[1]!) : null;
   if (v !== null && opened.do === 'app' && /calculator/i.test(opened.name)) return [...first, { do: 'keys', keys: 'esc', say: '' }, { do: 'type', text: toKeys(work![1]!), enter: true }, { do: 'say', text: `${work![1]!.trim()} = ${v.toLocaleString('en-US', { maximumFractionDigits: 10 })}` }];
+  // "Open Brave and search for shoes": a search right after a browser or YouTube has only one place to go.
+  const find = /^(?:please )?(?:search|look|find)(?: for)?\s+(.+?)[.!?]?$/i.exec(m[2]!.trim());
+  if (find && !/ (?:on|in|and|then) /i.test(` ${find[1]} `)) {
+    const site = sites[find[1]!.toLowerCase()];
+    if (opened.do === 'url' && opened.name === 'youtube') return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(find[1]!)}`, name: 'YouTube' }];
+    if (opened.do === 'app' && browsers.test(opened.name)) return [...first, { do: 'url', url: site ?? `https://www.google.com/search?q=${q(find[1]!)}`, name: site ? find[1]! : 'the web' }];
+  }
   const rest = instant(m[2]!, k); return rest && [...first, ...rest];
 }
+const browsers = /^(safari|google chrome|brave browser|firefox|microsoft edge|arc|opera|vivaldi|chromium|duckduckgo)$/i;
 const toKeys = (t: string) => t.toLowerCase().replace(/,(?=\d{3})/g, '').replace(/\b(multiplied by|times|into|x)\b|×/g, '*').replace(/\b(divided by|over)\b|÷/g, '/').replace(/\bplus\b/g, '+').replace(/\bminus\b/g, '-').replace(/ ?(%|percent) of/g, '%*').replace(/\s+/g, '');
