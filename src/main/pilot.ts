@@ -794,12 +794,14 @@ export class Pilot {
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
       const vouched = w.shop === 'bestbuy' && /_facet=Condition/.test(decodeURIComponent(w.url)), fits = (o: Offer) => (w.by === 'fit' || o[w.by] !== null) && within(w, vouched ? { ...o, said: true } : o);
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0, front = 0, twice = false; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
-      let until = Date.now() + 7000, seen = 0, nudged = 0;
+      const opened = Date.now(); let until = opened + 7000, seen = 0, nudged = 0;
       for (; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
         const now = await look();
         if (!now) {
           // A shop that has never seen this browser may send it to its front page first. The second time the search opens.
           if (last || twice) continue; const at = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] });
+          // Some shops keep a browser they don't know waiting on an empty page for most of a minute.
+          if (atStore(w.shop, w.store, at) && at.elements.length < 60 && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); front = 0; continue; }
           if (!atStore(w.shop, w.store, at) || !/^(?:https?:\/\/)?[^/]+\/?$/.test(addressOf(at.elements)) || at.elements.length < 60) { front = 0; continue; }
           front ||= Date.now(); if (Date.now() - front > 1200) { twice = true; await this.openPage(w.url); until = Date.now() + 7000; } continue;
         }
@@ -818,7 +820,7 @@ export class Pilot {
       // Sorted by the shop, a page can begin with things that only mention it, or with none that keep to the limit.
       const plain = async () => { if (again || w.by === 'fit') return false; const url = new URL(w.url), bare = new URL(sorted(w.shop, w.url, {})); for (const k of ['s', 'sort', '_sop', 'sp']) bare.searchParams.delete(k); return url.href !== bare.href && this.openBest(words, { ...w, url: bare.href }, true); };
       if (!list.length && w.must && last) { this.tell(`**I don’t see “${w.what}” as ${w.must} on ${name}.** The search is open, so you can look at the others.`); return true; }
-      if (!last && w.buy && Object.hasOwn(shopName, w.shop)) { this.tell(`**${name} didn’t show the search for “${w.what}”.** Nothing is in the cart. Ask me once more, or look at the page.`); return true; }
+      if (!last && w.buy && Object.hasOwn(shopName, w.shop)) { const reply = `**${name} didn’t show the search for “${w.what}”.** Nothing is in the cart. Ask me once more, or look at the page.`, ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'failed', reply, steps: [{ text: `Searching ${name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; }
       if (!list.length) return (w.buy || w.by === 'fit') && !Object.hasOwn(shopName, w.shop) ? this.viaWeb(words, w, started) : plain();
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
@@ -826,7 +828,7 @@ export class Pilot {
       // Sorted by price, or taking the first that fits, what comes further down can't win.
       const known = () => w.by === 'fit' ? alike(w.what, list).length > 0 : w.by === 'price' && !again && Object.hasOwn(shopName, w.shop) && alike(w.what, list).length > 0;
       const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
-      for (let k = 0, none = 0, held = 0; !known() && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
+      for (let k = 0, none = 0, held = 0; !known() && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - (seen || started) < 9000 && !stopped(); k++) {
         // Somebody else's window may be in front by now. Only the shop is scrolled.
         const back = held ? await look() : last; if (!back) { held++; await sleep(230); continue; } last = back;
         const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 });
