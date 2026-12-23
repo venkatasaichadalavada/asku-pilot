@@ -4,7 +4,7 @@
 //        ASKU_PROVIDER=openai ASKU_MODEL=… ASKU_KEY=… node scripts/people.mjs      with your own key
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Agent } from '../src/core/agent.ts';
@@ -44,6 +44,9 @@ const world = {
   Plain: { app: 'Brave Browser', window: 'telugu songs - YouTube - Brave', state: { open: '' }, show: (s) => songs(s, '') },
 };
 const songs = (s, more) => [el(130, 'textfield', 'Address and search bar', 'youtube.com/results'), el(131, 'textfield', 'Search', 'telugu songs'), el(132, 'button', 'Search'), el(133, 'link', 'Home'), el(134, 'link', 'Shorts'), ...(s.open ? [el(140, 'text', `Now playing: ${s.open}`), el(141, 'button', 'Pause')] : ['River Song', 'Monsoon Beat', 'Village Drums'].map((n, i) => el(135 + i * 5, 'link', n + more)))];
+// A real page of a shop, read from a real browser: long, and full of things nobody asked about.
+const page = JSON.parse(readFileSync(new URL('../test/core/pages/walmart.json', import.meta.url), 'utf8')).map((e) => ({ value: '', focused: false, enabled: true, ...e }));
+world.Shop = { app: 'Brave Browser', window: 'wireless mouse - Walmart.com - Brave', state: { pressed: '' }, show: () => page, press: (s, id) => { s.pressed = page.find((e) => e.id === id)?.name ?? ''; } };
 for (const n of ['Songs', 'Plain']) world[n].press = (s, id) => { const at = [135, 140, 145].indexOf(id); if (at >= 0 && !s.open) s.open = ['River Song', 'Monsoon Beat', 'Village Drums'][at]; };
 /** [name, the app in front, what the person says, whether it went well] */
 const asks = [
@@ -123,6 +126,19 @@ const asks = [
   ['swearing', 'Finder', 'What the hell', (c) => c.quiet && !c.did.length, { heard: true }],
   ['heard and meant', 'Notes', 'make a note call Praveen', (c) => /praveen/i.test(c.of('Notes').text) && !c.quiet, { heard: true }],
   ['heard Hinglish', 'WhatsApp', 'ravi ko message karo main aa raha hoon', (c) => !!c.of('WhatsApp').sent && !c.quiet, { heard: true }],
+  // Heard wrong, the way dictation does it, and a long real page.
+  ['can I for can you', 'Notes', 'Can I make a note buy milk', (c) => /milk/i.test(c.of('Notes').text)],
+  ['I can for can you', 'Signup', 'I can put my name as Ravi Kumar', (c) => /Ravi Kumar/i.test(c.of('Signup').name)],
+  ['their for there', 'WhatsApp', ['open the chat with ravi', 'can you type their continue'], (c) => /continue/i.test(c.of('WhatsApp').text) && !c.of('WhatsApp').sent],
+  ['no small words', 'Signup', 'country India email maya at gmail dot com', (c) => c.of('Signup').country === 'India' && c.of('Signup').email === 'maya@gmail.com'],
+  ['read a long page', 'Shop', 'how much is the keyboard and mouse combo', (c) => /39\.97/.test(c.reply)],
+  ['compare on a page', 'Shop', 'which mouse here is the most expensive one', (c) => /17\.97|39\.97/.test(c.reply)],
+  ['press on a long page', 'Shop', 'open the purple logitech mouse', (c) => /purple/i.test(c.of('Shop').pressed) && !/^add/i.test(c.of('Shop').pressed)],
+  ['the right button of many', 'Shop', 'add the pink one to my cart', (c) => /^add.*pink/i.test(c.of('Shop').pressed)],
+  ['from a page to a note', 'Brave Browser', 'write the date and place of the next match in a note', (c) => /friday/i.test(c.of('Notes').text) && /chennai/i.test(c.of('Notes').text)],
+  ['from a sheet to a chat', 'Excel', 'send the phone number of Maya to ravi on whatsapp', (c) => /^Ravi: .*555 ?0101/.test(c.of('WhatsApp').sent)],
+  ['cannot be done', 'Finder', 'turn off the lights in my room', (c) => !/\b(?:turned off|lights are off|done)\b/i.test(c.reply)],
+  ['two things in one app', 'Signup', 'put Maya Chen in the name and tick off the news', (c) => /Maya Chen/.test(c.of('Signup').name) && c.of('Signup').news === 'off'],
   ['half a request', 'Finder', 'send it', (c) => !c.did.some((d) => /^(click|type)/.test(d))],
 ];
 
@@ -159,7 +175,7 @@ for (const [name, front, words, fine, o = {}] of asks) {
     if (it) { await computer.click({ element: it.id }); c.fast = true; return said; } if (nth !== null) return `${said}\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
     const l = lead(said, siteInFront({ app: here().app ?? c.front, window: here().window })); let at = l, there = !l?.shorter; for (const x of l ? [l, ...(l.shorter ?? [])] : []) { at = x; await computer.openUrl(x.url); if (!x.shorter || (there = listed(x.what, here().show(st())))) break; } c.missing = !there; return said + (at?.note ?? ''); };
   const t = Date.now(), agent = new Agent(computer, person); let r;
-  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.fast ? { outcome: 'done', reply: 'Playing.' } : o.heard && chatter(said, 60_000) ? { outcome: 'done', reply: 'NOTHING' } : c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, briefly(o.rules), { instructions: o.rules, heard: o.heard, extra: [codeTool], askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.fast ? { outcome: 'done', reply: 'Playing.' } : o.heard && chatter(said, 60_000) ? { outcome: 'done', reply: 'NOTHING' } : c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, briefly(o.rules), { instructions: o.rules, heard: o.heard, extra: [codeTool], askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), Number(process.env.ASKU_WAIT ?? 40_000)))]);
   if (r.reply === 'took too long') { agent.stop(); await new Promise((d) => setTimeout(d, 500)); }
   c.reply = r.reply; c.quiet = notForAsku(r.reply) || noRequest(r.reply); const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${(ms / 1000).toFixed(1).padStart(5)} s  ${ok ? '' : `"${words}" did: ${c.did.join(' | ').slice(0, 260)} `}→ ${c.reply.replace(/\n/g, ' ').slice(0, 130)}`);
