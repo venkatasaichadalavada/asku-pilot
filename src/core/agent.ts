@@ -491,7 +491,9 @@ export class Agent {
     // Excel's little Go To window can take a moment. Typed too early, the place would land in a cell.
     const asks = async (open: boolean, ms: number) => { for (const end = Date.now() + ms; ;) { if (/^go to\b/i.test((await pc.look({ image: false })).window.trim()) === open) return true; if (Date.now() > end) return false; await sleep(80, c.signal); } };
     if (sheets) await sleep(260, c.signal); else if (!(await asks(true, 1200))) await sleep(200, c.signal);
-    await pc.type(step.name!.split(':')[0]!.toUpperCase()); await pc.key('enter'); await sleep(220, c.signal);
+    // Letters sent to the window alone can miss its box, so they go to the box itself.
+    const box = sheets ? undefined : (await pc.look({ image: false })).elements.find((e) => e.role === 'textfield' && /^reference/i.test(e.name.trim()));
+    await pc.type(step.name!.split(':')[0]!.toUpperCase(), box?.id); await pc.key('enter'); await sleep(220, c.signal);
     if (!sheets && !(await asks(false, 1200))) { await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
     for (const row of rows) {
       for (const [i, value] of row.entries()) {
@@ -505,6 +507,11 @@ export class Agent {
     }
     this.drafting = false;
     await sleep(150, c.signal);
+    // "Done" has to be true: where the sheet can be read, the first value has to be in it.
+    const first = rows.flat().find((v) => /^[\p{L} ]{2,}$/u.test(v.trim()))?.trim(); if (!first || sheets) return;
+    let seen: Snapshot['elements'] = []; const there = () => seen.some((e) => e.role === 'cell' && e.value?.trim().toLowerCase().includes(first.toLowerCase()));
+    for (let i = 0; i < 4; i++) { seen = (await pc.look({ image: false })).elements; if (there() || !seen.some((e) => e.role === 'cell')) return; await sleep(150, c.signal); }
+    throw new StepProblem(`the sheet does not show “${first}” in ${step.name}. Nothing may have been written.`);
   }
 
   /** Sets one field of a form the way its kind needs, and makes sure a choice really took. */
