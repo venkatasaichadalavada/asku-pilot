@@ -615,7 +615,7 @@ namespace AskuPilot
             Native.PeekMessage(out msg, IntPtr.Zero, 0, 0, 0);
             threadId = Native.GetCurrentThreadId();
             IntPtr front = Native.GetForegroundWindow();
-            if (front != IntPtr.Zero) frontPid = Apps.RealPid(front);
+            if (front != IntPtr.Zero) { frontPid = Apps.RealPid(front); Apps.WasFront(front); }
             frontHook = Native.SetWinEventHook(3, 3, IntPtr.Zero, frontProc, 0, 0, 2);
             Hook();
             Native.SetTimer(IntPtr.Zero, UIntPtr.Zero, 30000, IntPtr.Zero);
@@ -729,6 +729,7 @@ namespace AskuPilot
         static void OnFront(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint t, uint time)
         {
             if (hwnd == IntPtr.Zero) return;
+            Apps.WasFront(hwnd);
             // Finding the name reads files, so it happens on the event thread, not here.
             Wire.Later(delegate
             {
@@ -842,11 +843,33 @@ namespace AskuPilot
             return list;
         }
 
+        // Windows in the order they were last in front, newest last.
+        static readonly List<IntPtr> recent = new List<IntPtr>();
+
+        public static void WasFront(IntPtr hwnd)
+        {
+            lock (recent)
+            {
+                recent.Remove(hwnd);
+                recent.Add(hwnd);
+                if (recent.Count > 16) recent.RemoveAt(0);
+            }
+        }
+
         // The window the person is working in, never one that belongs to the assistant.
         public static IntPtr FrontWindow(HashSet<uint> excluded)
         {
             IntPtr fg = Native.GetForegroundWindow();
             if (fg != IntPtr.Zero && Native.IsWindowVisible(fg) && !Excluded(fg, excluded)) return fg;
+            // While the assistant has the keyboard, the person's window is the one they came from. Stacking order
+            // would give a window that is merely kept on top.
+            List<IntPtr> before;
+            lock (recent) before = new List<IntPtr>(recent);
+            for (int i = before.Count - 1; i >= 0; i--)
+            {
+                IntPtr h = before[i];
+                if (Native.IsWindowVisible(h) && !Native.IsIconic(h) && !Native.IsCloaked(h) && !IsShell(h) && !Excluded(h, excluded) && Native.TitleOf(h).Length > 0) return h;
+            }
             foreach (IntPtr h in TopLevel())
             {
                 if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || Native.IsCloaked(h) || IsShell(h)) continue;

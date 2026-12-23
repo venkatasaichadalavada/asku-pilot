@@ -25,6 +25,9 @@ export class Pilot {
   private task = '';
   private typing = false;
   private startedAt = 0;
+  /** The app the person was last in, other than Asku. */
+  private front = 0;
+  private releasing = false;
   private hideCursor: NodeJS.Timeout | null = null;
   private settleApproval: ((r: { yes: boolean; words: string }) => void) | null = null;
   private settleQuestion: ((answer: string) => void) | null = null;
@@ -36,6 +39,8 @@ export class Pilot {
     this.agent = new Agent(this.computer(), this.person());
     let lastEscape = 0;
     helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
+    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) this.front = Number(e.pid); });
+    helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
     helper.on('user_input', (e) => this.touched(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
     helper.on('speech_level', (e) => this.send(this.bar, 'bar:level', e.level));
@@ -177,9 +182,13 @@ export class Pilot {
   /** Keys go to whoever has the keyboard, so the bar lets go of it while Asku types. */
   private async releaseKeyboard(): Promise<void> {
     if (!this.bar.isFocused()) return;
+    const back = this.front;
+    this.releasing = true;
     this.bar.setFocusable(false);
     if (isMac) { this.bar.hide(); this.bar.showInactive(); } else this.bar.blur();
-    try { const { apps } = await this.helper.call<{ apps: { pid: number; front: boolean }[] }>('apps'); const f = apps.find((a) => a.front && a.pid !== process.pid); if (f) await this.helper.call('focus', { pid: f.pid }); } catch { /* the next step says so */ }
+    // Without this, Windows gives the keyboard to whichever window is on top, which may not be the one the person came from.
+    if (back) await this.helper.call('focus', { pid: back }).catch(() => { /* the app has closed; the next step says so */ });
+    this.releasing = false;
     this.bar.setFocusable(true);
   }
   private takeKeyboardBack(): void { if (this.typing && this.store.settings.keepTyping) { this.bar.focus(); this.bar.webContents.focus(); } }
