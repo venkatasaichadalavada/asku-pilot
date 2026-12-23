@@ -158,10 +158,12 @@ try {
     $r = Call 'type' @{ element = $field.id; text = $text }
     $s = Look
     Check 'type into a field' ((Find $s 'textfield').value -ceq $text) "$(Failure $r) got '$((Find $s 'textfield').value)'"
-    $r = Call 'key' @{ keys = 'ctrl+a' }
+    # Old text boxes like this one ignore ctrl+a, so the text is selected with shift+home.
+    [void](Call 'key' @{ keys = 'shift+home' })
+    $r = Call 'key' @{ keys = 'ctrl+x' }
     $r2 = Call 'type' @{ text = 'replaced' }
     $s = Look
-    Check 'key ctrl+a, then type over it' ((Find $s 'textfield').value -ceq 'replaced') "$(Failure $r)$(Failure $r2) got '$((Find $s 'textfield').value)'"
+    Check 'shortcuts, then type again' ((Find $s 'textfield').value -ceq 'replaced') "$(Failure $r)$(Failure $r2) got '$((Find $s 'textfield').value)'"
 
     # ---- Clicking. The button's id is from the first snapshot and must still work.
     $r = Call 'click' @{ element = $button.id; button = 'left'; count = 1; restorePointer = $true }

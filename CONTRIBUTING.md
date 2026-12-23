@@ -12,7 +12,7 @@ Follow "Build from source" in the [README](README.md), then read [docs/architect
 | `npm run check` | Types and the tests of the agent, safety rules and providers. No screen needed |
 | `npm run smoke` | Opens the built app with a throwaway profile, visits every page and saves pictures in `smoke/` |
 | `npm run test:helper` | The native helper against a small test window |
-| `npm run test:tasks` | Mac only: whole tasks in the test window, with a scripted model |
+| `npm run test:tasks` | Whole tasks in the test window, with a scripted model |
 
 The last two use the real mouse and keyboard for up to a minute. On a Mac, the terminal you run them from needs Screen
 Recording and Accessibility.

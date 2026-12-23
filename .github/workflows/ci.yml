@@ -28,6 +28,13 @@ jobs:
       - name: Open the app and take its picture
         if: always()
         run: node scripts/smoke.mjs
+      - name: Run whole tasks in a test window
+        if: always()
+        run: npm run test:tasks
+      - name: Package the installer
+        run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-installer, path: release/*.exe }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: windows-pictures, path: smoke/, if-no-files-found: ignore }

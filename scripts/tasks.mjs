@@ -1,6 +1,6 @@
-// Whole tasks on a real Mac desktop: a scripted model answers over HTTP, and the app works in the test bench window.
-// Needs Screen Recording and Accessibility for the program that runs it. Takes about 30 seconds and uses the mouse and keyboard.
-import { spawn, spawnSync } from 'node:child_process';
+// Whole tasks on a real desktop: a scripted model answers over HTTP, and the app works in the test bench window.
+// On a Mac the program that runs it needs Screen Recording and Accessibility. Takes about 30 seconds and uses the mouse and keyboard.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { check, sleep, startApp, until } from './drive.mjs';
 
@@ -28,7 +28,10 @@ const server = createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 
-const bin = 'native/mac/bin/test-bench', bench = spawn(bin, [], { env: { ...process.env, BENCH_SECONDS: '55' }, stdio: 'ignore' });
+const mac = process.platform === 'darwin', bin = mac ? 'native/mac/bin/test-bench' : 'native\\win\\bin\\test-bench.exe';
+if (mac) execFileSync('swiftc', ['-swift-version', '5', 'native/mac/TestBench.swift', '-o', bin], { stdio: 'inherit' });
+else execFileSync(`${process.env.WINDIR}\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe`, ['/nologo', '/target:winexe', `/out:${bin}`, '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', 'native\\win\\TestBench.cs'], { stdio: 'inherit' });
+const bench = spawn(bin, [], { env: { ...process.env, BENCH_SECONDS: '55' }, stdio: 'ignore' });
 await sleep(900);
 const app = startApp({ ready: true, provider: 'custom', model: 'scripted', customBase: `http://127.0.0.1:${server.address().port}/v1`, speed: process.argv[2] ?? 'balanced' });
 try {

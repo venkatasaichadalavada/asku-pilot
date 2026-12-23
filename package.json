@@ -25,7 +25,7 @@
     "test:helper": "node scripts/test-helper.mjs",
     "check": "npm run typecheck && npm test",
     "package": "npm run build && electron-builder --publish never",
-    "test:tasks": "swiftc -swift-version 5 native/mac/TestBench.swift -o native/mac/bin/test-bench && node scripts/tasks.mjs",
+    "test:tasks": "node scripts/tasks.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
