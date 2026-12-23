@@ -6,7 +6,7 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 
 | When | What | Where to |
 |---|---|---|
-| A task runs with an API key | Your request, a picture of the display you are using, and the names and contents of the controls on it. This repeats after each group of steps | The provider you chose, under its own terms |
+| A task runs with an API key | Your request, a picture of the display you are using, the names and contents of the controls on it, your own instructions, and what Asku knows about you. This repeats after each group of steps | The provider you chose, under its own terms |
 | A task runs with a model on your computer | Nothing | |
 | You speak, on a Mac | Your voice, only for languages your Mac cannot turn into text by itself | Apple |
 | You speak, on Windows | Nothing. Windows does it on the computer | |
@@ -18,8 +18,8 @@ the microphone. It then stays on, also after a restart, until you turn it off or
 
 ## What is left out
 
-* Apps on your blocked list, and password managers, are not looked at while they are the app in front. A picture covers
-  a whole display, so close or move a blocked app's window if it is visible behind another one.
+* Apps on your blocked list, and password managers, are not looked at while they are the app in front, and their windows are
+  left out of the pictures of your screen.
 * What is in a password field is never read.
 
 ## What Asku learns about you
@@ -33,7 +33,8 @@ Instructions.
 
 Asku never uses the camera himself. "Open the camera" opens the computer's own camera app, and Asku looks at its window. Faces
 and hands are found on your computer by two small models that come with the app. Asku follows where a face is; he does not
-recognize whose it is. The picture is never saved and never sent, also not to the model you chose. Names, captions and scores
+recognize whose it is. The camera picture is not saved, and finding faces and hands sends nothing. But if you give Asku a task that needs an online model
+while the camera app is open, the picture of your screen for that task shows the camera window too. Names, captions and scores
 are gone when you close the camera app.
 
 ## What is kept on your computer
