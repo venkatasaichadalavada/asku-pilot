@@ -2,6 +2,8 @@
 <h1 align="center">Asku Pilot</h1>
 <p align="center">Say it or type it, and Asku does it on your computer.<br>Free and open source, for macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
 
+<p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku resting, working, asking before he sends, and answering"></p>
+
 Asku is a small head in a glass circle at the top of your screen. Tell him what you want done and he opens the apps,
 clicks, types and scrolls for you, while you watch. He answers in text, right on the screen.
 

@@ -52,21 +52,21 @@ try {
     took.push(performance.now());
   };
   await say('save my name'); await sleep(350); await bar.picture('31-working'); await overlay.picture('32-pointer');
-  check('fills a form and presses Save', await sees(/Saved as Maya Chen/, 9000), `${Math.round(performance.now() - took.at(-1))} ms, ${await said()}`); await bar.picture('33-reply');
+  check('fills a form and presses Save', await sees(/Saved as Maya Chen/, 9000), `${Math.round(performance.now() - took.at(-1))} ms, ${await said()}`); await sleep(400); await bar.picture('33-reply');
   const seen = () => { if (/did not|unsent/.test(plan.at(-1)())) console.log(`note  what the model was told: ${screenText.slice(0, 900)}`); };
   seen();
 
-  await say('send it'); check('stops before sending', await sees(/\bSend\b[\s\S]*Don’t/, 6000), await said()); await bar.picture('34-approve');
+  await say('send it'); check('stops before sending', await sees(/\bSend\b[\s\S]*Don’t/, 6000), await said()); await sleep(400); await bar.picture('34-approve');
   await bar.run('document.querySelector("[data-act=no]").click()'); check('a no leaves it unsent', await sees(/Left unsent/, 6000), await said());
   await say('send it'); await sees(/\bSend\b[\s\S]*Don’t/, 6000); await bar.run('document.querySelector("[data-act=yes]").click()'); check('a yes sends it', await sees(/^Sent\./, 6000), await said()); seen();
 
-  await say('which one'); check('asks a question', await sees(/Which list/, 6000)); await bar.picture('35-ask');
+  await say('which one'); check('asks a question', await sees(/Which list/, 6000)); await sleep(400); await bar.picture('35-ask');
   await bar.run('document.querySelector("[data-answer=Home]").click()'); check('uses the answer', await sees(/picked Home/, 6000), await said());
 
   await say('show me how to save'); check('draws on the screen', await until(() => overlay.run('document.querySelectorAll(".note,.ring").length'), 6000) === 2); await sleep(1300); await overlay.picture('36-drawing');
 
   await say('take your time'); await sees(/Waiting/, 5000); await sleep(900); spawnSync(bin, ['--nudge']);
-  check('lets go when the person moves the mouse', await sees(/You have control/, 2500), await said()); await bar.picture('37-paused');
+  check('lets go when the person moves the mouse', await sees(/You have control/, 2500), await said()); await sleep(400); await bar.picture('37-paused');
   await bar.run('document.querySelector("[data-act=resume]")?.click()'); check('carries on after Continue', await sees(/Finished waiting/, 9000), await said());
 
   await say('take your time'); await sees(/Waiting/, 5000); await sleep(900); const t = performance.now(); spawnSync(bin, ['--escape']);
