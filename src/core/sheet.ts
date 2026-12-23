@@ -4,13 +4,32 @@ import type { ScreenElement, Step } from './types.ts';
 type Cell = Pick<ScreenElement, 'role' | 'name' | 'value'>;
 export const inSheet = (app: string, window: string) => /\bexcel\b|google sheets/i.test(`${app} ${window}`);
 const at = (list: Cell[]) => list.filter((e) => e.role === 'cell' && e.value?.trim()).flatMap((e) => { const m = /^\$?([A-Z]{1,2})\$?(\d{1,6})$/.exec(e.name.trim()); return m ? [{ column: m[1]!, row: Number(m[2]), value: e.value.trim() }] : []; });
+const place = (name: string) => { const m = /^\$?([A-Z]{1,3})\$?(\d{1,7})$/.exec(name.trim()); return m ? { column: m[1]!, row: Number(m[2]) } : null; };
+/** The cells on the screen, also empty ones where the program names those. */
+const named = (list: Cell[]) => list.flatMap((e) => { const p = e.role === 'cell' ? place(e.name) : null; return p ? [{ ...p, blank: !e.value?.trim() }] : []; });
+/** Scrolled down, the first row is out of sight and may well hold something. */
+const topHidden = (list: Cell[]) => { const all = named(list); return all.length > 0 && !all.some((c) => c.row === 1); };
+/** The last row on the screen when the list goes on to the bottom of it, so the rows below may be full too. Only known where empty cells are named. */
+const goesOn = (list: Cell[]) => { const all = named(list), last = Math.max(0, ...all.map((c) => c.row)); return last > 8 && all.some((c) => c.blank) && all.some((c) => c.row === last && !c.blank) ? last : Infinity; };
+/** The book's own name, without "Edited", "Saved" or "Excel" after it. */
+export const bookOf = (window: string) => window.trim().split(/\s+[-–—•]\s+/)[0]!.replace(/\.xl\w+$/i, '').toLowerCase();
+/** A written word the sheet does not show, or null when it is there or can't be told: far down, or on a page too full to read whole. */
+export function missing(first: string, rows: string[][], seen: Cell[]): string | null {
+  const from = place(first.split(':')[0]!.toUpperCase()), cells = seen.filter((e) => e.role === 'cell'); if (!from || !cells.length) return null;
+  const number = (c: string) => [...c].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0), spot = (c: string, r: number) => `${number(c)}:${r}`;
+  const at = new Map(cells.flatMap((e) => { const p = place(e.name); return p ? [[spot(p.column, p.row), e] as const] : []; })), has = (e: Cell, v: string) => !!e.value?.toLowerCase().includes(v.toLowerCase().slice(0, 60));
+  const words = rows.flatMap((r, y) => r.flatMap((v, x) => (/^[\p{L} ]{2,}$/u.test(v.trim()) ? [{ v: v.trim(), y, cell: at.get(`${number(from.column) + x}:${from.row + y}`) }] : []))); if (!words.length) return null;
+  if (words.some((w) => w.cell ? has(w.cell, w.v) : cells.some((e) => has(e, w.v)))) return null;
+  return words.find((w) => w.cell)?.v ?? (seen.length < 200 && rows.length - words.at(-1)!.y < 10 ? words[0]!.v : null);
+}
 const header = (v: string) => /^(?:(?:full |first |last )?names?|phone(?: numbers?)?|mobile|e-?mail(?: address(?:es)?)?|address|dates?|item|price|amount|total|city|age|no\.?|id|qty|quantity)$/i.test(v);
 const count = ['zeroth', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
 /** "Keep Maya in row 1 and Ravi in row 2", as cells to write. Null when it is not clearly that. */
 export function rowPlan(task: string, elements: Cell[]): { steps: Step[]; reply: string } | null {
+  // Where no cell can be read, as in Google Sheets, or the top is out of sight, a plan could write over something.
+  if (!elements.some((e) => e.role === 'cell') || topHidden(elements)) return null;
   const cells = at(elements), heads = headPlan(task, cells); if (heads) return heads;
-  if (!cells.length && !elements.some((e) => e.role === 'cell')) return null;
   const row = '(?:(?:the )?row (?:number )?(\\d{1,3}|one|two|three|four|five)|the (\\w+?)(?:st|nd|rd|th)? row)', digits = ['zero', 'one', 'two', 'three', 'four', 'five'];
   const asks: { who: string; row: number }[] = [];
   for (const m of task.matchAll(new RegExp(`\\b(\\p{Lu}[\\p{L}'’-]+|it|him|her|them)\\b (?:from (?:there|here|it|that)(?: and|,)? (?:and )?(?:keep|put|move|place) (?:it|him|her) )?(?:goes |should be |must be |is )?(?:in|on|to|into|at) ${row}`, 'gu'))) {
@@ -29,6 +48,7 @@ export function rowPlan(task: string, elements: Cell[]): { steps: Step[]; reply:
   const top = cells.find((c) => c.column === column && c.row === 1), down = top && header(top.value) && asks.some((a) => a.row === 1) ? 1 : 0, put = new Map<number, string>();
   for (const c of new Set(from.filter((c) => !!c))) put.set(c.row, c.value.split(/\s+/).filter((w) => !asks.some((a) => a.who === w)).join(' '));
   for (const a of asks) { const r = a.row + down; if (r === 1 && top && header(top.value)) return null; const there = cells.find((c) => c.column === column && c.row === r); if (there && !from.includes(there)) return null; put.set(r, [put.get(r), a.who].filter(Boolean).join(' ')); }
+  if ([...put.keys()].some((r) => r > goesOn(elements))) return null;
   const name = asks.map((a) => `${a.who} in row ${a.row}`);
   return { steps: [...put].map(([r, text]) => ({ do: 'cells' as const, name: `${column}${r}`, text })), reply: `**${name.length > 1 ? `${name.slice(0, -1).join(', ')} and ${name.at(-1)}` : name[0]}${down ? ', under the headers' : ''}.**` };
 }
@@ -50,5 +70,5 @@ function headPlan(task: string, cells: ReturnType<typeof at>): { steps: Step[]; 
 /** Where a new entry goes: the first free row, and which column holds what. */
 export function newEntry(elements: Cell[]): string {
   const cells = at(elements), row = Math.max(0, ...cells.map((c) => c.row)) + 1, heads = cells.filter((c) => c.row === 1);
-  return row < 2 ? '' : ` A new entry goes in row ${row}${heads.length > 1 ? ` as one line with \\t between the values: ${heads.map((h) => `${h.column}${row} is the ${h.value.toLowerCase()}`).join(', ')}` : ''}.`;
+  return row < 2 || row > goesOn(elements) ? '' : ` A new entry goes in row ${row}${heads.length > 1 ? ` as one line with \\t between the values: ${heads.map((h) => `${h.column}${row} is the ${h.value.toLowerCase()}`).join(', ')}` : ''}.`;
 }

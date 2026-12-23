@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { newEntry, rowPlan } from '../../src/core/sheet.ts';
+import { bookOf, missing, newEntry, rowPlan } from '../../src/core/sheet.ts';
 
 const cell = (name: string, value: string) => ({ role: 'cell' as const, name, value });
 const sheet = [cell('A1', 'Name'), cell('B1', 'Phone'), cell('A2', 'Maya Ravi'), cell('B2', '555 0101')];
@@ -19,4 +19,20 @@ test('headers and first names go into an empty sheet without a model', () => {
   assert.equal(plan('keep headers like name phone number email address', empty), `A1=${heads}`); assert.equal(plan('Add headers: name, phone number and email address.', empty), `A1=${heads}`); assert.equal(plan('put headings name, shoe size, city', empty), 'A1=Name\tShoe size\tCity');
   assert.equal(plan('keep headers like name and make it blue please now', empty), null); assert.equal(plan('keep headers like name phone', sheet), null);
   assert.equal(plan('add Maya in row 1 and Ravi in row 2', empty), 'A1=Maya A2=Ravi'); assert.equal(plan('add Maya in row 1 and Ravi in row 2', [cell('A1', 'Name'), cell('B1', 'Phone')]), 'A2=Maya A3=Ravi'); assert.equal(plan('add Maya in row 1', []), null);
+});
+test('nothing is written over cells that are out of sight', () => {
+  const down = [cell('A40', 'Leo'), cell('A41', '')], heads = 'add headers name, phone';
+  assert.equal(plan(heads, []), null); assert.equal(plan(heads, down), null); assert.equal(plan('move Leo to row 1', down), null); 
+  const full = [cell('B1', ''), cell('A1', 'Name'), ...Array.from({ length: 11 }, (_, i) => cell(`A${i + 2}`, i ? 'Leo' : 'Ravi'))];
+  assert.equal(newEntry(full), ''); assert.equal(plan('move Ravi to row 40', full), null); assert.match(newEntry([...full, cell('A13', '')]), /row 13/);
+});
+test('what was written is looked for where it was written', () => {
+  const rows = [['Maya', '5'], ['Ravi', '6']];
+  assert.equal(missing('A2', rows, [cell('A2', 'Maya'), cell('A3', 'Ravi')]), null); assert.equal(missing('A2', rows, [cell('A2', ''), cell('F9', 'Maya')]), 'Maya'); assert.equal(missing('Z2', [['1', 'Leo']], [cell('AA2', 'Leo')]), null);
+  assert.equal(missing('A1', rows, []), null); assert.equal(missing('A1', [['12.5']], [cell('A1', '')]), null); assert.equal(missing('A1', rows, [cell('C9', 'x')]), 'Maya');
+  // Far down or on a crowded page, the first ones are out of sight, and that is no mistake.
+  assert.equal(missing('A1', [['Name'], ...Array.from({ length: 60 }, (_, i) => [String(i)])], [cell('A50', '49')]), null); assert.equal(missing('A1', rows, Array.from({ length: 220 }, (_, i) => cell(`C${i + 1}`, 'x'))), null);
+});
+test('a book keeps its name while it is edited and saved', () => {
+  for (const w of ['Budget.xlsx', 'Budget — Edited', 'Budget.xlsx - Saved - Excel', ' Budget  -  Excel']) assert.equal(bookOf(w), 'budget', w); assert.notEqual(bookOf('Go To'), bookOf('Budget'));
 });

@@ -2377,7 +2377,8 @@ namespace AskuPilot
         static void AddLetter(List<Native.INPUT> batch, char c)
         {
             short key = -1;
-            if (LetterMs > 1 && c >= ' ' && c < 127)
+            // An accent key, such as ' on some keyboards, would wait for the next letter instead.
+            if (LetterMs > 1 && c >= ' ' && c < 127 && "'\"`^~".IndexOf(c) < 0)
             {
                 uint ignored;
                 IntPtr window = Native.GetForegroundWindow();
