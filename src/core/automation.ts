@@ -61,6 +61,25 @@ function readTime(t: string, hint: string | undefined): { time: string; text: st
   return { time: `${two(h)}:${two(min)}`, text: m[0] };
 }
 
+const many: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20, thirty: 30, 'forty five': 45, 'half an': 0.5 };
+/** "Set a timer for 10 minutes" and "set an alarm for 7 AM" are reminders. Seconds, and an alarm "for 7" that could be morning or evening, are not read here. */
+function timerOrAlarm(text: string, now: Date): (When & { task: string }) | null {
+  const n = `(\\d{1,3}|${Object.keys(many).sort((a, b) => b.length - a.length).join('|')})`, long = `(?:${n}[ -](hours?|hrs?)(?:(?: and)? ${n} (?:minutes?|mins?))?|${n}[ -](?:minutes?|mins?))`, go = '^(?:(?:set|start|put|make|create|begin|give me)(?: up)?(?: me)? )?(?:an? |the |my )?', what = '((?: for (?:the |my )?[a-z][a-z ]{1,30})?)';
+  const s = text.toLowerCase(), m = new RegExp(`${go}${long} timer${what}$`).exec(s) ?? new RegExp(`${go}timer (?:for|of) ${long}${what}$`).exec(s), named = m ? null : new RegExp(`${go}timer for (?:the |my )?([a-z][a-z ]{1,30}?),? (?:for )?${long}$`).exec(s);
+  const p = m ? [m[1], m[2], m[3], m[4]] : named ? [named[2], named[3], named[4], named[5]] : null;
+  if (p) {
+    const count = (w: string | undefined) => (w ? many[w] ?? Number(w) : 0), hours = count(p[0]), mins = count(p[2] ?? p[3]), all = hours * 60 + mins; if (!(all >= 1 && all <= 1440)) return null;
+    // The clock here counts whole minutes. A timer may be a little late, never early.
+    const t = new Date(Math.ceil((now.getTime() + all * 60_000) / 60_000) * 60_000), said = [hours === 0.5 ? '30 minutes' : hours ? `${hours} hour${hours === 1 ? '' : 's'}` : '', mins ? `${mins} minute${mins === 1 ? '' : 's'}` : ''].filter(Boolean).join(' '), thing = m ? m[5] : ` for ${named![1]}`;
+    return { time: `${two(t.getHours())}:${two(t.getMinutes())}`, days: [], once: dateOf(t), task: `Remind me that the timer${thing} is done: ${said}` };
+  }
+  const a = /^(?:(?:set|put|make|create|add)(?: up)?(?: me)? )?(?:an? |the |my )?alarm (?:for |at )?(.+)$/.exec(s); if (!a) return null;
+  const rest = a[1]!.replace(/\b(\d{1,2}) ([0-5]\d)\b/, '$1:$2'), time = readTime(`at ${rest}`, undefined); if (!time || !/[ap]\.?m\b|noon|midnight|morning|evening|afternoon|tonight/.test(rest)) return null;
+  const left = `at ${rest}`.replace(time.text, ' ').replace(/\b(?:today|tomorrow|tonight|morning|on|for|at|in the)\b/g, ' ').trim(); if (left) return null;
+  const d = new Date(now); if (/\btomorrow\b/.test(rest)) d.setDate(d.getDate() + 1); else if (at({ time: time.time, days: [] }, d) <= now) { if (/today|tonight/.test(rest)) return null; d.setDate(d.getDate() + 1); }
+  return { time: time.time, days: [], once: dateOf(d), task: Number(time.time.slice(0, 2)) < 12 ? 'Wake me up' : `Remind me that it is ${clock(time.time)}` };
+}
+
 /**
  * "Every weekday at 9 open my email", read without a model. Null when it is not clearly a task to repeat: "add a
  * meeting every Monday" is about a calendar, and stays an ordinary task.
@@ -68,6 +87,7 @@ function readTime(t: string, hint: string | undefined): { time: string; text: st
 export function readRequest(words: string, now: Date): (When & { task: string }) | 'time?' | null {
   const text = words.trim().replace(/[.!?]+$/, '').replace(/^(?:hey |hi |ok(?:ay)? )?(?:asku[, ]+)?(?:please |can you |could you |i want you to )*/i, '');
   if (/^(?:what|who|when|why|how|which|is|are|do|does|did|tell me (?:what|why|how))\b/i.test(text)) return null;
+  const set = timerOrAlarm(text, now); if (set) return set;
   if (/\b(meeting|event|appointment|alarm|calendar|class|shift)\b/i.test(text) && !/^(?:every|each|daily|remind)/i.test(text)) return null;
   if (/\bautomations?\b/i.test(text)) return null;
   const gap = /\b(?:every|each) (?:(\d{1,3}|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty|half an?|other) )?(minutes?|mins?|hours?|hrs?)\b/i.exec(text);
@@ -97,7 +117,7 @@ export function readRequest(words: string, now: Date): (When & { task: string })
     when = { time: time?.time ?? `${two(part[hint!.toLowerCase()]!)}:00`, days }; cut = [rep[0], time?.text ?? ''];
   } else {
     // Once: only when the time comes first, or for a reminder. "Book a table tomorrow at 7" is a task for right now.
-    const soon = /\bin (\d{1,3}|an?|half an) (minutes?|mins?|hours?)\b/i.exec(text), m = /\b(today|tonight|tomorrow)\b/i.exec(text), time = readTime(text, m?.[1]?.toLowerCase() === 'tonight' ? 'night' : undefined), first = /^(?:remind me|today|tonight|tomorrow|at \d|in (?:\d|an?|half))/i.test(text);
+    const soon = /\bin (\d{1,3}|an?|half an) (minutes?|mins?|hours?)\b/i.exec(text), m = /\b(today|tonight|tomorrow)\b/i.exec(text), time = readTime(text, m?.[1]?.toLowerCase() === 'tonight' ? 'night' : /^wake me\b/i.test(text) ? 'morning' : undefined), first = /^(?:remind me|wake me(?: up)? (?=at|in|tomorrow|today)|today|tonight|tomorrow|at \d|in (?:\d|an?|half))/i.test(text);
     if (!first) return null;
     if (soon) {
       const n = /half/i.test(soon[1]!) ? 0.5 : /^a/i.test(soon[1]!) ? 1 : Number(soon[1]), t = new Date(now.getTime() + n * (/hour/i.test(soon[2]!) ? 3_600_000 : 60_000));

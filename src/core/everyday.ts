@@ -34,6 +34,7 @@ const named = '(?:brave?|breve|rave|bre?a?k ?out|brake ?out|google chrome|chrome
 const count: Record<string, number> = { one: 1, first: 1, '1st': 1, two: 2, second: 2, '2nd': 2, to: 2, too: 2, three: 3, third: 3, '3rd': 3, four: 4, fourth: 4, '4th': 4, for: 4, five: 5, fifth: 5, '5th': 5, six: 6, sixth: 6, '6th': 6, seven: 7, seventh: 7, '7th': 7, eight: 8, eighth: 8, '8th': 8 };
 const tens: Record<string, number> = { ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60 };
 const num = (w: string) => (/^\d+$/.test(w) ? Number(w) : count[w] ?? tens[w] ?? NaN);
+const tubeOf = (k: Known) => k.site === 'youtube';
 const film = '(?:video|trailer|movie|film|clip|song|episode|teaser|short)';
 
 export function everyday(words: string, k: Known): Quick[] | null {
@@ -81,6 +82,15 @@ export function everyday(words: string, k: Known): Quick[] | null {
     const at = words.toLowerCase().lastIndexOf(m[1]!), what = at < 0 ? m[1]! : words.slice(at, at + m[1]!.length); return [...key(`${c}+f`, ''), { do: 'type', text: what.replace(/^(?:the )?word (?=\S)/i, '').replace(/^["“]|["”]$/g, ''), enter: false }];
   }
 
+  if (inBrowser) {
+    const chromium = /chrome|brave|edge/i.test(k.app!), safari = k.app === 'Safari';
+    if (/^(?:bookmark (?:page|site|website|it|tab)|(?:add|save) (?:page|site|website|it|tab) (?:to|in) (?:bookmarks|favou?rites))$/.test(t)) return key(`${c}+d`, 'The bookmark box is open');
+    if (/^(?:open|show|show me|go to) (?:browsing |browser |search |web )?history$/.test(t) && !tubeOf(k) && (chromium || safari && k.mac)) return key(k.mac ? 'cmd+y' : 'ctrl+h', 'Your history');
+    if (/^(?:open|show|show me) downloads (?:in|on) (?:browser|chrome|brave|edge|safari)$/.test(t) && (chromium || safari && k.mac)) return key(!k.mac ? 'ctrl+j' : safari ? 'alt+cmd+l' : 'cmd+shift+j', 'Your downloads');
+  }
+  // A window with several tabs has its own key. On Windows only browsers are sure to have one that asks nothing else of the computer.
+  if (/^close (?:whole |entire )?(?:browser )?window$/.test(t) && k.app && (inBrowser || !/browser/.test(t)) && (k.mac || inBrowser)) return key(k.mac ? (inBrowser ? 'cmd+shift+w' : 'cmd+w') : 'ctrl+shift+w', 'Closed the window');
+
   // Videos on YouTube, through its own keys. They are letters, so they only go in while nothing is being written.
   const seen = k.app !== undefined, tube = k.site === 'youtube', on = (keys: string, say: string, times = 1): Quick[] => key(keys, say, times).map((q) => ({ ...q, page: true }) as Quick), it = `(?:it|${film})`;
   if (tube) {
@@ -102,9 +112,9 @@ export function everyday(words: string, k: Known): Quick[] | null {
   // Music and videos anywhere, with the keys every player listens to.
   const tune = `(?:${film}|music|songs|audio|track|playback)`;
   if (new RegExp(`^(?:pause(?: (?:it|${tune}))?|(?:stop|hold)(?: playing)? ${tune})$`).test(t)) return key('playpause', 'Paused');
-  if (/^(?:play|play it)$/.test(s) || new RegExp(`^(?:resume|unpause|un pause|continue)(?: playing)? (?:it|${tune})$|^(?:play|start) (?:music|video)$|^(?:resume|unpause)$|^continue playing$`).test(t)) return seen || !/^(?:continue|resume)/.test(t) || /music|song/.test(t) || t === 'resume' ? key('playpause', 'Playing') : null;
+  if (/^(?:play|play it)$/.test(s) || new RegExp(`^(?:resume|unpause|un pause|continue)(?: playing)? (?:it|${tune})$|^(?:play|start|put on) (?:some )?(?:music|video)$|^(?:resume|unpause)$|^continue playing$`).test(t)) return seen || !/^(?:continue|resume)/.test(t) || /music|song/.test(t) || t === 'resume' ? key('playpause', 'Playing') : null;
   if (/^(?:(?:play|go to|skip to|change to) )?next (?:song|track|music)$|^skip (?:song|track|music)$|^change song$/.test(t)) return key('nexttrack', 'Next');
-  if (/^(?:(?:play|go to|go back to) )?(?:previous|last) (?:song|track)$/.test(t)) return key('prevtrack', 'Previous');
+  if (/^(?:(?:play|go to|go back to) )?(?:previous|last) (?:song|track)(?: again)?$/.test(t)) return key('prevtrack', 'Previous');
 
   // Sound and light
   const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|little|little bit|some|more|slightly))*';
@@ -127,6 +137,9 @@ export function everyday(words: string, k: Known): Quick[] | null {
 
   // The computer
   if (/^(?:(?:take|grab|capture|get|click)(?: me)? (?:one )?(?:full )?(?:screenshot|screen ?shot|screen shot|screen capture)(?: of(?: (?:screen|it|page|whole screen|entire screen))?)?|(?:screenshot|screen shot)(?: (?:it|screen|page))?|capture (?:whole |entire )?screen)$/.test(t)) return key(k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots');
+  if (/^(?:(?:take|grab|capture) )?(?:partial screenshot|(?:screenshot|screen shot|capture) (?:of )?(?:just |only )?(?:part|section|area|portion)(?: of(?: (?:screen|page))?)?|(?:screenshot|screen shot) of (?:just |only )?(?:part|section|area|portion)(?: of(?: (?:screen|page))?)?|part of (?:screen|page))$/.test(t) && /screen|capture/.test(t)) return key(k.mac ? 'cmd+shift+4' : 'win+shift+s', k.mac ? 'Drag over the part you want. The picture goes to your desktop' : 'Drag over the part you want');
+  if (k.mac && /^(?:record (?:screen|computer screen|mac screen)|(?:start|do|make|take) screen ?recording|screen ?record(?:ing)?)$/.test(t)) return key('cmd+shift+5', 'Choose what to record, then press Record');
+  if (/^(?:open|show|bring up)(?: me)? (?:emojis?|emoji (?:panel|picker|keyboard|menu))$/.test(t)) return key(k.mac ? 'ctrl+cmd+space' : 'win+.', 'Pick an emoji');
   if (/^(?:undo(?: (?:it|last (?:thing|step|change|action|one)|what you (?:just )?did))?|take it back)$/.test(t)) return key(`${c}+z`, 'Undone');
   if (/^redo(?: (?:it|last (?:thing|step|change)))?$/.test(t)) return key(k.mac ? 'cmd+shift+z' : 'ctrl+y', 'Redone');
   if (/^copy(?: (?:it|text|selected text|selection|selected))?$/.test(t)) return key(`${c}+c`, 'Copied');
