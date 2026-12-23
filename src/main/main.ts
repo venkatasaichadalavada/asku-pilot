@@ -106,7 +106,7 @@ function start(): void {
     if (id !== watched || !camera || camera.isDestroyed()) return;
     if (!s.rect) return unwatch();   // the person closed the camera app
     const a = toDip(s.rect[0], s.rect[1]), b = toDip(s.rect[0] + s.rect[2], s.rect[1] + s.rect[3]), to = { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(b.x - a.x), height: Math.round(b.y - a.y) }, now = camera.getBounds();
-    if (now.x !== to.x || now.y !== to.y || now.width !== to.width || now.height !== to.height) camera.setBounds(to);
+    if (!s.covered && (now.x !== to.x || now.y !== to.y || now.width !== to.width || now.height !== to.height)) camera.setBounds(to);
     if (s.covered && camera.isVisible()) camera.hide(); else if (!s.covered && !camera.isVisible()) camera.showInactive();
     follow = setTimeout(() => void track(), 90);
   };

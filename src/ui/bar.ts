@@ -30,7 +30,7 @@ function words(): string {
       const meta = [s.steps.length ? seconds(s.ms) : '', s.steps.length ? money(s.cost) : ''].filter(Boolean).join(', ');
       return `<div class="say answer"><button class="x" data-act="close" aria-label="Close">${I.x}</button><p>${esc(s.reply)}</p>${s.steps.length ? `<div class="foot"><button data-act="steps" aria-expanded="${showSteps}">${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, ${meta}</button>${s.canSave ? '<button data-act="save">Save as a route</button>' : ''}</div>` : ''}${showSteps ? `<ul>${s.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}</div>`;
     }
-    default: return s.listening ? '<div class="say small">Listening</div>' : '';
+    default: return '';   // the green ring already says that he is listening
   }
 }
 
@@ -38,7 +38,7 @@ function draw(): void {
   const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
-  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}">${asku(mood())}</button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${busy || s.listening ? '' : button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>${words()}`;
+  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}">${asku(mood())}</button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>${words()}`;
   if (typing) {
     const i = $<HTMLInputElement>('#ask'); i.value = draft;
     if (had || fresh) { i.focus(); i.setSelectionRange(fresh ? draft.length : at, fresh ? draft.length : at); }
