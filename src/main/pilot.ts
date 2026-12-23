@@ -27,7 +27,7 @@ import { isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
-import type { Helper } from './helper.ts';
+import { HelperProblem, type Helper } from './helper.ts';
 import { habits, keepFact, readFact } from '../core/personal.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
@@ -40,6 +40,9 @@ const searched = (url: string) => { const p = new URL(url).searchParams; return 
 const no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
 
 interface Who { provider: ProviderId; model: string }
+
+/** Keys after which another app may be in front, as they were meant to do. */
+const leaves = /(?:cmd|command|alt|option|win|ctrl|control|super)\+(?:tab|space|q|h|m|w|`|esc)$|^win\b|f4$/i;
 
 /** Joins the agent, the helper and the windows: what the person says goes in, what they see comes out. */
 export class Pilot {
@@ -55,6 +58,7 @@ export class Pilot {
   private writing: AbortController | null = null;
   /** The last text he put on a page of its own. */
   private page: { app: string; text: string } | null = null;
+  private place = 0;
   private task = '';
   private typing = false;
   private startedAt = 0;
@@ -66,6 +70,8 @@ export class Pilot {
   private unfinished = '';
   private remindedAt = 0;
   private touchedAt = 0;
+  /** The last time they used the mouse or keys at all. */
+  private lastTouch = 0;
   /** The drawing of this task, without its ending. The person sees it once it is finished. */
   private drawn: string | null = null;
   /** When Asku last said something, and whether the task came through the microphone. */
@@ -312,6 +318,7 @@ export class Pilot {
 
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
   private touched(e: { kind: string; x: number; y: number }): void {
+    this.lastTouch = Date.now();
     if (process.env.ASKU_TRACE) console.log(`touched ${e.kind} ${e.x},${e.y} running ${this.agent.running} hands ${this.agent.hands} mode ${this.state.mode} bar ${JSON.stringify(this.bar.getBounds())}`);
     if (this.writing && this.state.mode === 'work' && Date.now() - this.startedAt > 700 && !(e.kind === 'key' && this.bar.isFocused())) {
       const p = toDip(e.x, e.y), b = this.bar.getBounds();
@@ -416,6 +423,7 @@ export class Pilot {
   private async writeNow(words: string): Promise<boolean> {
     const s = this.store.settings, kind = piece(words), page = this.page; if (!kind && !page) return false;
     const started = Date.now(), shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null); if (!shot || isBlockedApp(shot.app, s.blockedApps)) return false;
+    this.place = shot.pid;
     const pc = this.computer(), done = (reply: string, step: string, who: Who | null, input: number, output: number) => {
       const ms = Date.now() - started, cost = who && input ? costOf(who.model, input, output) : 0;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: step, ms }], ms, model: who ? who.model : 'no model needed', input, output, cost }); this.agent.told(words, reply); this.onDone();
@@ -444,7 +452,7 @@ export class Pilot {
         // Word makes a list of its own from a dash.
         const next = all.slice(put.length); if (!put) this.set({ status: `Writing the ${kind}` });
         const front = await this.inFront(); if (front.app !== shot.app) { quit.abort(); break; }
-        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: !/\bword\b/i.test(shot.app) }); put = all;
+        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: !/\bword\b/i.test(shot.app), ...this.there() }); put = all;
       }
       if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
       await whole; if (!put) return false;
@@ -589,7 +597,7 @@ export class Pilot {
     const whole = `${words} ${more}`; await this.run(whole, this.quick(whole) ? '' : pausedNote);
   }
   private async start(words: string, note = ''): Promise<void> {
-    const aloud = this.aloud = this.byVoice; this.byVoice = false; this.hushed = false; this.drawn = null;
+    const aloud = this.aloud = this.byVoice; this.byVoice = false; this.hushed = false; this.drawn = null; this.place = 0;
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
@@ -739,7 +747,7 @@ export class Pilot {
     return {
       look: async ({ image }) => {
         const s = await h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid], hideApps: hiddenApps(this.store.settings.blockedApps) });
-        this.coverDisplay(s.display);
+        this.coverDisplay(s.display); this.place = s.pid;
         return s;
       },
       at: (x, y) => h.call('element_at', { x, y }),
@@ -748,19 +756,20 @@ export class Pilot {
         this.cursor([x, y], f.ms);
         if (f.wait) await sleep(f.wait);
       },
-      click: async (o) => { await h.call('click', { ...o, restorePointer: true }); this.send(this.overlay, 'overlay:cursor', { tap: true }); },
+      click: async (o) => { this.place = 0; await h.call('click', { ...o, restorePointer: true }); this.send(this.overlay, 'overlay:cursor', { tap: true }); },
       drag: async (a, b) => { this.cursor(b, 300); await h.call('drag', { fromX: a[0], fromY: a[1], toX: b[0], toY: b[1] }); },
       scroll: async (x, y, dx, dy) => { await h.call('scroll', { x, y, dx, dy }); },
-      type: async (text, element) => { await this.releaseKeyboard(); await h.call('type', { text, element }, 60_000); this.takeKeyboardBack(); },
-      key: async (keys) => { await this.releaseKeyboard(); await h.call('key', { keys }); this.takeKeyboardBack(); },
+      type: async (text, element) => { await this.releaseKeyboard(); try { await h.call('type', { text, element, ...this.there() }, 60_000); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } },
+      key: async (keys) => { await this.releaseKeyboard(); try { await h.call('key', { keys, ...this.there() }); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } if (leaves.test(keys)) this.place = 0; },
       openApp: async (name) => {
+        this.place = 0;
         const folder = ({ downloads: 'downloads', documents: 'documents', desktop: 'desktop', pictures: 'pictures', music: 'music', videos: 'videos', movies: 'videos' } as const)[name.toLowerCase().replace(/^my | folder$/g, '')];
         if (!folder) return (await h.call<{ app: string }>('open_app', { name })).app;
         const problem = await shell.openPath(app.getPath(folder));
         if (problem) throw new Error(problem);
         await sleep(350); return name;
       },
-      openUrl: (url) => this.openPage(url),
+      openUrl: (url) => { this.place = 0; return this.openPage(url); },
       free: async () => { for (const until = Date.now() + 8000; Date.now() - this.touchedAt < 900 && Date.now() < until; ) await sleep(100); },
       script: runScript,
       ...(isMac ? { messages: async () => (await h.call<{ rows: string[] }>('messages')).rows } : {}),
@@ -772,6 +781,15 @@ export class Pilot {
     };
   }
 
+  /** The app that was looked at last. Text goes there or nowhere. */
+  private there(): { pid?: number; own: number } { return { ...(this.place ? { pid: this.place } : {}), own: process.pid }; }
+  /** Another window is in front. If they went there themselves, he waits until they hand the screen back. */
+  private moved(e: unknown): unknown {
+    if (!(e instanceof HelperProblem) || e.code !== 'moved') return e;
+    this.place = 0;
+    if (this.agent.running && !this.agent.paused && Date.now() - this.lastTouch < 5000) { this.agent.pause(); this.set({ mode: 'paused', status: 'You have control' }); }
+    return e;
+  }
   /** Keys go to whoever has the keyboard, so the bar lets go of it while Asku types. */
   private async releaseKeyboard(): Promise<void> {
     if (!this.bar.isFocused()) return;

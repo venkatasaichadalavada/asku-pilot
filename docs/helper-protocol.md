@@ -34,7 +34,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `click` | `{element?, x?, y?, button: "left"\|"right", count: 1\|2, restorePointer}` | `{method: "action"\|"pointer", x, y}` |
 | `drag` | `{fromX, fromY, toX, toY}` | `{}` |
 | `scroll` | `{x, y, dx, dy}` in lines, positive `dy` shows content further down | `{}` |
-| `type` | `{text, element?}` | `{}` |
+| `type` | `{text, element?, pid?, whole?, own?}` | `{}` |
 | `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
 | `open_app` | `{name}` | `{app}` the name that was opened |
 | `quit_app` | `{name}` | `{app}` asks the app to quit, so it can still ask about unsaved work (macOS) |
@@ -86,6 +86,7 @@ the picture in pixels, `quality` its JPEG quality from 0 to 1, `limit` the most 
 * `click` with an `element` first tries the system's own accessibility action (press, open, select), which leaves the
   person's pointer alone. If that is not possible it clicks the middle of the element. With `restorePointer` the pointer
   goes back to where it was.
+* `type` and `key` with a `pid` press nothing when another app is in front by then: error `moved`. `type` also stops as soon as that happens.
 * `type` with an `element` focuses it first. It never types into a password field: error `blocked`.
 * `keys` names: `cmd ctrl alt shift win`, `enter tab esc space backspace delete up down left right home end pageup
   pagedown f1` to `f12`, and single characters. On Windows `cmd` means `ctrl`. On macOS `win` means `cmd`.

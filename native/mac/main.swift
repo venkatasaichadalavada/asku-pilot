@@ -606,7 +606,9 @@ final class Hands {
     func type(_ p: JSON) throws {
         try Allowed.needControl()
         guard let text = p["text"] as? String else { throw Failure(code: "bad_request", message: "type needs text.") }
-        let app = AXUIElementCreateApplication(try Front.shared.current().processIdentifier)
+        try stay(p["pid"])
+        let place = try Front.shared.current().processIdentifier
+        let app = AXUIElementCreateApplication(place)
         if let id = p["element"] as? Int {
             let item = try eyes.item(id)
             if item.role == "password" { throw Failure(code: "blocked", message: "That is a password field.") }
@@ -628,8 +630,10 @@ final class Hands {
         // Web editors such as Gmail lose letters when a long text comes too quickly.
         let pause: UInt32 = text.count > 30 ? 4_000 : 1_300
         for (i, line) in text.components(separatedBy: "\n").enumerated() {
-            if i > 0 { press(36, []) ; usleep(12_000) }
-            for letter in line {
+            if i > 0 { try stay(Int(place)); press(36, []) ; usleep(12_000) }
+            for (n, letter) in line.enumerated() {
+                // Whoever goes to another window takes the keyboard with them: not one more letter.
+                if n % 6 == 0 { try stay(Int(place)) }
                 let units = Array(String(letter).utf16), code = letter == " " ? 49 : Hands.codes[letter.lowercased()] ?? 0
                 for down in [true, false] {
                     let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
@@ -652,8 +656,14 @@ final class Hands {
     ]
     static let modifiers: [String: CGEventFlags] = ["cmd": .maskCommand, "command": .maskCommand, "win": .maskCommand, "ctrl": .maskControl, "control": .maskControl, "alt": .maskAlternate, "option": .maskAlternate, "shift": .maskShift]
 
+    /// Text and keys belong to the app they were meant for. When another one is in front by now, nothing is pressed.
+    private func stay(_ pid: Any?) throws {
+        guard let pid = pid as? Int else { return }
+        if Int(try Front.shared.current().processIdentifier) != pid { throw Failure(code: "moved", message: "Another window came to the front, so nothing more was typed.") }
+    }
     func key(_ p: JSON) throws {
         try Allowed.needControl()
+        try stay(p["pid"])
         guard var keys = (p["keys"] as? String)?.lowercased(), !keys.isEmpty else { throw Failure(code: "bad_request", message: "key needs keys.") }
         if keys.hasSuffix("++") { keys = String(keys.dropLast(2)) + "+shift+=" } else if keys == "+" { keys = "shift+=" }
         if let media = Hands.media[keys] { tap(media); return }

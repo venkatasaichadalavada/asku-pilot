@@ -538,8 +538,8 @@ namespace AskuPilot
                 case "click": return Hands.Click(p);
                 case "drag": Hands.Drag(p.Int("fromX"), p.Int("fromY"), p.Int("toX"), p.Int("toY")); return nothing;
                 case "scroll": Hands.Scroll(p.Int("x"), p.Int("y"), p.NumOr("dx", 0), p.NumOr("dy", 0)); return nothing;
-                case "type": Hands.Type(p); return nothing;
-                case "key": Hands.Key(p.Str("keys")); return nothing;
+                case "type": Hands.Stay(p); Hands.Type(p); return nothing;
+                case "key": Hands.Stay(p); Hands.Key(p.Str("keys")); return nothing;
                 case "open_app": return Wire.Obj("app", Apps.Open(p.Str("name")));
                 case "open_url": Apps.OpenUrl(p.Str("url")); return nothing;
                 case "apps": return Wire.Obj("apps", Apps.List());
@@ -2331,12 +2331,26 @@ namespace AskuPilot
 
         // ---- Typing
 
+        // Text and keys belong to the app they were meant for. When another one is in front by now, nothing is pressed.
+        public static void Stay(Params p)
+        {
+            if (p.Has("pid")) Stay((uint)p.Int("pid"), p.Has("own") ? (uint)p.Int("own") : 0);
+        }
+        static void Stay(uint pid, uint own)
+        {
+            IntPtr front = Native.GetForegroundWindow();
+            uint now = front == IntPtr.Zero ? 0 : Apps.RealPid(front);
+            if (now != 0 && now != own && now != pid) throw new HelperError("moved", "Another window came to the front, so nothing more was typed.");
+        }
+
         public static void Type(Params p)
         {
             string text = p.Str("text").Replace("\r\n", "\n").Replace('\r', '\n');
             if (p.Has("element")) FocusField(Eyes.Lookup(p.Int("element")));
             Apps.RequireAccess(Native.GetForegroundWindow());
 
+            IntPtr first = Native.GetForegroundWindow();
+            uint place = first == IntPtr.Zero ? 0 : Apps.RealPid(first), own = p.Has("own") ? (uint)p.Int("own") : 0;
             List<Native.INPUT> batch = new List<Native.INPUT>();
             int inBatch = 0;
             foreach (char c in text)
@@ -2357,11 +2371,14 @@ namespace AskuPilot
                 inBatch++;
                 // Tab and Enter can move the keyboard into a password field, so each ends its batch
                 // and the field is looked at again before the next one.
-                if (!moves && (inBatch < 40 || char.IsHighSurrogate(c))) continue;
+                if (!moves && (inBatch < 12 || char.IsHighSurrogate(c))) continue;
+                // Whoever goes to another window takes the keyboard with them.
+                if (place != 0) Stay(place, own);
                 SendText(batch);
                 inBatch = 0;
-                Thread.Sleep(moves ? 60 : 8);
+                Thread.Sleep(moves ? 60 : 3);
             }
+            if (place != 0) Stay(place, own);
             SendText(batch);
             Thread.Sleep(SettleMs);
         }
