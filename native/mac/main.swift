@@ -708,8 +708,21 @@ final class Hands {
                 }
             }
         }
-        guard let url = best?.1 else { throw Failure(code: "not_found", message: "No app called \(name) on this computer.") }
+        guard let url = best?.1 ?? elsewhere(wanted) else { throw Failure(code: "not_found", message: "No app called \(name) on this computer.") }
         return try launch(url)
+    }
+    /// An app kept outside the usual folders, such as in Downloads or on the Desktop, found by the Mac's own search.
+    private func elsewhere(_ wanted: String) -> URL? {
+        let plain = wanted.filter { $0.isLetter || $0.isNumber || " -.+&".contains($0) }; guard plain.count > 2 else { return nil }
+        let p = Process(), out = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        p.arguments = ["kMDItemContentType == 'com.apple.application-bundle' && kMDItemDisplayName == '*\(plain)*'cd"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if p.isRunning { p.terminate() } }
+        let found = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)
+        // Parts of other apps, the trash and what programmers build are not what someone means.
+        let mine = found.filter { path in path.hasSuffix(".app") && !["/System/", ".app/", "/.Trash/", "/Library/", "/DerivedData/", "/node_modules/", "/private/"].contains { path.contains($0) } }
+        let title = { (path: String) in URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent.lowercased() }
+        return (mine.first { title($0) == plain } ?? mine.first { title($0).hasPrefix(plain) } ?? mine.min { $0.count < $1.count }).map { URL(fileURLWithPath: $0) }
     }
     private func launch(_ url: URL) throws -> JSON {
         let done = DispatchSemaphore(value: 0), config = NSWorkspace.OpenConfiguration()

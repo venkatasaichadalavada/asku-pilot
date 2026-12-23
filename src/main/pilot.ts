@@ -5,7 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
-import { instant, settingsPage, type Quick } from '../core/instant.ts';
+import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fitting, mostViewed, topViewed, watched, type Watched } from '../core/sites.ts';
@@ -566,6 +566,13 @@ export class Pilot {
       if (!theirWay && await this.playTop(words, top)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += '\n\n(They want the video with the most views. If YouTube is not open with the results, search there first. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
+    }
+    const other = quick || route || shop || nth !== null || top !== null || lead(words, site) ? null : maybeApp(words);
+    if (other && !against(mine, other.name) && !isBlockedApp(other.name, s.blockedApps)) {
+      this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Looking for ${other.name}` });
+      if (await this.fast(words, [{ do: 'app', name: other.name }])) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      if (other.sure) return this.tell(`**I can’t find an app called “${other.name}” on this computer.** If it has a website, say “open the ${other.name} website”.`);
     }
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });

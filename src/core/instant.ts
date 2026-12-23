@@ -171,3 +171,11 @@ export function instant(words: string, k: Known): Quick[] | null {
 /** Front pages that a search on the same site takes the place of. */
 const starts: Record<string, Site> = { 'https://www.youtube.com': 'youtube', 'https://www.google.com': 'web', 'https://www.amazon.com': 'amazon', 'https://www.wikipedia.org': 'wikipedia', 'https://www.reddit.com': 'reddit', 'https://www.linkedin.com': 'linkedin', 'https://www.netflix.com': 'netflix' };
 const toKeys = (t: string) => t.toLowerCase().replace(/,(?=\d{3})/g, '').replace(/\b(multiplied by|times|into|x)\b|×/g, '*').replace(/\b(divided by|over)\b|÷/g, '/').replace(/\bplus\b/g, '+').replace(/\bminus\b/g, '-').replace(/ ?(%|percent) of/g, '%*').replace(/\s+/g, '');
+
+/** "Open Blender": an app that is not on the list of known ones may still be somewhere on this computer. */
+export function maybeApp(words: string): { name: string; sure: boolean } | null {
+  const m = /^(?:(?:please|can you|could you|now|just|hey asku|asku)[, ]+)*(?:open|launch|start|run)(?: up)? (?:the |my )?(.{2,40}?)( app| application| program| software)?(?:,? (?:please|for me|now))*[.!?]*$/i.exec(words.trim()); if (!m) return null;
+  const name = m[1]!.trim(); if (twoThings(words) || name.split(/\s+/).length > (m[2] ? 5 : 3)) return null;
+  if (/\b(?:it|this|that|these|those|them|one|first|second|third|last|next|new|tab|tabs|window|file|folder|document|link|page|website|site|video|song|email|mail from|message|chat|channel|settings?|results?|again|playing|recording|timer|over|and|in|on|with|from|to|for|of|a|an|another)\b/i.test(name)) return null;
+  return { name, sure: !!m[2] };
+}

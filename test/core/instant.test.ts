@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isHeavy } from '../../src/core/state.ts';
-import { instant, settingsPage, sum } from '../../src/core/instant.ts';
+import { maybeApp, instant, settingsPage, sum } from '../../src/core/instant.ts';
 
 const k = { mac: true, apps: ['Adobe Photoshop 2027', 'Adobe After Effects 2027', 'Safari', 'Notes', 'Google Chrome', 'Calculator', 'System Settings', 'Visual Studio Code', 'WhatsApp', 'Calendar', 'Notion Calendar', 'Mail'] };
 const does = (t: string) => instant(t, k)?.map((x) => Object.values(x).filter((v) => v !== '').join(' ')).join(' > ') ?? null;
@@ -56,4 +56,8 @@ test('a name that was cut short, or that the recognizer never gets right', () =>
 test('pages of the computer’s own settings', () => {
   assert.equal(does('open the bluetooth settings'), 'url settings:bluetooth Bluetooth settings'); assert.equal(does('Wi-Fi settings'), 'url settings:wifi Wi-Fi settings'); assert.equal(does('go to settings for sound'), 'url settings:sound Sound settings');
   assert.equal(settingsPage('bluetooth', true), 'x-apple.systempreferences:com.apple.BluetoothSettings'); assert.equal(settingsPage('updates', false), 'ms-settings:windowsupdate'); assert.equal(does('open youtube settings'), null); assert.equal(does('change the display settings to dark'), null);
+});
+test('an app that is not on the list is looked for by its name', () => {
+  assert.deepEqual(maybeApp('open Blender'), { name: 'Blender', sure: false }); assert.deepEqual(maybeApp('Please launch the Wacom Tablet app.'), { name: 'Wacom Tablet', sure: true });
+  for (const no of ['open the first video', 'open it', 'open a new tab', 'open Blender and make a cube', 'start playing music', 'open the link from Maya', 'what is open']) assert.equal(maybeApp(no), null, no);
 });
