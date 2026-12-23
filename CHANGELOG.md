@@ -24,6 +24,7 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Talk in the room is not taken for a request.
 - "Open Brave and search for YouTube and search for songs" is done whole, in the browser you name. What Asku can't take apart goes to the
   model as a whole, and words said while he is busy are not lost.
+- “Find the emails from Ravi about the invoice last week” searches Gmail at once. No model needed.
 - Windows move on your word: smaller, bigger, full screen, one half, two apps side by side. No model needed.
 - The microphone is allowed during setup, and Asku listens from the start. A small microphone on him is green while he listens, red and crossed out while he does not.
 - "Play the most viewed…" and "play the highest grossed…" compare the views on YouTube, search again with better words when the first results are something else, and say which one was picked.

@@ -1,5 +1,6 @@
 import { distance } from './words.ts';
 import { compared } from './units.ts';
+import { mailSearch, mailUrl } from './mail.ts';
 import { windowWish, type How } from './windows.ts';
 import { browsers, mostViewed, query, searchHere, twoThings, type Site } from './sites.ts';
 
@@ -105,6 +106,7 @@ function one(raw: string, k: Known): Quick[] | null {
   if (k.mac && (m = /^(?:open|go to) (?:the |my )?calendar and (?:then )?(?:go to|show me|show|open|move to) (?:the )?(next|previous|last) (day|week|month|year)$/.exec(s))) {
     const app = appNamed('calendar', k.apps), kind = m[2]!; if (app) return [{ do: 'app', name: app }, { do: 'keys', keys: 'cmd+t', say: '' }, { do: 'keys', keys: `cmd+${['day', 'week', 'month', 'year'].indexOf(kind) + 1}`, say: '' }, { do: 'keys', keys: m[1] === 'next' ? 'cmd+right' : 'cmd+left', say: `Calendar shows the ${m[1]} ${kind}.` }];
   }
+  const mail = mailSearch(said, new Date()); if (mail) return [{ do: 'url', url: mailUrl(mail), name: 'Gmail' }];
   const wish = windowWish(raw, (n) => appNamed(n, k.apps)); if (wish) return wish.map((w) => ({ do: 'window', ...w }));
   // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
   if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
