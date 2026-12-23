@@ -8,6 +8,7 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Search for…" stays on the site you have open, in the same tab: YouTube, Amazon, Wikipedia and others.
 - "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
   full name, Asku tries fewer words of it, and says so when the channel isn't there.
+- "Send this in Claude Code: …" and "message Maya on WhatsApp that…" are written at once, without a model, and sent after your yes.
 - A new search replaces the words left in the search box.
 - Illustrations as real vector files. Twenty animals, people, trees, places and objects come ready drawn, so nothing comes apart, and simple
   drawings need no model at all.

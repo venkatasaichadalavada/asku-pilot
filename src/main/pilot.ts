@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/write.ts';
+import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
@@ -23,7 +24,7 @@ import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import type { LogStep, Provider, Snapshot } from '../core/types.ts';
-import { isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
+import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
@@ -420,6 +421,71 @@ export class Pilot {
     } catch { return false; }
   }
 
+  // STAND-INS for sending by itself, until the real ones are merged. Then: delete these two, import simpleMessage from
+  // core/safety.ts, keep the real `soon`, and read `autoSend` from the settings without the cast in `maySend`.
+  private simpleMessage(_text: string, _task: string, _place: string): boolean { return false; }
+  private async soon(_m: { text: string; where: string }, _signal: AbortSignal): Promise<boolean> { return false; }
+  // END OF STAND-INS
+  /** The only way to a yes for a message: by itself after a moment when they chose that and it is a simple one, otherwise by asking. */
+  private async maySend(text: string, where: string, task: string, place: string, signal: AbortSignal): Promise<boolean> {
+    if ((this.store.settings as { autoSend?: boolean }).autoSend === true && this.simpleMessage(text, task, place)) return this.soon({ text, where }, signal);
+    const mine = this.person().approve({ guard: 'send', title: guardNames.send, detail: `To ${where}`, preview: text }, signal), settle = this.settleApproval;
+    const { yes } = await mine; if (this.settleApproval === settle) this.settleApproval = null;
+    return yes && !signal.aborted;
+  }
+  /** "Send this in Claude Code: …": written at once and sent after a yes. False, with nothing typed, when the place isn't clear. */
+  private async messageNow(words: string, m: Message | null = message(words, this.installed.names)): Promise<boolean> {
+    if (!m) return false;
+    const s = this.store.settings, mine = s.instructions, host = m.app === 'Claude Code' ? 'Claude' : m.app, off = (app: string) => isBlockedApp(app, s.blockedApps) || !!against(mine, app);
+    // What they want for messages in general takes a model to follow. Card numbers are never typed.
+    if (off(m.app) || off(host) || touches(mine, [{ do: 'app', name: m.app }]) || /\b(?:send|sending|sent|messag\w*|texts?|texting|chats?|repl(?:y|ies|ying)|dms?|sign)\b/i.test(mine) || hasCardNumber(m.text)) return false;
+    const started = Date.now(), quit = new AbortController(), over = () => quit.signal.aborted || !!this.starting?.stopped, where = m.to ? `${m.to} on ${m.app}` : m.app; if (this.starting) this.starting.quit = quit;
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Writing to ${m.to ?? m.app}`.slice(0, 48) });
+    void this.helper.call('watch', { on: true }).catch(() => {});
+    const see = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 400, excludePids: [process.pid] }).catch(() => null), pc = this.computer();
+    const rest = () => { if (this.state.mode === 'work' || this.state.mode === 'approve') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; };
+    const done = (reply: string, step: string) => {
+      const ms = Date.now() - started;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: step, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.agent.told(words, reply); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, approval: null, steps: [], ms, cost: 0, canSave: false }); return true;
+    };
+    let shot = await see(), box = shot && isPlace(shot.app, m.app) && !off(shot.app) ? writeIn(shot, m.app) : null;
+    // A plain shell in front is not where Claude Code is, so its own app comes next.
+    if (!shot || !isPlace(shot.app, m.app) || (!box && isTerminal(shot.app))) {
+      if (!this.installed.names.some((a) => isPlace(a, host)) || over()) return false;
+      this.set({ status: `Opening ${host}` });
+      try { await this.helper.call('open_app', { name: host }); } catch { return false; }
+      for (const from = Date.now(); !box && Date.now() - from < 4000 && !over(); ) { shot = await see(); box = shot && isPlace(shot.app, host) ? writeIn(shot, m.app) : null; if (!box) await sleep(100); }
+    }
+    if (!shot || !box || over() || off(shot.app) || (m.to && !theirs(shot, m.to, box))) return false;
+    // From here on something may be written, so a model never starts over: it would be there twice.
+    const at = shot, here = (now: Snapshot | null): now is Snapshot => !!now && now.pid === at.pid && title(now.window) === title(at.window) && (!m.to || theirs(now, m.to, box));
+    const left = (why: string) => done(`**It’s written, but not sent.** ${why}`, `Wrote to ${where}`);
+    this.place = at.pid; this.writing = quit; this.startedAt = Date.now() - 700; this.set({ status: `Writing to ${m.to ?? m.app}`.slice(0, 48) });
+    try {
+      // In short pieces, so Stop and their own mouse and keys are heard in between.
+      const all = [...m.text]; for (let i = 0; i < all.length && !over(); i += 60) await pc.type(all.slice(i, i + 60).join(''), i || isTerminal(at.app) ? undefined : box.id);
+    }
+    catch { this.writing = null; return over() ? rest() : done(`**I stopped writing to ${where}.** Nothing was sent. Look at what is in the box first.`, `Started writing to ${where}`); }
+    this.writing = null; if (over()) return rest();
+    let now = await see();
+    for (let i = 0; i < 5 && !over() && here(now) && !holds(now, m.app, m.text); i++) { await sleep(80); now = await see(); }
+    if (over()) return rest();
+    if (!here(now) || !holds(now, m.app, m.text)) return left('I can’t see the exact words in the box, so please check them.');
+    const yes = await this.maySend(m.text, where, words, `${at.app} ${at.window}`, quit.signal);
+    if (over()) return rest(); if (!yes) return left('It’s still in the box.');
+    this.set({ mode: 'work', approval: null, status: 'Sending' });
+    // The bar gives the keyboard back first, so what is checked is what gets the Return.
+    await this.releaseKeyboard(); this.writing = quit; now = await see();
+    if (over()) { this.writing = null; return rest(); }
+    if (!here(now) || !holds(now, m.app, m.text)) { this.writing = null; return left('The window or the words changed in the meantime.'); }
+    this.place = at.pid; let pressed = true; try { await pc.key('enter'); } catch { pressed = false; }
+    this.writing = null; if (!pressed) return left('Another window came to the front.');
+    // One Return and never a second: only looking from here on. A new chat may get a title, so the app is enough.
+    for (const until = Date.now() + 2500; Date.now() < until; await sleep(100)) { now = await see(); if (now && now.pid === at.pid && writeIn(now, m.app)) return done('**Sent.**', `Sent to ${where}`); if (over()) break; }
+    if (over()) return rest();
+    return now?.pid === at.pid && holds(now, m.app, m.text) ? left('I pressed Return once, and the words are still in the box.') : done(`**I pressed Return, but I can’t tell whether it was sent.** Please look at ${m.app}.`, `Pressed Return in ${m.app}`);
+  }
   /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
   private async writeNow(words: string): Promise<boolean> {
     const s = this.store.settings, inApp = pageIn(words), ask = inApp?.text ?? words, kind = piece(ask), page = this.page; if (!kind && !page) return false;
@@ -615,6 +681,12 @@ export class Pilot {
   }
   private async start(words: string, note = ''): Promise<void> {
     const aloud = this.aloud = this.byVoice; this.byVoice = false; this.hushed = false; this.drawn = null; this.place = 0;
+    // Words for someone else come first: what they say may sound like a task for Asku.
+    const post = findRoute(this.store.settings.routes, words) ? null : message(words, this.installed.names);
+    if (post) {
+      if (await this.messageNow(words, post)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    }
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
