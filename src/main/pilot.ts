@@ -70,7 +70,7 @@ export class Pilot {
   /** Set while he looks through a video, and whether the person took the mouse or the keys. */
   private looking: { since: number; hands: boolean; quit: AbortController } | null = null;
   /** What the last look through a video found, for "the next one". */
-  private found: { title: string; m: Moment; places: number[]; at: number } | null = null;
+  private found: { title: string; m: Moment; places: number[]; said: number[]; at: number } | null = null;
   private place = 0;
   private task = '';
   private typing = false;
@@ -1008,7 +1008,7 @@ export class Pilot {
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the video' });
     const now = this.looking = { since: Date.now(), hands: false, quit: new AbortController() }; if (this.starting) this.starting.quit = now.quit;
     const over = () => now.hands || stopped(), check = () => { if (over()) throw new Error('over'); }, status = (text: string) => { if (!over()) this.set({ status: text }); };
-    const steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
+    let skip: number[] = []; const steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
     let who = this.pick(words), input = 0, output = 0, asked = false;
     const finish = (reply: string, outcome: LogEntry['outcome'] = 'done'): true => {
       const ms = Date.now() - started, cost = !asked || who.provider === 'local' ? 0 : costOf(who.model, input, output);
@@ -1046,12 +1046,15 @@ export class Pilot {
       const goTo = async (to: number) => { await seek(to, of, 0.6, 8); step(`Went to ${clock(to)}`); await play(true); };
       if (time !== null) { if (time > of) return finish(`**The video is only ${clock(of)} long.**`, 'failed'); paused = true; await goTo(time); return finish(`**At ${clock(here)}.**`); }
       if (more) {
-        const f = this.found!, next = f.places.shift(); if (next === undefined) return finish(`**That was the last place I found for ${f.m.say}.**`, 'failed');
-        paused = true; f.at = Date.now(); await goTo(Math.max(0, next - 3)); return finish(`**This may be ${f.m.say}, at ${clock(next)}.**`);
+        const f = this.found!, next = f.places.shift();
+        // No more places from that search: once more through the video, leaving out what they said no to.
+        if (next === undefined) { m = f.m; skip = f.said; } else {
+        paused = true; f.at = Date.now(); await goTo(Math.max(0, next - 3)); f.said.push(next); return finish(`**This may be ${f.m.say}, at ${clock(next)}.**`);
+        }
       }
-      const it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); await goTo(Math.max(0, best - 3)); this.found = { title, m: it, places: rest, at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
+      const fresh = (l: number[]) => l.filter((t) => !skip.some((x) => Math.abs(x - t) < 7)), it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); await goTo(Math.max(0, best - 3)); this.found = { title, m: it, places: rest, said: [...skip, best], at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
       if (ran) { await toggle(p.button); } paused = true;
-      const told = written(it, lines(shot.elements, of)); if (told.length) { step('Read the captions'); return await arrive(told[0]!, apart(told, 5).slice(1)); }
+      const told = fresh(written(it, lines(shot.elements, of))); if (told.length) { step('Read the captions'); return await arrive(told[0]!, apart(told, 5).slice(1)); }
 
       // The model wakes while the first pictures are taken.
       if (who.provider === 'local' && !this.engine.awake(who.model)) status('Waking up');
@@ -1121,17 +1124,17 @@ export class Pilot {
         return [...final, ...some.filter((t) => !final.includes(t))];
       };
       const ordered = (l: number[]) => (it.order === 'best' ? l : [...l].sort((a, b) => (it.order === 'first' ? a - b : b - a)));
-      let peek = quickly ? null : await previews(), plan = stops(of, !!peek), gap = plan.gap, hits = await through(plan.times, peek ?? see, 'Looking through the video');
+      let peek = quickly ? null : await previews(), plan = stops(of, !!peek), gap = plan.gap, hits = await through(fresh(plan.times), peek ?? see, skip.length ? 'Looking for another one' : 'Looking through the video');
       step(`Looked at ${shown} pictures${peek ? ' above the seek bar' : ''}`);
       if (!hits.length) {
         // Once more in between, and with real pictures when the first ones were only the small ones.
-        await pointerBack(); if (peek) { peek = null; plan = stops(of, false); gap = plan.gap; hits = await through(plan.times, see, 'Looking again'); } else { hits = await through(plan.times.map((t) => t + gap / 2).filter((t) => t < of - 0.3), see, 'Looking again'); }
+        await pointerBack(); if (peek) { peek = null; plan = stops(of, false); gap = plan.gap; hits = await through(fresh(plan.times), see, 'Looking again'); } else { hits = await through(fresh(plan.times.map((t) => t + gap / 2)).filter((t) => t < of - 0.3), see, 'Looking again'); }
         step('Looked again');
       }
       await pointerBack(); if (!kept) throw new Error('blind');
-      if (!hits.length) { await seek(was, of, 0.6, 8); await play(ran); step('Put it back'); return finish(`**I didn’t find ${it.say} in this video.** I looked at ${shown} pictures from all of it and put it back to ${clock(was)}.`, 'failed'); }
+      if (!hits.length) { await seek(was, of, 0.6, 8); await play(ran); step('Put it back'); return finish(`**I didn’t find ${skip.length ? 'another place for ' : ''}${it.say} in this video.** I looked at ${shown} pictures from all of it and put it back to ${clock(was)}.`, 'failed'); }
       while (gap > 8) { const near = await through(closer(apart(ordered(hits), gap / 2).slice(0, 2), gap, gap / 5, of, 12), see, 'Looking closer'); gap /= 3; if (near.length) hits = [...near, ...hits.filter((t) => !near.some((n) => Math.abs(n - t) < gap))]; }
-      const top = apart(ordered(hits), gap * 1.1), fine = await through(closer(top.slice(0, 3), gap, 1.5, of, 21), see, 'Looking closer'); step('Looked closer');
+      const top = apart(ordered(hits), gap * 1.1), fine = await through(fresh(closer(top.slice(0, 3), gap, 1.5, of, 21)), see, 'Looking closer'); step('Looked closer');
       const best = fine.length ? ordered(fine)[0]! : top[0]!, start = fine.length ? begins(best, fine, Math.max(1.5, (2 * gap) / 7)) : best;
       return await arrive(start, apart([start, ...ordered(fine), ...top], Math.max(5, gap)).slice(1).filter((t) => Math.abs(t - best) > 5));
     } catch (e) {
