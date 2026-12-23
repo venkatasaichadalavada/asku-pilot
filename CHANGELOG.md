@@ -5,6 +5,9 @@
 The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
 the screen, routes, instructions and memory, a logbook, and Asku in any color.
 
+- "Sign me up here", "create an account on example.com" and "fill this in with my details": Asku finds the form, fills in what he
+  knows, asks for what is missing and leaves the password, the terms and any captcha to you. The last button waits for your yes.
+  Your details are in Settings, under Instructions, and stay on your computer.
 - "Search for…" stays on the site you have open, in the same tab: YouTube, Amazon, Wikipedia and others.
 - "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
   full name, Asku tries fewer words of it, and says so when the channel isn't there.
