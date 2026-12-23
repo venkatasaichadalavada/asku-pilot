@@ -132,13 +132,17 @@ export function readSteps(args: Record<string, unknown>): { steps: Step[]; probl
       const v = r[k] ?? (k === 'id' ? r.element ?? r.element_id : undefined);
       if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))) step[k] = Number(v);
     }
+    // "12", "#12", "id 12" and [12] are the number. Words there are the name on the control.
+    const id = Array.isArray(r.id) ? r.id[0] : r.id;
+    if (step.id === undefined && typeof id === 'string' && id.trim()) { const n = /^(?:id|no\.?|#|\[)?\s*#?(\d+)\]?$/i.exec(id.trim()); if (n) step.id = Number(n[1]); else if (!r.name) step.name = id.trim(); } else if (step.id === undefined && Number.isInteger(id)) step.id = id as number;
     for (const k of ['name', 'text', 'keys'] as const) if (typeof r[k] === 'string') step[k] = r[k];
     if (step.do === 'fill') { const v = step.text ?? r.value ?? r.option ?? r.checked ?? (kind === 'fill' && r.do === 'check' ? 'on' : undefined); if (v !== undefined && v !== null) step.text = v === true ? 'on' : v === false ? 'off' : String(v); }
     if (step.do === 'key') step.keys ??= typeof r.key === 'string' ? r.key : step.text;
     if (step.do === 'open_app') step.name ??= typeof r.app === 'string' ? r.app : step.text;
     if (step.do === 'open_url') step.text ??= typeof r.url === 'string' ? r.url : step.name;
     if (step.do === 'cells') { step.name ??= typeof r.cell === 'string' ? r.cell : typeof r.range === 'string' ? r.range : undefined; const v = r.values ?? r.rows; if (step.text === undefined && Array.isArray(v)) step.text = v.map((x) => (Array.isArray(x) ? x.join('\t') : String(x ?? ''))).join('\n'); }
-    if (r.enter === true || r.enter === 'true') step.enter = true;
+    if (step.text === undefined && (typeof r.text === 'number' || typeof r.text === 'boolean' && step.do !== 'fill')) step.text = String(r.text);
+    if (r.enter === true || typeof r.enter === 'string' && /^true$/i.test(r.enter)) step.enter = true;
     const need = (step.do === 'type' || step.do === 'fill' || step.do === 'cells' || step.do === 'open_url' || step.do === 'wait_for') && step.text === undefined ? 'text'
       : step.do === 'cells' && !/^\$?[a-z]{1,3}\$?\d{1,7}/i.test(step.name ?? '') ? 'the first cell as its name, such as A2' : step.do === 'key' && !step.keys ? 'keys' : step.do === 'open_app' && !step.name ? 'name'
       : (step.do.endsWith('click') || step.do === 'fill') && step.id === undefined && !step.name && (step.x === undefined || step.y === undefined) ? 'id, name, or x and y'

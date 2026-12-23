@@ -91,5 +91,39 @@ export function parseArgs(text: string): Record<string, unknown> {
   for (const t of [text, `${text}}`, `${text}]}`, `${text}"}`, `${text}"}]}`]) {
     try { const v = JSON.parse(t); if (v && typeof v === 'object') return v; } catch { /* try the next repair */ }
   }
-  return { _unreadable: text.slice(0, 400) };
+  // Two objects behind each other, a fence around them, or a word too many: every whole object in it counts.
+  const all = objects(text).map((o) => o.value).filter((v) => v && typeof v === 'object');
+  return all.length ? joinActs(all) : { _unreadable: text.slice(0, 400) };
+}
+
+/** Several acts written as one: their steps in order, and "done" only when the last one says so. */
+export function joinActs(all: Record<string, unknown>[]): Record<string, unknown> {
+  const acts = all.filter((v) => Array.isArray(v.steps)).filter((v, i, a) => !i || JSON.stringify(v.steps) !== JSON.stringify(a[i - 1]!.steps));
+  return acts.length > 1 ? { ...acts[0], done: acts.at(-1)!.done ?? false, steps: acts.flatMap((v) => v.steps as unknown[]) } : acts[0] ?? all[0]!;
+}
+
+/** Every complete JSON object in a text, skipping braces that sit inside strings. Forgives what small models get wrong. */
+export function objects(text: string): { value: any; from: number; to: number }[] {
+  const found = [];
+  for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i)) {
+    let depth = 0, quoted = false, end = -1;
+    for (let j = i; j < text.length; j++) {
+      const c = text[j];
+      if (quoted) { if (c === '\\') j++; else if (c === '"') quoted = false; }
+      else if (c === '"') quoted = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { end = j + 1; break; }
+    }
+    if (end < 0) break;
+    const value = loose(text.slice(i, end)); if (value === undefined) i++; else { found.push({ value, from: i, to: end }); i = end; }
+  }
+  return found;
+}
+/** JSON, also with a comma too many, bare names or Python's True and False. Strings stay exactly as they are. */
+function loose(t: string): any {
+  try { return JSON.parse(t); } catch { /* mended below */ }
+  const mend = (s: string) => s.replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false').replace(/\bNone\b/g, 'null').replace(/([{,]\s*)([A-Za-z_]\w*)(\s*:)/g, '$1"$2"$3').replace(/,(\s*[}\]])/g, '$1');
+  // Strings are set aside first, so a comma or a colon inside one is never touched.
+  const kept: string[] = [], bare = t.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => { kept.push(s.replace(/\n/g, '\\n').replace(/\t/g, '\\t')); return `"\u0000${kept.length - 1}"`; });
+  try { return JSON.parse(mend(bare).replace(/"\u0000(\d+)"/g, (_, n) => kept[Number(n)]!)); } catch { return undefined; }
 }
