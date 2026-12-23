@@ -36,3 +36,5 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Open models by Alibaba, Google, Mistral and Meta, and any other from Hugging Face by its link.
 - Posters with real layers in Photoshop.
 - Apple's Liquid Glass on macOS 26 and newer.
+- "Send simple messages by itself", off until you turn it on in Settings, under Safety. A short message in your own words is shown for two
+  seconds and then sent. Esc, "stop" or your mouse keeps it as a draft. Everything else still asks.

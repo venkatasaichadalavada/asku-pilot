@@ -23,6 +23,9 @@ done within half a second, for speech even before the sentence has ended. Everyt
    whether the step needs a yes. A control that appears only after an earlier step is found by its name.
 5. The model gets a new snapshot and goes on, until it answers in words.
 
+With *Send simple messages by itself* on (off by default), a message that `simpleMessage` in `safety.ts` accepts is shown for
+two seconds in place of the question. Any sign from the person, or another window in front, leaves it as a draft.
+
 If the person moves the mouse or presses a key, the helper reports it and the agent waits for Continue. New words during
 a task are added to it. Escape twice ends it, including a request that is still waiting for the model.
 

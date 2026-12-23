@@ -28,6 +28,8 @@ export interface Settings {
   quitKeys: boolean;
   /** Two short sounds: when Asku starts listening and when he stops. */
   sounds: boolean;
+  /** Short messages in the person's own words go out by themselves, two seconds after they are shown. */
+  autoSend: boolean;
   askFor: Record<Guard, boolean>; blockedApps: string[];
   instructions: string; memory: string[]; /** Names, and what was misheard: src/core/words.ts */ words: Word[]; /** Open models they added themselves. */ ownModels: LocalModel[]; routes: Route[]; automations: Automation[];
 }
@@ -35,7 +37,7 @@ export interface Settings {
 export const defaults: Settings = {
   ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key', opens: 'listen',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true,
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true, autoSend: false,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
   instructions: '', memory: [], words: [], ownModels: [], routes: [], automations: [],
 };
@@ -44,7 +46,7 @@ export const defaults: Settings = {
 export function readSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, s: Settings = structuredClone(defaults);
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
-  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn', 'keysFirst', 'quitKeys', 'sounds'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
+  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn', 'keysFirst', 'quitKeys', 'sounds', 'autoSend'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
   pick('short', ['key', 'local']); pick('opens', ['listen', 'type']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
@@ -72,17 +74,17 @@ export function isHeavy(task: string): boolean {
   return task.trim().split(/\s+/).length > 12 || /\b(design|create|draw|animate|edit|compose|draft|write|reply|summari[sz]e|translate|compare|research|plan|organi[sz]e|sort|clean up|fill|book|schedule|analy[sz]e|build|code|fix|photoshop|illustrator|premiere|after effects|figma|canva|blender|excel|spreadsheet|sheet|presentation|slides|poster|logo|video|report|email)\b/i.test(task) || / (and then|then) /i.test(task);
 }
 
-export type BarMode = 'rest' | 'type' | 'work' | 'approve' | 'ask' | 'paused' | 'more' | 'reply' | 'problem';
+export type BarMode = 'rest' | 'type' | 'work' | 'approve' | 'soon' | 'ask' | 'paused' | 'more' | 'reply' | 'problem';
 
 /** Everything the bar draws. The main process owns it; the window only shows it. */
 export interface BarState {
   mode: BarMode; listening: boolean; heard: string; status: string;
-  approval: Approval | null; question: string; choices: string[]; /** A scheduled task that starts by itself unless the person says no. */ soon: string;
+  approval: Approval | null; question: string; choices: string[]; /** A scheduled task that starts by itself unless the person says no. */ soon: string; /** A simple message that goes out in two seconds. */ sending: { text: string; where: string } | null;
   reply: string; steps: LogStep[]; ms: number; cost: number | null; canSave: boolean;
   problem: { title: string; text: string; page: string } | null;
 }
 export const restingBar: BarState = {
-  mode: 'rest', listening: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null,
+  mode: 'rest', listening: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', sending: null, reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null,
 };
 
 export interface HomeInfo {

@@ -20,11 +20,12 @@ const flow = glass('bar:glass', () => {
   document.querySelectorAll<HTMLElement>('.side .rb').forEach((b, i) => list.push([`b${i}`, b, clear]));
   const say = document.querySelector('.say'); if (say) list.push(['say', say, milky]); return list;
 });
-const mood = (): Mood => (s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
+const mood = (): Mood => (s.mode === 'approve' || s.mode === 'soon' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
 const button = (act: string, label: string, icon: string, c = '') => `<button class="rb ${c}" data-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
 const mic = () => button('mic', s.listening ? 'Stop listening' : 'Speak', I.mic, s.listening ? 'live' : '');
 
 function words(): string {
+  if (s.mode === 'soon' && s.sending) return `<div class="say card" role="alertdialog" aria-label="Sending in two seconds"><div class="going"><span class="ring" aria-hidden="true"></span><div><h3>Sending this</h3><p class="q">${esc(s.sending.where)}</p></div></div><div class="quote">${esc(s.sending.text)}</div><div class="row"><button class="b p" data-act="unsend">Don’t send</button><button class="b" data-act="sendnow">Send now</button></div></div>`;
   if (s.listening && s.heard) return `<div class="say heard">${esc(s.heard)}</div>`;
   switch (s.mode) {
     case 'work': return `<div class="say small has"><span>${esc(s.status || 'Working')}${dots}</span><button class="halt" data-act="stop" aria-label="Stop" title="Stop"></button></div>`;
@@ -48,7 +49,7 @@ function words(): string {
 
 let shown = '';
 function draw(): void {
-  const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more';
+  const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'soon' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
   const html = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>`, say = words(), root = $('#root');
@@ -98,6 +99,8 @@ document.addEventListener('click', (e) => {
     case 'resume': return pilot.send('bar:resume');
     case 'yes': return pilot.send('bar:approve', true);
     case 'no': return pilot.send('bar:approve', false);
+    case 'unsend': return pilot.send('bar:soon', false);
+    case 'sendnow': return pilot.send('bar:soon', true);
     case 'more': return pilot.send('bar:more', true);
     case 'enough': return pilot.send('bar:more', false);
     case 'again': return pilot.send('bar:again');
@@ -121,6 +124,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); back = Math.max(-1, Math.min(sent.length - 1, back + (e.key === 'ArrowUp' ? 1 : -1))); draft = sent[back] ?? ''; (e.target as HTMLInputElement).value = draft; return;
   }
   if (e.key === 'Escape') {
+    if (s.mode === 'soon') return pilot.send('bar:soon', false);
     if (naming) { naming = false; return draw(); }
     if (draft) { draft = ''; pilot.send('bar:typing', false); return draw(); }
     if (open) { open = false; return draw(); }
