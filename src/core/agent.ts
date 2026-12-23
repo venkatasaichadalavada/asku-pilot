@@ -571,6 +571,11 @@ export class Agent {
     // Parts of a date take digits as they are; everything else is replaced as a whole.
     if (target.role !== 'slider') { await pc.key('cmd+a'); if (!value) await pc.key('backspace'); }
     if (value) await pc.type(value);
+    // On a busy computer the words can come before the field has the keyboard. An empty field gets them once more, in place of whatever is there.
+    if (value.trim() && ['textfield', 'textarea'].includes(target.role)) {
+      let now = await again(); if (now && !now.value.trim()) { await sleep(200, c.signal); now = await again(); }
+      if (now && !now.value.trim()) { await this.gate(c.signal); await pc.click({ element: now.handle ?? now.id, button: 'left', count: 1 }); await sleep(160, c.signal); await pc.key('cmd+a'); await pc.type(value); }
+    }
     this.drafting = !/^search\b/i.test(target?.name ?? '');   // a word in a search box is not a draft
     if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
   }
