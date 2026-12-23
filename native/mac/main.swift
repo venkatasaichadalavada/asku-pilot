@@ -615,6 +615,14 @@ final class Hands {
         }
         let focus = app.element(kAXFocusedUIElementAttribute)
         if focus?.string(kAXSubroleAttribute) == "AXSecureTextField" || IsSecureEventInputEnabled() { throw Failure(code: "blocked", message: "A password field has the keyboard.") }
+        // A page in an ordinary Mac app takes a whole piece of text at once. Where it doesn't, the keys do it.
+        if p["whole"] as? Bool == true, let page = focus, page.string(kAXRoleAttribute) == "AXTextArea" {
+            let before = page.string(kAXValueAttribute).count
+            if AXUIElementSetAttributeValue(page, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
+                usleep(8_000)
+                if page.string(kAXValueAttribute).count > before { return }
+            }
+        }
         // One letter to a keystroke, with its real key where there is one: Calculator, games and terminals read only that much.
         // New lines go as Return so editors and forms react.
         // Web editors such as Gmail lose letters when a long text comes too quickly.

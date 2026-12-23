@@ -146,7 +146,7 @@ export class Agent {
       let shot = await this.look(rules), space = new Space(shot, scale);
       if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
       // Who goes in which row needs no model, and a small one mixes it up.
-      const rows = rules.small && inSheet(shot.app, shot.window) ? rowPlan(task, shot.elements) : null;
+      const rows = inSheet(shot.app, shot.window) ? rowPlan(task, shot.elements) : null;
       if (rows) {
         const t = Date.now(); this.person.status('Filling the sheet');
         try { for (const s of rows.steps) await this.step(s, { space, shot, rules, signal }); steps.push({ text: 'Filled the sheet', ms: Date.now() - t }); this.last = { task, reply: rows.reply }; return end('done', rows.reply); }
@@ -710,7 +710,9 @@ function toMark(m: Record<string, unknown>, c: { space: Space; shot: Snapshot })
 export const asWritten = (v: string) => (/^(?:0\d|\+\d)[\d ()-]*$/.test(v) || (/^[\d ]+$/.test(v) && v.replace(/ /g, '').length > 11) ? `'${v}` : v);
 
 /** Requests a person would stop to think about for a second: corrections, and several people or things in one breath. */
-export const needsThought = (task: string) => task.trim().split(/\s+/).length > 12 || /^(?:no|not|wrong|oh no|wait)\b|\b(?:draw|illustrat\w+|sketch|logo|icon|sticker|instead|i (?:said|told|meant|mean)|not that|rows?|columns?|each|respectively|except|swap|undo that)\b/i.test(task);
+export const needsThought = (task: string) => task.trim().split(/\s+/).length > 12 || /^(?:no|not|wrong|oh no|wait)\b|\b(?:draw|illustrat\w+|sketch|logo|icon|sticker|instead|i (?:said|told|meant|mean)|not that|rows?|columns?|each|respectively|except|swap|undo that)\b/i.test(task)
+  // The answer comes first in what he says, so a sum or a comparison has to be worked out before it.
+  || /\d.*\b(?:or|vs\.?|versus|than|and)\b.*\d|\b(?:which|what|who)(?:'s| is| are)? (?:the )?(?:\w+er|more|less|better|worse|most|\w+est)\b|\bhow (?:many|much|long|far|old)\b.*\d|\d.*\bhow (?:many|much|long|far|old)\b/i.test(task);
 
 /** A name they want kept that a new value in a sheet wrote over. */
 export function lost(task: string, elements: Pick<ScreenElement, 'role' | 'name' | 'value'>[], args: Record<string, unknown>[]): string | null {

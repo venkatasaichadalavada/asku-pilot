@@ -9,7 +9,7 @@ import { emptyPage, oneMore, piece, ready, writerPrompt } from '../core/write.ts
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
-import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fitting, mostViewed, topViewed, watched, type Watched } from '../core/sites.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched } from '../core/sites.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { against, siteName, touches } from '../core/orders.ts';
@@ -444,7 +444,7 @@ export class Pilot {
         // Word makes a list of its own from a dash.
         const next = all.slice(put.length); if (!put) this.set({ status: `Writing the ${kind}` });
         const front = await this.inFront(); if (front.app !== shot.app) { quit.abort(); break; }
-        await pc.type(/\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next); put = all;
+        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: !/\bword\b/i.test(shot.app) }); put = all;
       }
       if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
       await whole; if (!put) return false;
@@ -471,13 +471,13 @@ export class Pilot {
         }
         if (!shot || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
         // The most viewed one is often further down, so a few screens count, not only the first.
-        for (let i = 0; what && list.length && i < 3 && !this.starting?.stopped; i++) {
+        for (let i = 0; what && list.length && i < 2 && !this.starting?.stopped; i++) {
           const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 16 }); await sleep(200);
           const now = await look(); if (!here(now)) return false; shot = now; const fresh = watched(now.elements).filter((r) => !list.some((o) => o.it.name === r.it.name)); if (!fresh.length) break; list.push(...fresh);
         }
         top = topViewed(again || what, list);
-        // A model on this computer is only asked when nothing on the page is about it. The others always check that it is the right one.
-        if (!what || (who.provider === 'local' && (top || round))) break;
+        // When every word they said fits the top one, nobody has to think about it. Otherwise a model says which ones are meant.
+        if (!what || (top && fits(again || what, top.title)) || (who.provider === 'local' && (top || round))) break;
         let said: ReturnType<typeof fitting> = null;
         try {
           // Waking a model on this computer can take long too, so the limit and Stop count for both.
