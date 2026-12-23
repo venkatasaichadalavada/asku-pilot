@@ -9,6 +9,10 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
   full name, Asku tries fewer words of it, and says so when the channel isn't there.
 - "Send this in Claude Code: …" and "message Maya on WhatsApp that…" are written at once, without a model, and sent after your yes.
+- Shops: "the cheapest…", "the best rated… under $100" and "sort by price" use the shop's own sorting and filters. "Order a… on…" goes
+  as far as the cart or the checkout, at any shop. The order itself is always yours.
+- Finds a scene in a video: "go to where…". It looks through the live picture, twice as fast as before.
+- Only the offline models that did best in our tests are offered.
 - A new search replaces the words left in the search box.
 - Illustrations as real vector files. Twenty animals, people, trees, places and objects come ready drawn, so nothing comes apart, and simple
   drawings need no model at all.

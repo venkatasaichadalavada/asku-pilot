@@ -20,7 +20,7 @@ import { against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
-import { costOf, bestLocal, pointScale, type ProviderId } from '../core/models.ts';
+import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
@@ -1241,7 +1241,7 @@ export class Pilot {
     const s = this.store.settings, spare = this.spare();
     return s.provider !== 'local' && s.short === 'local' && spare && !isHeavy(task) ? { provider: 'local', model: spare } : { provider: s.provider, model: s.model };
   }
-  private spare(): string | null { const have = this.engine.installed(), best = bestLocal(totalmem() / 2 ** 30); return have.includes(best) ? best : have.at(-1) ?? null; }
+  private spare(): string | null { const have = this.engine.installed(), best = bestLocal(totalmem() / 2 ** 30); return have.includes(best) ? best : have.findLast((id) => !localModels.find((m) => m.id === id)?.retired) ?? have.at(-1) ?? null; }
   private async ask(task: string, who: Who, front: Promise<void>): Promise<Outcome> {
     try {
       if (who.provider === 'local' && !this.engine.awake(who.model)) this.set({ status: 'Waking up' });

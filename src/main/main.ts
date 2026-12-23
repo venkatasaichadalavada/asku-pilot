@@ -255,11 +255,11 @@ function start(): void {
   });
   /** Any open model on Hugging Face that llama.cpp can run and that sees pictures, pinned to the version of today. */
   handle('local:add', async (text: string) => {
-    const repo = repoIn(String(text)); if (!repo) throw new Error('Paste the link of a model on Hugging Face, such as huggingface.co/ggml-org/gemma-4-E2B-it-GGUF');
+    const repo = repoIn(String(text)); if (!repo) throw new Error('Paste the link of a model on Hugging Face, such as huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF');
     const get = async (path: string) => { const r = await fetch(`https://huggingface.co/api/models/${repo}${path}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null); if (!r) throw new Error('Hugging Face did not answer. Check your internet connection.'); if (!r.ok) throw new Error('Hugging Face doesn’t show this model. Check the link. Models that need an account can’t be used.'); return r.json() as Promise<any>; };
     const { sha, gated } = await get(''); if (gated) throw new Error('This model needs an account on Hugging Face, so Asku can’t download it.');
     const m = modelFrom(repo, sha, await get(`/tree/${sha}`)); if (typeof m === 'string') throw new Error(m);
-    if (localModels.some((x) => !x.own && x.files[0]!.url.startsWith(`https://huggingface.co/${repo}/`))) throw new Error('That one is in the list already.');
+    if (localModels.some((x) => !x.own && !x.retired && x.files[0]!.url.startsWith(`https://huggingface.co/${repo}/`))) throw new Error('That one is in the list already.');
     return store.set({ ownModels: [...store.settings.ownModels.filter((x) => x.id !== m.id), m] });
   });
   handle('local:stop', () => { pulling?.abort(); });

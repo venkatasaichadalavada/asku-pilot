@@ -58,7 +58,7 @@ function localList(): string {
   if (!local) return `<div class="wait">${knot(34, 'loop')}</div>`;
   if (!local.able) return '<p class="fine">Models on this computer need a Mac with Apple silicon or a 64-bit Windows PC.</p>';
   const c = chosen();
-  const room = info.memoryGB + 0.5, order = [...localModels].sort((a, b) => Number(b.id === local!.best) - Number(a.id === local!.best) || Number(!!b.own) - Number(!!a.own)), fits = order.filter((m) => m.memory <= room || m.own), big = order.filter((m) => m.memory > room && !m.own);
+  const room = info.memoryGB + 0.5, order = localModels.filter((m) => !m.retired || local!.have.includes(m.id)).sort((a, b) => Number(b.id === local!.best) - Number(a.id === local!.best) || Number(!!b.own) - Number(!!a.own)), fits = order.filter((m) => m.memory <= room || m.own), big = order.filter((m) => m.memory > room && !m.own);
   const one = (m: (typeof localModels)[number]) => {
     const here = have(m.id), on = c.provider === 'local' && c.model === m.id && here, fits = m.memory <= info.memoryGB + 0.5 || !!m.own, busy = pulling?.model === m.id, k = busy && pulling!.total ? pulling!.done / pulling!.total : 0;
     const end = busy ? '<button class="b" data-act="nopull">Pause</button>' : here ? `${on ? '<span class="ok">In use</span>' : `<button class="b p" data-uselocal="${m.id}">Use</button>`}<button class="b" data-drop="${m.id}">Remove</button>` : fits ? `<button class="b ${m.id === local!.best ? 'p' : ''}" data-get="${m.id}" ${pulling ? 'disabled' : ''}>Download</button>` : '';

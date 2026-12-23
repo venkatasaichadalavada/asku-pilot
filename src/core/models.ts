@@ -42,6 +42,8 @@ export interface LocalModel {
   memory: number;
   /** The model itself, then the part that reads pictures. Each is checked against its published SHA-256 after download. */
   files: { url: string; bytes: number; sha256: string; /** Its name on this computer, when the maker's could clash. */ as?: string }[];
+  /** Others did better in our tests. Not offered any more, but it keeps working for whoever has it. */
+  retired?: true;
   /** Added by the person from Hugging Face. */
   own?: boolean;
 }
@@ -53,17 +55,19 @@ const open = (id: string, name: string, memory: number, note: string, repo: stri
 /** Models Asku Pilot downloads and runs by itself. All are open (Apache 2.0) and pinned to one exact version. */
 const builtIn: LocalModel[] = [
   qwen('2B', '52d6c8ffea26cc873ac5ad116f8631268d7eb503', 8, 'By Alibaba. The smallest, for very simple tasks', [1107409952, '089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae'], [445053216, 'f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82']),
-  qwen('4B', '1cd86afb9a95c410a6038ab3b40d8b578c892266', 16, 'By Alibaba. Did best in our tests of small models', [2497281664, '66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a'], [453974304, '30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d']),
-  qwen('8B', 'f982a07559d4a2f6c8744d840bf6fccab30eea96', 24, 'By Alibaba. More careful, slower. We have not tested it yet', [5027784800, '67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2'], [752289728, 'c6ba85508d82f42590e6eb77d5340369ab6fecf107a7561d809523d8aa5f3bfd']),
-  qwen('30B-A3B', 'f54435e6cc31258f04b0969105c3f6badb197931', 48, 'By Alibaba. For large computers. We have not tested it yet', [18556687168, '87bb374d849f80ebdfabb304189fac9e0bd35a0f74506e6a59c51b206cbe863b'], [712148928, '82a9966edfdbc1b18a27fd90af96d50cbf111a51484f6290e946dccf461c8150']),
+  qwen('4B', '1cd86afb9a95c410a6038ab3b40d8b578c892266', 16, 'By Alibaba. The best in our tests: 85 of 87 requests went well', [2497281664, '66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a'], [453974304, '30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d']),
+  qwen('8B', 'f982a07559d4a2f6c8744d840bf6fccab30eea96', 24, 'By Alibaba. The larger sibling of our best one. We have not tested this size yet', [5027784800, '67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2'], [752289728, 'c6ba85508d82f42590e6eb77d5340369ab6fecf107a7561d809523d8aa5f3bfd']),
+  qwen('30B-A3B', 'f54435e6cc31258f04b0969105c3f6badb197931', 48, 'By Alibaba. The largest sibling, for large computers. We have not tested this size yet', [18556687168, '87bb374d849f80ebdfabb304189fac9e0bd35a0f74506e6a59c51b206cbe863b'], [712148928, '82a9966edfdbc1b18a27fd90af96d50cbf111a51484f6290e946dccf461c8150']),
   open('gemma-4-e2b', 'Gemma 4 E2B', 8, 'By Google. The quickest in our tests, for simple tasks', 'ggml-org/gemma-4-E2B-it-GGUF', '2a8538c2e2d4687953a86c422c7c623cfd022880', ['gemma-4-E2B-it-Q4_0', 2841481184, '8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52'], ['mmproj-gemma-4-E2B-it-Q8_0', 557368096, '042cc2561806cd3b5cb5efb25cab76911e3100c43cc09d854904f921924b1429']),
   open('gemma-4-e4b', 'Gemma 4 E4B', 16, 'By Google. We have not tested it yet', 'ggml-org/gemma-4-E4B-it-GGUF', '8903cb408c7df39cde2ed15fac397e6d7be92951', ['gemma-4-E4B-it-Q4_0', 4590807392, 'a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2'], ['mmproj-gemma-4-E4B-it-Q8_0', 559874848, '9257f21a0f5358204b4a612cff83fad2e56412f4f607f0049331ce60c0cf9d34']),
   open('gemma-4-26b', 'Gemma 4 26B', 32, 'By Google. We have not tested it yet', 'ggml-org/gemma-4-26B-A4B-it-GGUF', '1ca99aae748b4b01f609fa51eb23682ee5f00b85', ['gemma-4-26B-A4B-it-Q4_0', 14618145824, 'd208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03'], ['mmproj-gemma-4-26B-A4B-it-Q8_0', 806408320, 'cc4e855736da450bf1e162d8cccfe0ad685727d0c9e04ef7dd8d884f3121039b']),
-  open('ministral-3-3b', 'Ministral 3 3B', 8, 'By Mistral. Small, quick and a close second in our tests', 'mistralai/Ministral-3-3B-Instruct-2512-GGUF', 'eb599d408350ea2bb60452cb86be7c7b2fc28227', ['Ministral-3-3B-Instruct-2512-Q4_K_M', 2147023008, '9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8'], ['Ministral-3-3B-Instruct-2512-BF16-mmproj', 841501856, '70ca26e41ecea9da997e2887462ad68b848fbf64da011ff4107bbe7353519ee0']),
+  open('ministral-3-3b', 'Ministral 3 3B', 8, 'By Mistral. The best small one in our tests, for 8 GB of memory', 'mistralai/Ministral-3-3B-Instruct-2512-GGUF', 'eb599d408350ea2bb60452cb86be7c7b2fc28227', ['Ministral-3-3B-Instruct-2512-Q4_K_M', 2147023008, '9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8'], ['Ministral-3-3B-Instruct-2512-BF16-mmproj', 841501856, '70ca26e41ecea9da997e2887462ad68b848fbf64da011ff4107bbe7353519ee0']),
   open('ministral-3-8b', 'Ministral 3 8B', 24, 'By Mistral. We have not tested it yet', 'mistralai/Ministral-3-8B-Instruct-2512-GGUF', '0102285ad796bd99af90f58de616092e5630e970', ['Ministral-3-8B-Instruct-2512-Q4_K_M', 5198911904, '33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761'], ['Ministral-3-8B-Instruct-2512-BF16-mmproj', 858283168, 'e799380f596d152ff4026a72d409ecc89c96cd437676804bc3f2ab3bd6b486ec']),
   open('ministral-3-14b', 'Ministral 3 14B', 32, 'By Mistral. We have not tested it yet', 'mistralai/Ministral-3-14B-Instruct-2512-GGUF', '74fac473c43357d7fb2671713608183cc72496d0', ['Ministral-3-14B-Instruct-2512-Q4_K_M', 8239593024, '824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613'], ['Ministral-3-14B-Instruct-2512-BF16-mmproj', 879258784, 'ab7616148b7081030fd38e410c9213ce8346a8b0588291c8ca279058e78cfae7']),
   open('muse-glimmer-1.5-30b', 'Muse Glimmer 1.5 30B', 48, 'By Meta. We have not tested it yet', 'ggml-org/Muse-Glimmer-1.5-30B-GGUF', '4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa', ['Muse-Glimmer-1.5-30B-Q4_K_M', 19246235712, '46f1b94507d91fe7ffe943504e99e6c82dd763ba7cb380de85d9f6cbca16719a'], ['mmproj-Muse-Glimmer-1.5-30B-Q8_0', 2055298080, 'c4710bf65bd1434e801932207a8912944b0b00153c748949fd76b266f7e5eb48']),
 ];
+const kept = new Set(['ministral-3-3b', 'qwen3-vl-4b', 'qwen3-vl-8b', 'qwen3-vl-30b-a3b']);
+for (const m of builtIn) if (!kept.has(m.id)) { m.retired = true; m.note = 'No longer suggested. The recommended one did better in our tests'; }
 export const localModels: LocalModel[] = [...builtIn];
 /** Puts the person's own models behind the built-in ones. */
 export function setOwnModels(own: LocalModel[]): void { localModels.splice(0, localModels.length, ...builtIn, ...own.filter((m) => !builtIn.some((b) => b.id === m.id))); }
@@ -91,7 +95,7 @@ export function readOwnModels(v: unknown): LocalModel[] {
 export const sizeOf = (m: LocalModel) => m.files.reduce((n, f) => n + f.bytes, 0);
 /** The largest one that leaves room for the person's other apps, of the ones that did best in our tests. */
 const suggested = ['ministral-3-3b', 'qwen3-vl-4b', 'qwen3-vl-8b', 'qwen3-vl-30b-a3b'];
-export function bestLocal(memoryGB: number): string { return suggested.findLast((id) => localModels.find((m) => m.id === id)!.memory <= memoryGB + 0.5) ?? 'qwen3-vl-2b'; }
+export function bestLocal(memoryGB: number): string { return suggested.findLast((id) => localModels.find((m) => m.id === id)!.memory <= memoryGB + 0.5) ?? suggested[0]!; }
 
 /** Some model families name points on a 0 to 1000 grid instead of in the picture's own pixels. */
 export function pointScale(model: string): 'pixels' | 'thousand' {

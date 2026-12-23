@@ -25,19 +25,30 @@ Asku Pilot downloads these from Hugging Face, checks each file against a fixed c
 
 | Model | Maker | Download | Memory |
 |---|---|---|---|
-| Qwen3-VL 2B | Alibaba | 1.6 GB | 8 GB |
 | Ministral 3 3B | Mistral | 3.0 GB | 8 GB |
-| Gemma 4 E2B | Google | 3.4 GB | 8 GB |
 | Qwen3-VL 4B | Alibaba | 3.0 GB | 16 GB |
-| Gemma 4 E4B | Google | 5.2 GB | 16 GB |
 | Qwen3-VL 8B | Alibaba | 5.8 GB | 24 GB |
-| Ministral 3 8B | Mistral | 6.1 GB | 24 GB |
-| Ministral 3 14B | Mistral | 9.1 GB | 32 GB |
-| Gemma 4 26B | Google | 15.4 GB | 32 GB |
 | Qwen3-VL 30B | Alibaba | 19.3 GB | 48 GB |
-| Muse Glimmer 1.5 30B | Meta | 21.3 GB | 48 GB |
 
 ### What we measured
+
+**87 requests, December 2026.** Six open models did the same everyday requests on a pretend computer, twice each, with
+`npm run test:people`:
+
+| Model | Went well, of 87 |
+|---|---|
+| Qwen3-VL 4B | 84 and 85 |
+| Qwen3.5 9B | 82 and 82, but about twice as slow |
+| Qwen3.5 4B | 75 and 78, but about twice as slow |
+| Gemma 4 E4B | 74 and 76 |
+| Qwen3.5 2B | 51 and 48 |
+| LFM2.5-VL 3B | 49 and 53 |
+
+So Qwen3-VL 4B is the one we suggest, and the app no longer offers Gemma 4 and others that did worse or were never tested.
+Whoever has one of them can go on using it. The 8B and 30B sizes of Qwen3-VL are larger versions of the best one, which
+we have not tested ourselves.
+
+**An earlier, smaller test:**
 
 On a MacBook Pro with M1 Pro and 16 GB, December 2026: 26 everyday requests on a pretend computer, from "fill this form" to
 "now send it". Time is for a whole request. You can run the same test with `npm run test:people`.

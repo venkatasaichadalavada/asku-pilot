@@ -15,3 +15,8 @@ test('the right files are chosen, and what cannot work is said plainly', () => {
   const n = localModels.length; setOwnModels([m]); assert.equal(localModels.length, n + 1); setOwnModels([]); assert.equal(localModels.length, n);
 });
 test('the suggested model stays the one that did best', () => { assert.equal(bestLocal(8), 'ministral-3-3b'); assert.equal(bestLocal(16), 'qwen3-vl-4b'); assert.equal(bestLocal(64), 'qwen3-vl-30b-a3b'); assert.ok(localModels.every((m) => m.files.length === 2 && m.files.every((x) => /^[0-9a-f]{64}$/.test(x.sha256)))); });
+
+test('only the best ones are offered, and an older download goes on working', () => {
+  assert.deepEqual(localModels.filter((m) => !m.retired).map((m) => m.id).sort(), ['ministral-3-3b', 'qwen3-vl-30b-a3b', 'qwen3-vl-4b', 'qwen3-vl-8b']);
+  assert.ok(localModels.find((m) => m.id === 'gemma-4-e4b')?.retired); assert.equal(bestLocal(4), 'ministral-3-3b');
+});

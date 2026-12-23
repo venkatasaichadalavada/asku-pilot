@@ -76,13 +76,14 @@ and type) and, if you want to speak, the microphone and speech recognition.
 **On your computer.** Open Settings, Model and press Download. Asku Pilot runs open source models by itself: nothing else
 to install, no account, no cost, and it works offline. It marks the best one for your memory:
 
-| Memory | Suggested | Others you can choose |
+| Memory | Model | Download |
 |---|---|---|
-| 8 GB | Ministral 3 3B, 3.0 GB | Gemma 4 E2B, Qwen3-VL 2B |
-| 16 GB | Qwen3-VL 4B, 3.0 GB | Gemma 4 E4B |
-| 24 GB | Qwen3-VL 8B, 5.8 GB | Ministral 3 8B |
-| 32 GB | | Ministral 3 14B, Gemma 4 26B |
-| 48 GB | Qwen3-VL 30B, 19.3 GB | Muse Glimmer 1.5 30B |
+| 8 GB | Ministral 3 3B | 3.0 GB |
+| 16 GB | Qwen3-VL 4B | 3.0 GB |
+| 24 GB | Qwen3-VL 8B | 5.8 GB |
+| 48 GB | Qwen3-VL 30B | 19.3 GB |
+
+We keep the list short on purpose: only the models that did best in [our tests](docs/models.md), and their larger siblings.
 
 **Any other open model.** Paste its link from Hugging Face in Settings, Model. It needs GGUF files and has to see pictures.
 
