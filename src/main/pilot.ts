@@ -11,6 +11,7 @@ import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts'
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { addButton, alike, best, cartOf, checkoutButton, inCart, offers, real, realQuestion, refined, shopName, signIn, sorted, stands, wanted, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
+import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
 import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, written, type Moment, type Player } from '../core/moments.ts';
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
 import { sceneFrom } from '../core/art/scene.ts';
@@ -354,11 +355,11 @@ export class Pilot {
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
-    if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
+    if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera) && !seenProduct(said)) return;
     if (onlySwearing(said)) return;
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
-    if (!waiting && !busy && !this.quick(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
+    if (!waiting && !busy && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
     if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
       const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;
@@ -786,6 +787,104 @@ export class Pilot {
       return true;
     } catch { return false; }
   }
+  /**
+   * "Find this product": takes its name from the page in front, or asks a model once what the picture shows, and opens the
+   * pages that sell it, each in a tab of its own. False when the words should go to the model as before.
+   */
+  private async findSeen(words: string, q: Shown): Promise<boolean> {
+    const started = Date.now(), h = this.helper, s = this.store.settings, mine = s.instructions, stopped = () => !!this.starting?.stopped || !!this.rejoined;
+    const rule = against(mine, 'google') ?? (q.shop ? against(mine, q.shop) : null) ?? (q.then === 'buy' ? against(mine, 'buy') : null);
+    if (rule) { this.clear(); this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); return true; }
+    if (touches(mine, [{ do: 'url', url: 'https://www.google.com', name: '' }])) return false;
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: q.from === 'camera' ? 'Looking at the camera' : 'Looking at the product' });
+    const quit = new AbortController(); if (this.starting) this.starting.quit = quit;
+    const who = this.pick(words), steps: LogStep[] = []; let mark = started, asked = false, input = 0, output = 0; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
+    const finish = (reply: string, outcome: LogEntry['outcome'] = 'done'): true => {
+      const ms = Date.now() - started, cost = !asked || who.provider === 'local' ? 0 : costOf(who.model, input, output);
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome, reply, steps, ms, model: asked ? who.model : 'no model needed', input, output, cost }); if (!this.part) this.agent.told(words, reply); this.onDone(); this.answeredAt = Date.now();
+      if (!stopped()) this.set({ mode: 'reply', reply, steps, ms, cost, canSave: false }); return true;
+    };
+    const check = () => { if (stopped()) throw new Error('over'); };
+    const look = (image = false, maxEdge = 1280) => h.call<Snapshot>('snapshot', { image, limit: 600, excludePids: [process.pid], hideApps: hiddenApps(s.blockedApps), ...(image ? { maxEdge, quality: 0.75 } : {}) });
+    try {
+      // First without a picture: an app they blocked is never looked at.
+      let shot = await look(); check(); if (isBlockedApp(shot.app, s.blockedApps)) return finish(`**I don’t look at ${shot.app}.** Put the product somewhere else on the screen and ask me again.`, 'failed');
+      const camera = q.from === 'camera' || /^(?:photo booth|(?:windows )?camera)$/i.test(shot.app.trim()) || this.camera.open && !browsers.test(shot.app.trim());
+      const address = addressIn(shot.elements), page = !camera && browsers.test(shot.app.trim()) ? productIn(shot.window, address) : null, kind = q.hint?.split(' ').at(-1)?.replace(/s$/, '');
+      // "This jacket" on the page of a shoe is another thing on it.
+      let name = page && (!kind || page.toLowerCase().includes(kind)) ? page : null;
+      if (name && q.then === 'buy') {
+        const shop = sellerIn(shot.window, address);
+        // It is open already, so there is nothing to look for.
+        if (!q.shop || shop.toLowerCase().replace(/[^a-z]/g, '').includes(q.shop.toLowerCase().replace(/[^a-z]/g, ''))) { const bought = await this.buySeen({ title: name, shop, shown: '' }); return bought ? finish(bought) : false; }
+      }
+      if (name) step('Read the name on the page');
+      else {
+        let image: Picture | undefined;
+        if (camera) {
+          const w = await h.call<{ id?: number; rect?: Rect; covered?: boolean }>('window', { app: 'camera', excludePids: [process.pid] }); check();
+          if (!w.id || !w.rect) return finish('**The camera isn’t open.** Say “open the camera”, hold the product up and ask me again.', 'failed');
+          if (w.covered) return finish('**Something is in front of the camera window.** Bring it to the front, hold the product up and ask me again.', 'failed');
+          shot = await look(true, 1920); if (shot.image) { const c = await cut((js) => this.overlay.webContents.executeJavaScript(js) as Promise<unknown>, shot.image, w.rect, shot.display, 0, 1000); if (!empty(c)) image = { jpeg: c.jpeg, w: c.w, h: c.h }; }
+        } else image = (shot = await look(true)).image;
+        check(); if (isBlockedApp(shot.app, s.blockedApps)) return finish(`**I don’t look at ${shot.app}.**`, 'failed');
+        if (!image) return finish('**I can’t see the picture.** Asku Pilot needs Screen Recording in System Settings.', 'failed');
+        if (who.provider === 'local' && !this.engine.awake(who.model)) this.set({ status: 'Waking up' });
+        asked = true; const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(90_000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true })); late.catch(() => {});
+        const r = await Promise.race([late, this.connect(who).then((it) => { if (!stopped()) this.set({ status: 'Naming the product' }); return it.complete({ system: seenSystem, tools: [], turns: [{ role: 'user', text: seenQuestion(camera ? { ...q, from: 'camera' } : q), image }], signal, max: who.provider === 'local' ? 48 : 2000 }); })]);
+        input = r.usage.input; output = r.usage.output; check(); name = seenName(r.text); step(name ? `Saw “${name}”` : 'Looked for a product');
+        if (!name) return finish(camera ? '**I don’t see a product in the camera.** Hold it closer, with some light on it, and ask me again.' : '**I don’t see a product there.** Make its picture bigger and ask me again, or tell me what it is called.', 'failed');
+      }
+      const called = name, most = q.then === 'buy' ? 1 : 3, whole = q.shop ? `${called} ${q.shop}` : called;
+      /** Opens the results in a new tab, so what they were looking at stays, and waits until `enough` says so. */
+      const search = async (plain: boolean, enough: (l: Find[]) => boolean): Promise<{ shot: Snapshot; list: Find[] }> => {
+        check(); await h.call('open_url', { url: googled(whole, plain) }); let last: { shot: Snapshot; list: Find[] } | null = null, had = -1; const begin = whole.toLowerCase().split(' ').slice(0, 3).join(' ');
+        for (const until = Date.now() + 9000; Date.now() < until; await sleep(200)) {
+          check(); const now = await look(); if (!browsers.test(now.app.trim())) continue; if (isBlockedApp(now.app, s.blockedApps)) throw new Error('blocked');
+          const stands = wall(now.window, now.elements, addressIn(now.elements)); if (stands) throw new Error(stands);
+          if (siteInFront(now) !== 'web' || !now.window.toLowerCase().includes(begin)) continue;
+          // The list grows while it loads, so it has to stay the same for a moment.
+          last = { shot: now, list: finds(now.elements, plain) }; if (enough(last.list) && last.list.length === had) break; had = last.list.length;
+          if (Date.now() > until - 4500 && !enough(last.list) && last.list.length) break;
+        }
+        if (!last) throw new Error('nothing'); return last;
+      };
+      this.set({ status: `Searching for ${called.slice(0, 40)}` });
+      // For one certain shop the plain results are better: their links say where they go.
+      let plain = !!q.shop, best: Find[] = [], at: { shot: Snapshot; list: Find[] } | null = null;
+      for (const way of plain ? [true] : [false, true]) { plain = way; at = await search(way, (l) => bestOf(called, l, most, q.shop).length > 0); best = bestOf(called, at.list, most, q.shop); if (best.length) break; }
+      step(`Searched Google for “${whole}”`);
+      if (!best.length) return finish(`**This looks like “${called}”.** ${q.shop ? `I don’t see it at ${q.shop}` : 'No page I found is clearly that one'}, so I left the Google results open.`);
+      const opened: { title: string; shop: string; shown: string }[] = [];
+      for (const [i, f] of best.entries()) {
+        check(); this.set({ status: `Opening ${f.title.slice(0, 40)}` });
+        // Each one starts from results of its own, and so ends up in a tab of its own.
+        const same = (l: Find[]) => l.find((x) => x.title === f.title); if (i) at = await search(plain, (l) => !!same(l)); const it = same(at!.list)?.it, before = at!.shot; if (!it) continue;
+        await h.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
+        let there: Snapshot | null = null, pressed = false;
+        for (const from = Date.now(); !there && Date.now() - from < 7000; await sleep(200)) {
+          check(); const now = await look(); if (now.app !== before.app) continue; const stands = wall(now.window, now.elements, addressIn(now.elements)); if (stands) throw new Error(stands);
+          if (now.window && now.window !== before.window && siteInFront(now) !== 'web' && siteInFront(now) !== 'new tab' && !/^(?:untitled|loading|about:|(?:https?:\/\/)?(?:www\.)?google\.)/i.test(now.window.trim())) { there = now; break; }
+          const way = pressed || plain || Date.now() - from < 700 ? null : toShop(before.elements, now.elements); if (way) { pressed = true; await h.call('click', { element: way.id, button: 'left', count: 1, restorePointer: true }); }
+        }
+        if (there) { opened.push({ title: f.title.slice(0, 80), shop: sellerIn(there.window, addressIn(there.elements)), shown: f.shown }); step(`Opened “${f.title.slice(0, 60)}”`); }
+      }
+      check(); if (!opened.length) return finish(`**This looks like “${called}”.** I couldn’t open the shops’ pages, so I left the Google results open.`, 'failed');
+      const say = (o: (typeof opened)[number]) => `“${o.title}”${o.shop ? ` at ${o.shop}` : ''}${o.shown ? `, ${o.shown}` : ''}`;
+      if (q.then === 'buy') return finish(await this.buySeen(opened[0]!) ?? `**Opened ${say(opened[0]!)}.** Look it over. I haven’t bought anything.`);
+      return finish(`**This looks like “${called}”.** I opened ${opened.length === 1 ? 'one page' : `${opened.length} pages`}:\n${opened.map((o) => `- ${say(o)}`).join('\n')}`);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : ''; if (stopped()) return finish('Stopped.', 'stopped');
+      if (e instanceof ProviderProblem) return finish(`**I couldn’t look at the product.** ${e.message}`, 'failed');
+      if (e instanceof HelperProblem && e.code === 'permission') return finish('**I can’t see your screen yet.** Turn on Asku Pilot in System Settings, under Screen Recording and Accessibility.', 'failed');
+      return finish(why === 'robot' ? '**Google wants to know that you are not a robot.** That part is yours. Do it on the page, then ask me again.' : why === 'consent' ? '**Google asks about its cookies first.** Choose what you want on the page, then ask me again.' : why === 'blocked' ? '**Your browser is on your list of blocked apps, so I stopped.**' : why === 'nothing' ? '**Google’s results didn’t come up.** Check the internet and ask me again.' : '**I couldn’t find the product.** Please ask me again.', 'failed');
+    }
+  }
+  /** The page of the product they want to buy is in front. Gives what to tell them, or null as long as nothing here can go on. */
+  private async buySeen(_offer: { title: string; shop: string; shown: string }): Promise<string | null> {
+    // next: the cart
+    return null;
+  }
   /** "Sort by price" and "only under $50" on a shop's results that are open: the shop's own sorting, by its address. */
   private async refine(words: string, mine: string): Promise<boolean> {
     if (words.length > 90 || !/^\W*(?:\w+ ){0,3}?(?:sort|order|arrange|filter|show|put|find|give|keep|see|set|only|just)\b/i.test(words) || !/\d|price|cheap|expensive|rat(?:ed|ing)|review|popular|sell|new|cost/i.test(words)) return false;
@@ -873,18 +972,25 @@ export class Pilot {
       if (await this.messageNow(words, post)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     }
+    // "Search this on Google": a product they see. Before the quick ways, which would look for the word "this".
+    const seen = findRoute(this.store.settings.routes, words) ? null : seenProduct(words);
+    if (seen) {
+      if (await this.findSeen(words, seen)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      note += `\n\n(They mean the product they are looking at. Look at the screen and take its name from there. Never search for the word “this”.${seen.then === 'buy' ? ' Never place the order without their yes.' : ' Only find and open it: never buy or add to a cart.'})`;
+    }
     // A place in the video in front. Without a player there, the words mean something else.
-    if (!findRoute(this.store.settings.routes, words)) {
+    if (!seen && !findRoute(this.store.settings.routes, words)) {
       const m = moment(words), time = m ? null : at(words);
       if ((m || time !== null || this.found && another(words)) && await this.findMoment(words, m, time)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     }
-    let quick = this.quick(words), site: Site | null = null;
-    if (!quick) { const front = await this.inFront(); site = siteInFront(front); if (front.app) quick = this.quick(words, site, front.app.trim()); }
+    let quick = seen ? null : this.quick(words), site: Site | null = null;
+    if (!quick) { const front = await this.inFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
     // Before the quick way, which would only search for "the cheapest mouse", word for word.
-    const shop = findRoute(this.store.settings.routes, words) ? null : wanted(words);
+    const shop = seen || findRoute(this.store.settings.routes, words) ? null : wanted(words);
     if (!shop && await this.refine(words, mine)) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     if (shop) {
