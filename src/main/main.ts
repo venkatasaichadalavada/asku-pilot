@@ -88,7 +88,7 @@ function start(): void {
   // The bar and the overlay
 
   const on = (name: string, f: (...args: any[]) => void) => ipcMain.on(name, (_e, ...args) => f(...args));
-  on('bar:submit', (t: string) => pilot.submit(String(t)));
+  on('bar:submit', (t: string) => pilot.typed(String(t)));
   on('bar:glass', (pieces: string) => placeGlass(bar, String(pieces)));
   on('home:glass', (pieces: string) => placeGlass(home, String(pieces)));
   on('bar:open', () => showBar(true));

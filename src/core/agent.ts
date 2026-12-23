@@ -330,7 +330,7 @@ export class Agent {
   /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
   private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
     const guard = guardFor(step, { app: c.shot.app, window: c.shot.window, element, drafting: this.drafting });
-    if (guard === 'send' && c.rules.small && !wantsSent.test(this.task)) { this.leftAlone = `**It’s filled in.** I haven’t pressed “${element?.name || 'Send'}”. Say so when you want that.`; throw new StepProblem('They did not ask for that. Stop here.'); }
+    if (guard === 'send' && c.rules.small && !asksToSend(this.task, element?.name ?? '')) { this.leftAlone = `**It’s filled in.** I haven’t pressed “${element?.name || 'Send'}”. Say so when you want that.`; throw new StepProblem('They did not ask for that. Stop here.'); }
     if (!guard || !(c.rules.askFor[guard] || guard === 'pay')) return;
     if (this.pass?.guard === guard && Date.now() < this.pass.until) { this.pass = null; return; }
     const what = element?.name ? `Press “${element.name}” in ${c.shot.app}` : step.do === 'key' ? `Press ${step.keys} in ${c.shot.app}` : `Do this in ${c.shot.app}`;
@@ -524,6 +524,8 @@ export class Agent {
 
 /** A question or small talk gets words; everything else is something to do. */
 const wantsSent = /\b(send|submit|post|publish|tweet|reply|respond|answer|tell|message|text|ping|share|forward|call|sign (?:me )?up|register|create|apply|invite|accept|decline|confirm|book|order|email|mail|say|ask|let .* know|finish|complete|go live)\b/i;
+/** In a form, "my email is…" is an answer, not a wish to send. Its last button needs words of its own. */
+export const asksToSend = (task: string, button: string) => (/\b(submit|create|register|sign ?up|apply|rsvp)\b/i.test(button) ? /\b(submit|send|register|sign (?:me )?up|create|make|open|apply|finish|complete|book|order|join|go ahead|press|click|done)\b/i : wantsSent).test(task);
 const pasts: Record<string, string> = { writing: 'Wrote', filling: 'Filled', opening: 'Opened', searching: 'Searched', adding: 'Added', turning: 'Turned', typing: 'Typed', making: 'Made', creating: 'Created', setting: 'Set', closing: 'Closed', pressing: 'Pressed', changing: 'Changed', switching: 'Switched', going: 'Went', playing: 'Playing', selecting: 'Selected', clicking: 'Clicked', sending: 'Sent', entering: 'Entered', updating: 'Updated', starting: 'Started', saving: 'Saved', removing: 'Removed', deleting: 'Deleted', putting: 'Put', showing: 'Here is' };
 /** "Filling the form" becomes "Filled the form", so a finished task ends with what was done instead of a bare "Done". */
 export function finished(say: string): string { const [first = '', ...rest] = say.trim().replace(/[.…!]+$/, '').split(/\s+/), past = pasts[first.toLowerCase()]; return past && rest.length ? `**${past} ${rest.join(' ')}.**` : '**Done.**'; }

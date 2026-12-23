@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { due, describeWhen, readRequest, reminder } from '../../src/core/automation.ts';
-import { misfit, untangle } from '../../src/core/agent.ts';
+import { asksToSend, misfit, untangle } from '../../src/core/agent.ts';
 import { instant } from '../../src/core/instant.ts';
 
 const apps = ['Brave Browser', 'Safari', 'WhatsApp', 'Adobe Photoshop 2026', 'Calculator', 'Finder'], k = { apps, mac: true };
@@ -34,4 +34,7 @@ test('a muddled menu choice is read the way it was meant', () => {
   const e = (id: number, role: string, name: string) => ({ id, role, name, value: '', rect: [0, 0, 1, 1] as [number, number, number, number], focused: false, enabled: true }), list = [e(1, 'textfield', 'Full name'), e(3, 'popup', 'Country'), e(5, 'textfield', 'Date of birth')];
   assert.deepEqual(untangle([{ do: 'fill', id: 1, text: 'Maya' }, { do: 'click', id: 3 }, { do: 'click', id: 3 }, { do: 'fill', id: 5, text: 'India' }], list, 'fill it').map((s) => [s.do, s.id, s.text]), [['fill', 1, 'Maya'], ['fill', 3, 'India']]);
   assert.equal(untangle([{ do: 'click', id: 3 }, { do: 'fill', id: 5, text: '1998-04-09' }], list, '').length, 2);
+});
+test('a form is not sent because it mentions an email', () => {
+  assert.equal(asksToSend('fill this form for me, my email is maya@gmail.com', 'Create account'), false); assert.equal(asksToSend('fill the form and submit it', 'Submit'), true); assert.equal(asksToSend('sign me up with maya@gmail.com', 'Sign up'), true); assert.equal(asksToSend('email Maya that I am late', 'Send'), true);
 });

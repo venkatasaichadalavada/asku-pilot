@@ -28,7 +28,8 @@ the microphone. It then stays on, also after a restart, until you turn it off or
 
 Asku keeps short notes, such as your name or how you like emails, when you tell him. He can also notice which apps and sites you
 use most, from the logbook on this computer. The notes go to the model you chose together with each task, so its answers fit
-you. Passwords, codes, ID and card numbers are never kept. You can read, delete or switch all of it off in Settings, under
+you. He also learns the names and addresses you type, and
+how a name was misheard when you correct him, so he spells them right. Passwords, codes, ID and card numbers are never kept. You can read, delete or switch all of it off in Settings, under
 Instructions.
 
 ## The camera

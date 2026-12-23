@@ -8,6 +8,7 @@ import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { abandoned, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { hintsFor, keepWords, knownNames, namesIn, readCorrection, saidAgain, understand } from '../core/words.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
@@ -51,6 +52,7 @@ export class Pilot {
   private unfinished = '';
   private remindedAt = 0;
   private lastWords = '';
+  private spoken = { words: '', at: 0 };
   /** From the moment a task is asked for until it ends, so it can be stopped before the model has even started. */
   private starting: { stopped: boolean; words: string[] } | null = null;
   private wait: NodeJS.Timeout | null = null;
@@ -133,6 +135,8 @@ export class Pilot {
     const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
     if (later === 'time?') return this.tell('What time? Say it like “every day at 9 AM, open my email”.');
     if (later) return this.tell(this.plan(later, later.task));
+    const spelled = /\b(?:spelled|spelt|spelling is|spell it)\b/i.test(text) ? readCorrection(text, '')[0] : undefined;
+    if (spelled) return this.tell(`Got it. I’ll write **${spelled.means}**.`);
     const fact = readFact(text);
     if (fact) { this.store.set({ memory: keepFact(this.store.settings.memory, fact.fact) }); this.onDone(); return this.tell(fact.reply); }
     void this.run(text);
@@ -205,7 +209,7 @@ export class Pilot {
     if (this.wait) { clearTimeout(this.wait); this.wait = null; } this.unfinished = '';
     this.set({ listening: on, heard: '' });
     if (on) this.prepare();
-    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: ['Asku', ...this.installed.names], ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
+    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
   }
   setTyping(on: boolean): void { this.typing = on; }
   clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
@@ -215,7 +219,7 @@ export class Pilot {
     if (!this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; }
     const all = `${this.unfinished} ${text}`.trim();
-    this.set({ heard: all });
+    this.set({ heard: understand(all, this.store.settings.words) });
     if (final) this.unfinished = all;   // after this the text starts again from nothing
     const wait = pauseAfter(all, !this.agent.running && !!this.quick(all));
     this.wait = setTimeout(() => {
@@ -231,7 +235,20 @@ export class Pilot {
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
-    this.submit(spokenAddress(said));
+    this.submit(this.learnWords(spokenAddress(said)));
+  }
+  /** Learns a name from a correction or from saying it again, then reads the words the way this person means them. */
+  private learnWords(said: string): string {
+    const s = this.store.settings, before = Date.now() - this.spoken.at < 120_000 ? this.spoken.words : '', fixed = readCorrection(said, before), learned = fixed.length ? fixed : s.learn && before ? saidAgain(before, said) : [];
+    if (learned.length) { this.store.set({ words: keepWords(s.words, learned) }); this.onDone(); }
+    this.spoken = { words: said, at: Date.now() };
+    return fixed.length ? said : understand(said, this.store.settings.words);
+  }
+  /** What they type is spelled the way they want it. */
+  typed(text: string): void {
+    const s = this.store.settings, learned = [...readCorrection(text, this.spoken.words), ...(s.learn ? namesIn(text) : [])];
+    if (learned.length) { this.store.set({ words: keepWords(s.words, learned) }); this.onDone(); }
+    this.submit(text);
   }
 
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
@@ -339,7 +356,7 @@ export class Pilot {
     if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
     return this.provider.it;
   }
-  private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : [])], poster: this.apps.includes('Photoshop') }); }
+  private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
   private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
