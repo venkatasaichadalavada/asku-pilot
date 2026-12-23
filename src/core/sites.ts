@@ -2,18 +2,18 @@ import type { ScreenElement, Snapshot } from './types.ts';
 import { distance, sound } from './words.ts';
 
 /** The website someone is looking at. A search belongs there, not on the web, and one more look at it needs no new tab. */
-export type Site = 'youtube' | 'amazon' | 'amazon.in' | 'flipkart' | 'ebay' | 'walmart' | 'wikipedia' | 'reddit' | 'linkedin' | 'netflix' | 'web' | 'new tab';
+export type Site = 'youtube' | 'amazon' | 'amazon.in' | 'flipkart' | 'ebay' | 'walmart' | 'bestbuy' | 'wikipedia' | 'reddit' | 'linkedin' | 'netflix' | 'web' | 'new tab';
 
 export const browsers = /^(safari|google chrome|brave browser|brave|firefox|mozilla firefox|microsoft edge|edge|chrome|arc|opera|vivaldi|chromium|duckduckgo)$/i;
 // Browsers put their own name, and sometimes a profile, after the page's title.
 const ends = '(?=\\s*$|\\s+[-–—|]\\s)';
 const titles: [Site, RegExp][] = [
   ['youtube', new RegExp(`^(?:\\(\\d+\\+?\\) )?(?:.* - )?YouTube${ends}`)], ['amazon.in', /^(?:.*\s)?Amazon\.in\b/], ['amazon', /^(?:.*\s)?Amazon\.com\b/],
-  ['flipkart', /\bFlipkart(?:\.com)?\b/], ['ebay', new RegExp(`(?:^|\\| )eBay${ends}`)], ['walmart', new RegExp(`(?:^|[-|] )Walmart\\.com${ends}`)], ['wikipedia', new RegExp(`(?:^| [-–—] )Wikipedia${ends}`)],
+  ['flipkart', /\bFlipkart(?:\.com)?\b/], ['ebay', new RegExp(`(?:^|\\| )eBay${ends}`)], ['bestbuy', /(?:^|[-–|] )Best Buy(?: |$)/], ['walmart', new RegExp(`(?:^|[-|] )Walmart\\.com${ends}`)], ['wikipedia', new RegExp(`(?:^| [-–—] )Wikipedia${ends}`)],
   ['reddit', /^Reddit - | : r\/\w+/], ['linkedin', new RegExp(`(?:^|\\| )LinkedIn${ends}`)], ['netflix', new RegExp(`(?:^|- )Netflix${ends}`)],
   ['web', new RegExp(`- (?:Google|Brave) Search${ends}`)], ['new tab', new RegExp(`^(?:New Tab|Start Page|Google)${ends}`)],
 ];
-const hosts: Record<string, Site> = { 'youtube.com': 'youtube', 'amazon.com': 'amazon', 'amazon.in': 'amazon.in', 'flipkart.com': 'flipkart', 'ebay.com': 'ebay', 'walmart.com': 'walmart', 'en.wikipedia.org': 'wikipedia', 'reddit.com': 'reddit', 'linkedin.com': 'linkedin', 'netflix.com': 'netflix' };
+const hosts: Record<string, Site> = { 'youtube.com': 'youtube', 'amazon.com': 'amazon', 'amazon.in': 'amazon.in', 'flipkart.com': 'flipkart', 'ebay.com': 'ebay', 'walmart.com': 'walmart', 'bestbuy.com': 'bestbuy', 'en.wikipedia.org': 'wikipedia', 'reddit.com': 'reddit', 'linkedin.com': 'linkedin', 'netflix.com': 'netflix' };
 export function siteInFront(shot: Pick<Snapshot, 'app' | 'window'>): Site | null {
   if (!browsers.test(shot.app.trim())) return null; const w = shot.window.trim();
   // While a page loads, the browser shows its address in place of a title.

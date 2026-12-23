@@ -435,10 +435,11 @@ final class Live: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     }
     func signature(_ i: CIImage) -> [Int] {
         guard i.extent.width > 1, i.extent.height > 1 else { return [] }
-        let small = i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).applyingFilter("CILanczosScaleTransform", parameters: ["inputScale": 9 / i.extent.height, "inputAspectRatio": (16 / i.extent.width) / (9 / i.extent.height)])
+        let scale: Double = 9 / Double(i.extent.height), ratio: Double = 16 / Double(i.extent.width) / scale
+        let small = i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).applyingFilter("CILanczosScaleTransform", parameters: ["inputScale": scale, "inputAspectRatio": ratio])
         var px = [UInt8](repeating: 0, count: 16 * 9 * 4)
         pen.render(small, toBitmap: &px, rowBytes: 64, bounds: CGRect(x: 0, y: 0, width: 16, height: 9), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        return stride(from: 0, to: px.count, by: 4).map { Int(Double(px[$0]) * 0.3 + Double(px[$0 + 1]) * 0.59 + Double(px[$0 + 2]) * 0.11) }
+        return stride(from: 0, to: px.count, by: 4).map { (n: Int) -> Int in (Int(px[n]) * 30 + Int(px[n + 1]) * 59 + Int(px[n + 2]) * 11) / 100 }
     }
     func jpeg(_ i: CIImage, width: Double) -> (String, Int, Int)? {
         let k = min(1, width / i.extent.width), out = i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).transformed(by: CGAffineTransform(scaleX: k, y: k))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alike, best, offers, price, real, realQuestion, wanted } from '../../src/core/shops.ts';
+import { addButton, alike, best, checkoutButton, inCart, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
 
 const brief = (t: string) => { const w = wanted(t); return w && [w.shop, w.what.toLowerCase(), w.by].join('|'); };
 test('which shop, what, and what decides', () => {
@@ -10,12 +10,12 @@ test('which shop, what, and what decides', () => {
     ['show me the mixer grinder with the highest rating on Amazon India', 'amazon.in|mixer grinder|rating'], ['find a pressure cooker with least price in flipkart na', 'flipkart|pressure cooker|price'], ['kindly show the geyser with maximum reviews in flipkart', 'flipkart|geyser|reviews'], ["what's the cheapest book on ebay?", 'ebay|book|price'],
     ['find the cheapest salt and pepper grinder on walmart', 'walmart|salt and pepper grinder|price'], ['find the cheapest under desk treadmill on amazon', 'amazon|under desk treadmill|price'],
   ]) assert.equal(brief(t!), is, t);
-  assert.equal(wanted('find the cheapest wireless mouse on Amazon')!.url, 'https://www.amazon.com/s?k=wireless%20mouse');
+  assert.equal(wanted('find the cheapest wireless mouse on Amazon')!.url, 'https://www.amazon.com/s?k=wireless%20mouse&s=price-asc-rank');
 });
 test('buying, a second request or anything unclear is not for this', () => {
-  for (const t of ['buy the cheapest mouse on amazon', 'order the best rated air fryer on amazon', 'find the cheapest mouse on amazon and buy it', 'find the cheapest mouse on amazon and add it to my cart', 'find and buy the cheapest mouse on amazon', 'find the cheapest mouse and add it to cart on amazon', 'get me the cheapest mouse on amazon',
-    'find the cheapest mouse on amazon and send it to Maya', 'open amazon and find the cheapest mouse and order it', 'find the cheapest mouse and compare it with others on amazon', 'find the cheapest mouse on amazon. Open Notes', 'find the cheapest mouse on amazon and flipkart', 'find the cheapest mouse',
-    'find the second cheapest mouse on amazon', 'find the cheapest and best rated mouse on amazon', 'find the best rated air fryer under $100 on amazon', 'find the best rated phone under Rs 20000 on flipkart', 'open the cheapest one on amazon', 'find a mouse on amazon', 'play the most viewed song on youtube', 'open amazon', '']) assert.equal(wanted(t), null, t);
+  for (const t of ['find and buy the cheapest mouse on amazon', 'find the cheapest mouse and add it to cart on amazon', 'get me the cheapest mouse on amazon',
+    'find the cheapest mouse on amazon and send it to Maya', 'find the cheapest mouse and compare it with others on amazon', 'find the cheapest mouse on amazon. Open Notes', 'find the cheapest mouse on amazon and flipkart', 'find the cheapest mouse',
+    'find the second cheapest mouse on amazon', 'find the cheapest and best rated mouse on amazon', 'open the cheapest one on amazon', 'find a mouse on amazon', 'play the most viewed song on youtube', 'open amazon', '']) assert.equal(wanted(t), null, t);
 });
 test('a price, and what only looks like one', () => {
   assert.equal(price('$1,299.00')!.price, 1299); assert.equal(price('₹1,29,999')!.price, 129999); assert.equal(price('Rs. 499')!.currency, '₹'); assert.equal(price('£8.50')!.price, 8.5); assert.equal(price('current price $12.88')!.price, 12.88); assert.equal(price('$12 99')!.price, 12.99); assert.equal(price('$12.99 List: $19.99')!.price, 12.99); assert.equal(price('Now $8.00, Was $12.00')!.price, 8);
@@ -57,4 +57,21 @@ test('real pages of results are read as they are', async () => {
   assert.deepEqual(a.map((o) => [o.price, o.rating, o.reviews]), [[11.88, 4.3, 20372], [26.99, 4.6, 41199]]);
   assert.deepEqual(w.map((o) => [o.price, o.rating]), [[9.88, 4.5], [9.88, 4.5], [17.97, 4.7], [39.97, 4.4]]); assert.match(w[0]!.title, /^Logitech Silent/);
   assert.equal(f.length, 4); assert.equal(best('rating', f)!.offer.rating, 4.3);
+});
+
+test('ordering goes as far as the cart or the checkout', () => {
+  for (const [t, is] of [['order macbook on bestbuy', 'bestbuy|macbook|fit|order'], ['Order a MacBook on Best Buy, please.', 'bestbuy|macbook|fit|order'], ['open Best Buy and order a macbook', 'bestbuy|macbook|fit|order'], ['buy the cheapest mouse on amazon', 'amazon|mouse|price|order'],
+    ['find the cheapest mouse on amazon and buy it', 'amazon|mouse|price|order'], ['find the cheapest mouse on amazon and add it to my cart', 'amazon|mouse|price|cart'], ['add a desk lamp to my walmart cart', 'walmart|desk lamp|fit|cart']]) assert.equal(`${brief(t!)}|${wanted(t!)?.buy}`, is, t);
+  for (const t of ['order 2 mice on amazon', 'order my usual on amazon', 'where is my order on amazon', 'order status on best buy', 'buy the first one on amazon', 'add milk and eggs to my walmart cart', 'order pizza on amazon and send it to Maya']) assert.equal(wanted(t), null, t);
+  assert.ok(addButton.test('Add to cart')); for (const n of ['Add to list', 'Buy Now', 'Add to cart with protection plan']) assert.ok(!addButton.test(n), n);
+  assert.ok(checkoutButton.test('Proceed to checkout (1 item)')); assert.ok(!checkoutButton.test('Place your order'));
+  assert.equal(inCart([el(1, 'text', 'Subtotal (3 items):', 0, 0, 9, 9)]), 3); assert.ok(stands('Orbit Phone 128 GB blue', [el(1, 'link', 'Orbit Phone, 128 GB (blue)', 0, 0, 9, 9)])); assert.ok(!stands('Orbit Phone 128 GB blue', [el(1, 'link', 'Orbit phone case', 0, 0, 9, 9)]));
+});
+test('limits, stars and sorting go to the shop itself', () => {
+  const url = (t: string) => decodeURIComponent(wanted(t)?.url ?? '');
+  assert.match(url('find the best rated air fryer under $100 on amazon'), /s=review-rank&high-price=100/); assert.match(url('find the best rated phone under Rs 20000 on flipkart'), /to=20000/); assert.match(url('find the cheapest laptop on best buy'), /sp=\+currentprice/);
+  assert.equal(wanted('find a wireless mouse under $20 on amazon')?.only, true); assert.equal(wanted('find headphones with 4 stars and up on amazon')?.stars, 4); assert.equal(wanted('find the cheapest 27 inch monitor on amazon')?.what, '27 inch monitor');
+  const on = 'amazon.com/s?k=mouse&page=2'; assert.equal(refined('sort by price low to high', 'amazon', on)?.url, 'https://amazon.com/s?k=mouse&s=price-asc-rank'); assert.match(refined('show only under $50', 'amazon', on)!.url, /high-price=50$/); assert.equal(refined('only 10 to 20 dollars', 'amazon', on)?.said, 'Only $10 to $20');
+  for (const t of ['sort by date', 'show my orders', 'open the first one']) assert.equal(refined(t, 'amazon', on), null, t); assert.equal(refined('sort by price', 'amazon', 'amazon.com/dp/B0'), null);
+  const o = { price: 60, rating: 4.2 } as never; assert.ok(within({ max: 60, stars: 4 }, o)); assert.ok(!within({ max: 59 }, o)); assert.ok(!within({ stars: 4.5 }, o));
 });
