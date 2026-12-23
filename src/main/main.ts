@@ -1,4 +1,4 @@
-import { Menu, app, desktopCapturer, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
+import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
@@ -109,7 +109,7 @@ function start(): void {
   interface Seen { id?: number; rect?: [number, number, number, number]; covered?: boolean }
   let opening = false, watched = 0, cameraReady = false, cameraWaiting: CameraDo[] = [], follow: NodeJS.Timeout | null = null;
   const blind = () => { unwatch(); pilot.set({ mode: 'problem', problem: { title: 'I can’t see your screen yet', text: 'The camera is open. To put names on it, Asku has to see the screen. Press the button, then Allow.', page: 'allow:screen' } }); };
-  const unwatch = () => { if (follow) clearTimeout(follow); follow = null; watched = 0; cameraReady = false; cameraWaiting = []; pilot.camera = { open: false, playing: false }; const w = camera; camera = null; if (w && !w.isDestroyed()) w.destroy(); };
+  const unwatch = () => { if (follow) clearTimeout(follow); follow = null; watched = 0; cameraReady = false; cameraWaiting = []; pilot.camera = { open: false, playing: false, faces: 0, labels: 0 }; const w = camera; camera = null; if (w && !w.isDestroyed()) w.destroy(); };
   const ownPids = () => app.getAppMetrics().map((m) => m.pid);
   /** Keeps the sheet on the window while it moves, and hides it while another window lies on top. */
   const track = async () => {
@@ -132,10 +132,10 @@ function start(): void {
     for (let i = 0; i < 60 && !s.id; i++) { s = await helper.call<Seen>('window', { app: 'camera', excludePids: ownPids() }).catch(() => ({}) as Seen); if (!s.id) await new Promise((r) => setTimeout(r, 150)); }
     if (!s.id) throw new Error('The camera app did not open.');
     if ((await helper.call('permissions')).screen !== 'granted') return blind();
-    const source = (await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })).find((x) => x.id.startsWith(`window:${s.id}:`));
-    if (!source) return blind();
-    watched = s.id; pilot.camera = { open: true, playing: false }; const w = camera = makeCamera();
-    w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('camera:look', source.id); });
+    // The window is named directly: a list of windows can miss one that has only just opened.
+    const source = `window:${s.id}:0`;
+    watched = s.id; pilot.camera = { open: true, playing: false, faces: 0, labels: 0 }; const w = camera = makeCamera();
+    w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('camera:look', source); });
     void track();
   };
   pilot.onCamera = (list) => {
@@ -147,6 +147,7 @@ function start(): void {
   on('camera:ready', () => { cameraReady = true; if (cameraWaiting.length) camera?.webContents.send('camera:do', cameraWaiting.splice(0)); });
   on('camera:playing', (yes: boolean) => { pilot.camera.playing = !!yes; });
   on('camera:blind', blind);
+  on('camera:seen', (faces: number, labels: number) => { pilot.camera.faces = Number(faces) || 0; pilot.camera.labels = Number(labels) || 0; });
 
   // Automations
 

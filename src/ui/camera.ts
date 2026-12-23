@@ -1,5 +1,5 @@
 import { FaceDetector, HandLandmarker } from '@mediapipe/tasks-vision';
-import { People, mostSeen, once, shapeOf, winner, type CameraDo, type Shape, type Someone } from '../core/camera.ts';
+import { People, mostSeen, once, shapeOf, winner, type CameraDo, type Shape, type Someone, type Spot } from '../core/camera.ts';
 import { $, applyLook, asku, esc, pilot, type Look } from './shared.ts';
 
 /**
@@ -39,7 +39,7 @@ function find(w: number, h: number) {
     pen.fillRect(0, 0, 256, 256); pen.drawImage(v, x, y, side, side, 0, 0, 256, 256);
     for (const d of faces!.detect(cut as unknown as HTMLCanvasElement).detections) {
       const b = d.boundingBox, k = side / 256; if (!b) continue;
-      const bw = b.width * k, bh = b.height * k; found.push({ x: (x + b.originX * k) / w, y: (y + b.originY * k) / h, w: bw / w, h: bh / h, sure: d.categories[0]?.score ?? 0 });
+      const bw = b.width * k, bh = b.height * k; found.push({ x: (x + b.originX * k) / w, y: (y + b.originY * k) / h, w: bw / w, h: bh / h, ...(d.keypoints[2] ? { nose: { x: (x + d.keypoints[2].x * side) / w, y: (y + d.keypoints[2].y * side) / h } } : {}), sure: d.categories[0]?.score ?? 0 });
     }
   }
   return once(found);
@@ -71,12 +71,15 @@ function look(now: number): void {
   tags(here);
 }
 
+let spot: Spot = 'head', told = '';
+/** Where on the face a label sits: above the head, or right over the nose, mouth or chin. */
+const part: Record<Spot, number> = { head: -0.42, nose: 0.5, mouth: 0.74, chin: 1.04 };
 const nodes = new Map<number, { el: HTMLElement; x: number; y: number; html: string }>();
 function tags(here: Someone[]): void {
   const f = { w: innerWidth, h: innerHeight, dx: 0, dy: 0 };
   for (const [id, n] of nodes) if (!here.some((p) => p.id === id)) { n.el.remove(); nodes.delete(id); }
   for (const p of here) {
-    const x = f.dx + (p.box.x + p.box.w / 2) * f.w, above = f.dy + (p.box.y - p.box.h * 0.42) * f.h, tall = nodes.get(p.id)?.el.firstElementChild?.getBoundingClientRect().height ?? 34, room = above - tall > 34, y = room ? above : f.dy + (p.box.y + p.box.h * 1.18) * f.h + tall, playing = game?.players.includes(p.id), shape = game?.shown.get(p.id);
+    const on = spot === 'head' ? null : p.box.nose, x = f.dx + (on?.x ?? p.box.x + p.box.w / 2) * f.w, above = f.dy + (spot === 'nose' && on ? on.y - p.box.h * 0.05 : p.box.y + p.box.h * part[spot]) * f.h, tall = nodes.get(p.id)?.el.firstElementChild?.getBoundingClientRect().height ?? 34, y = Math.max(above, tall + 40), playing = game?.players.includes(p.id), shape = game?.shown.get(p.id);
     const html = `<div>${p.caption ? `<small>${esc(p.caption)}</small>` : ''}<span class="row">${p.name || playing ? `<b>${esc(p.name || `Player ${game!.players.indexOf(p.id) + 1}`)}</b>` : ''}${playing || p.points ? `<span class="pts ${game?.won === p.id ? 'up' : ''}">${p.points}</span>` : ''}${shape ? `<span class="hand">${hands[shape]}</span>` : ''}</span></div>`;
     let n = nodes.get(p.id);
     if (!n) { const el = document.createElement('div'); $('#heads').append(el); nodes.set(p.id, n = { el, x, y, html: '' }); }
@@ -85,6 +88,8 @@ function tags(here: Someone[]): void {
     n.el.style.transform = `translate(${n.x}px,${n.y}px)`; n.el.className = `tag ${game?.over && game.won === p.id ? 'won' : ''}`;
     if (n.html !== html) { n.html = html; n.el.innerHTML = html; }
   }
+  const now = `${here.length},${here.filter((p) => p.name || p.caption).length}`;
+  if (now !== told) { told = now; pilot.send('camera:seen', here.length, here.filter((p) => p.name || p.caption).length); }
 }
 function rival(): void {
   const r = $('#rival'), g = game; r.hidden = !g || g.rival === null; if (r.hidden || !g) return;
@@ -126,6 +131,7 @@ function act(c: CameraDo): void {
   const now = performance.now();
   switch (c.do) {
     case 'names': people.call(c.names, now); if (c.names.length > 1) note('Wrong way round? Say “swap names”.', 5000); return;
+    case 'place': spot = c.at; return;
     case 'swap': return people.swap(now);
     case 'caption': { const p = people.find(c.name) ?? people.here(now)[0]; if (p) p.caption = c.text.slice(0, 60); return; }
     case 'point': { const p = people.find(c.name); if (p) p.points = Math.max(0, p.points + c.by); else note(`I don’t know who ${c.name} is.`, 4000); return; }

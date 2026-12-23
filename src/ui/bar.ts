@@ -1,5 +1,6 @@
 import type { BarState } from '../core/state.ts';
 import { restingBar } from '../core/state.ts';
+import { bold } from '../core/personal.ts';
 import { Life } from './life.ts';
 import { $, I, applyLook, dots, esc, money, pilot, seconds, type Look, type Mood } from './shared.ts';
 
@@ -30,7 +31,7 @@ function words(): string {
     case 'reply': {
       if (naming) return `<div class="say card"><h3>Name this route</h3><p class="q">Say or type its name to run it again.</p><div class="name"><input id="name" maxlength="60" placeholder="Morning tabs" aria-label="Route name"><button class="b p" data-act="name">Save</button></div></div>`;
       const meta = [s.steps.length ? seconds(s.ms) : '', s.steps.length ? money(s.cost) : ''].filter(Boolean).join(', ');
-      return `<div class="say answer"><button class="x" data-act="close" aria-label="Close">${I.x}</button><p>${esc(s.reply)}</p>${s.steps.length ? `<div class="foot"><button data-act="steps" aria-expanded="${showSteps}">${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, ${meta}</button>${s.canSave ? '<button data-act="save">Save as a route</button>' : ''}</div>` : ''}${showSteps ? `<ul>${s.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}</div>`;
+      return `<div class="say answer"><button class="x" data-act="close" aria-label="Close">${I.x}</button><p>${bold(esc(s.reply))}</p>${s.steps.length ? `<div class="foot"><button data-act="steps" aria-expanded="${showSteps}">${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, ${meta}</button>${s.canSave ? '<button data-act="save">Save as a route</button>' : ''}</div>` : ''}${showSteps ? `<ul>${s.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}</div>`;
     }
     default: return '';   // the green ring already says that he is listening
   }

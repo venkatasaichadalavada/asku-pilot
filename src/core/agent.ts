@@ -37,7 +37,7 @@ export interface Person {
   remember(fact: string): void;
   keepGoing(steps: number, signal: AbortSignal): Promise<boolean>;
   /** What the app itself can do, such as the camera and scheduled tasks. Null when it is not one of those. */
-  own?(tool: string, args: Record<string, unknown>): string | null;
+  own?(tool: string, args: Record<string, unknown>): string | null | Promise<string | null>;
 }
 
 export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
@@ -299,7 +299,7 @@ export class Agent {
         if (canKeep(fact)) this.person.remember(fact);
         return { text: 'Kept.', acted: false };
       }
-      default: { const own = this.person.own?.(call.name, a) ?? null; if (own !== null) { c.steps.push({ text: own.replace(/[.]$/, ''), ms: Date.now() - t }); return { text: own, acted: false }; } }
+      default: { const own = await this.person.own?.(call.name, a) ?? null; if (own !== null) { c.steps.push({ text: own.replace(/[.]$/, ''), ms: Date.now() - t }); return { text: own, acted: false }; } }
         return { text: `There is no tool called ${call.name}. Use: ${tools.map((x) => x.name).join(', ')}.`, acted: false };
     }
   }

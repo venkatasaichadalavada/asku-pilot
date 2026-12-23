@@ -106,7 +106,7 @@ export const scheduleTool: ToolSpec = {
 };
 export const cameraTool: ToolSpec = {
   name: 'camera', description: 'Opens the computer\'s camera app and draws on it: names, short captions and points above people\'s heads, and rock paper scissors with a score.',
-  parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'close', 'names', 'caption', 'play', 'stop', 'point', 'reset', 'swap'] }, names: { type: 'array', items: { type: 'string' }, description: 'names: people from left to right' }, name: s('caption or point: whose'), text: s('caption: the words'), number: n('play: points needed to win. point: how many') }, required: ['action'] },
+  parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'close', 'names', 'caption', 'play', 'stop', 'point', 'reset', 'swap', 'place'] }, at: { type: 'string', enum: ['head', 'nose', 'mouth', 'chin'], description: 'place: where on the face the labels sit' }, names: { type: 'array', items: { type: 'string' }, description: 'names: people from left to right' }, name: s('caption or point: whose'), text: s('caption: the words'), number: n('play: points needed to win. point: how many') }, required: ['action'] },
 };
 
 const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);

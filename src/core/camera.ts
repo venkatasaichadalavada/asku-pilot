@@ -1,6 +1,7 @@
+export type Spot = 'head' | 'nose' | 'mouth' | 'chin';
 /** What Asku can do with the camera, and the words for it. Pictures from the camera are only ever used on this computer. */
 export type CameraDo =
-  | { do: 'open' } | { do: 'close' } | { do: 'names'; names: string[] } | { do: 'swap' } | { do: 'caption'; name: string; text: string }
+  | { do: 'open' } | { do: 'close' } | { do: 'names'; names: string[] } | { do: 'place'; at: Spot } | { do: 'swap' } | { do: 'caption'; name: string; text: string }
   | { do: 'play'; goal: number } | { do: 'stop' } | { do: 'reset' } | { do: 'point'; name: string; by: number };
 
 const title = (s: string) => s.trim().split(/\s+/).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ');
@@ -40,13 +41,20 @@ export function cameraWords(words: string, now: { open: boolean; playing: boolea
   if (/^(?:swap|switch|change|flip|exchange) (?:the |our )?names?(?: around)?$/.test(s)) return [{ do: 'swap' }];
   const point = /^(?:give|add) (.+?) (a|an|one|two|three|\d+)(?: more)? points?$|^(?:a |one )?point (?:for|to) (.+)$/.exec(s);
   if (point) return [{ do: 'point', name: title(point[1] ?? point[3]!), by: Math.min(100, count(/^an?$/.test(point[2] ?? 'a') ? 'one' : point[2]) || 1) }];
+  // "Keep my name on my nose" is about where the label goes, and may say the name too.
+  const spot = /^(?:keep|put|set|move|show|write|place|i want)\b(.*?)\b(?:on|over|above|below|under|at|to|near)\b.*?\b(nose|mouth|lips|chin|beard|head|forehead|hair|face)\b/.exec(s);
+  if (spot && /\b(?:names?|it|that|this|labels?|tags?|them)\b/.test(spot[1]!)) {
+    const at: Spot = spot[2] === 'nose' || spot[2] === 'face' ? 'nose' : /mouth|lips/.test(spot[2]!) ? 'mouth' : /chin|beard/.test(spot[2]!) ? 'chin' : 'head';
+    const who = names(said.slice(0, s.search(/\b(?:on|over|above|below|under|at|to|near)\b/)));
+    return [...(who ? [{ do: 'names', names: who } as const] : []), { do: 'place', at }];
+  }
   const caption = /^(?:write|put|show) ["“]?(.+?)["”]? (?:on|above|over) (.+?)(?:'s)?(?: head)?$/.exec(s);
   if (caption && !/\bnames?\b/.test(caption[1]!)) return [{ do: 'caption', name: title(caption[2]!), text: said.slice(s.indexOf(caption[1]!), s.indexOf(caption[1]!) + caption[1]!.length) }];
   const n = names(said);
   return n && [{ do: 'names', names: n }];
 }
 
-export interface Box { x: number; y: number; w: number; h: number }
+export interface Box { x: number; y: number; w: number; h: number; /** The tip of the nose, when it was found. */ nose?: { x: number; y: number } }
 /** The same face found in several cuts of the picture counts once. The surest one stays. */
 export function once(found: (Box & { sure: number })[]): Box[] {
   const kept: Box[] = [];

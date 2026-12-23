@@ -31,3 +31,11 @@ test('reads hands and keeps the rules', () => {
 test('counts a face found twice only once', () => {
   assert.equal(once([{ ...box(0.1), sure: 0.7 }, { ...box(0.12), sure: 0.9 }, { ...box(0.6), sure: 0.6 }]).length, 2);
 });
+
+test('where on the face a name sits', () => {
+  const on = { open: true, playing: false };
+  assert.deepEqual(cameraWords('Keep my name on top of my nose', on), [{ do: 'place', at: 'nose' }]);
+  assert.deepEqual(cameraWords('keep my name Venkat on my nose', on), [{ do: 'names', names: ['Venkat'] }, { do: 'place', at: 'nose' }]);
+  assert.deepEqual(cameraWords('put it above my head', on), [{ do: 'place', at: 'head' }]); assert.deepEqual(cameraWords('move the names to the chin', on), [{ do: 'place', at: 'chin' }]);
+  assert.deepEqual(cameraWords('Keep my name as Venkat', on), [{ do: 'names', names: ['Venkat'] }]); assert.equal(cameraWords('keep my name on top of my nose', { open: false, playing: false }), null);
+});

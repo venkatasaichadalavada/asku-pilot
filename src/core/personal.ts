@@ -42,6 +42,13 @@ export function habits(log: Pick<LogEntry, 'task' | 'outcome'>[]): string[] {
   return [...(web ? [`Usually browses with ${web[0]}`] : []), ...(often.length ? [`Often uses ${often.length > 1 ? `${often.slice(0, -1).join(', ')} and ${often.at(-1)}` : often[0]}`] : [])];
 }
 
+/** An answer with its main point in bold. When the model marked nothing, the first sentence of a longer answer is the point. */
+export function bold(escaped: string): string {
+  if (/\*\*[^*\n]+\*\*/.test(escaped)) return escaped.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\*\*/g, '');
+  const t = escaped.replace(/\*\*/g, ''), first = /^[^\n]{12,170}?[.!?](?=\s+\S)/.exec(t)?.[0];
+  return first ? `<b>${first}</b>${t.slice(first.length)}` : t;
+}
+
 /**
  * What a person gets to read: plain English words. Instructions a model wrote as text, code, JSON and markup never
  * reach the screen. Null when nothing readable is left.
@@ -54,6 +61,6 @@ export function plainAnswer(text: string): string | null {
     for (let i = at; i < t.length; i++) { const c = t[i]!; if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; } else if (c === '"') quoted = true; else if (c === '{' || c === '[') depth++; else if ((c === '}' || c === ']') && --depth === 0) { end = i + 1; break; } }
     t = `${t.slice(0, at).replace(/\b(act|draw|poster|script|ask_user|ask_approval|remember|schedule|camera|tool_call)\s*:?\s*\(?$/i, '')} ${t.slice(end).replace(/^\s*\)/, '')}`;
   }
-  t = t.replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*[-*•]\s+/gm, '• ').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  t = t.replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^\s*[-*•]\s+/gm, '• ').replace(/__|`/g, '').replace(/\*\*\s*\*\*/g, '').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   return /[\p{L}\p{N}]/u.test(t) ? t : null;
 }

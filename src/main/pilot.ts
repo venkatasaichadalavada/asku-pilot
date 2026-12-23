@@ -61,7 +61,7 @@ export class Pilot {
   onDone: () => void = () => {};
   onSettings: (page?: string) => void = () => {};
   /** Set by the main process, which owns the camera window. */
-  camera = { open: false, playing: false };
+  camera = { open: false, playing: false, faces: 0, labels: 0 };
   onCamera: (list: CameraDo[]) => void = () => {};
   private waitingRuns: Automation[] = [];
 
@@ -90,8 +90,32 @@ export class Pilot {
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
     if (this.state.soon) { if (/^(start|start now)\b/i.test(text) || plainYes(text)) this.answerQuestion('start'); else if (/^(skip|no|not now|later|stop|cancel|wait|don.?t)\b/i.test(text)) this.answerQuestion('skip'); return; }
     if (this.settleQuestion) return this.answerQuestion(text);
-    const seen = cameraWords(text, this.camera);
-    if (seen) { if (seen.length) this.onCamera(seen); if (!this.agent.running) this.set({ mode: 'rest', reply: '' }); return; }
+    const seen = cameraWords(text, this.camera), about = readFact(text);
+    if (seen) { if (about) this.store.set({ memory: keepFact(this.store.settings.memory, about.fact) }); this.withCamera(seen); if (!this.agent.running) this.set({ mode: 'rest', reply: '' }); return; }
+    // The person may have opened the camera app without Asku. Then the same words mean the same thing.
+    const maybe = this.camera.open || this.agent.running || this.starting ? null : cameraWords(text, { open: true, playing: false });
+    if (maybe?.length) {
+      void this.helper.call<{ id?: number }>('window', { app: 'camera', excludePids: [process.pid] }).catch(() => ({ id: 0 })).then(({ id }) => {
+        if (!id) return this.other(text);
+        if (about) this.store.set({ memory: keepFact(this.store.settings.memory, about.fact) });
+        this.withCamera(maybe); this.set({ mode: 'rest', reply: '' });
+      });
+      return;
+    }
+    this.other(text);
+  }
+  /** Sends the words to the camera view, fills in the person's own name where it was left out, and speaks up when nothing shows. */
+  private withCamera(list: CameraDo[]): void {
+    if (!list.length) return;
+    const own = this.ownName(), place = list.some((c) => c.do === 'place') && !list.some((c) => c.do === 'names') && !this.camera.labels && own;
+    this.onCamera(place ? [{ do: 'names', names: [own] }, ...list] : list);
+    if (!list.some((c) => c.do === 'names' || c.do === 'place' || c.do === 'caption')) return;
+    void this.shown().then((ok) => { if (!ok && !this.agent.running && this.state.mode === 'rest') this.tell(this.camera.open ? '**I can’t find a face yet.** Look at the camera, and turn on a light if it is dark. The name appears by itself.' : '**The name is not showing.** Open the camera app and say it again.'); });
+  }
+  private ownName(): string { for (const m of this.store.settings.memory) { const n = /\bname is ([\p{L}'-]+(?: [\p{L}'-]+)?)/iu.exec(m)?.[1]; if (n) return n; } return ''; }
+  /** True as soon as a label really is on the picture. */
+  private async shown(): Promise<boolean> { for (let i = 0; i < 40; i++) { if (this.camera.labels) return true; await new Promise((r) => setTimeout(r, 200)); } return false; }
+  private other(text: string): void {
     if (this.agent.running) {
       if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
       if (this.settleMore) this.more(true);
@@ -138,7 +162,7 @@ export class Pilot {
   }
   private nextRun(): void { setTimeout(() => { if (this.busy) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
   /** Tools the app itself answers, for requests too free for the patterns above. */
-  private own(tool: string, a: Record<string, unknown>): string | null {
+  private async own(tool: string, a: Record<string, unknown>): Promise<string | null> {
     if (tool === 'schedule') {
       const task = String(a.task ?? '').trim(), time = String(a.time ?? ''), days = Array.isArray(a.days) ? ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].flatMap((d, i) => ((a.days as unknown[]).some((x) => String(x).toLowerCase().startsWith(d)) ? [i] : [])) : [];
       if (!task || !validTime(time)) return 'Not saved: it needs a task and a time such as 09:00.';
@@ -148,9 +172,12 @@ export class Pilot {
     }
     if (tool === 'camera') {
       const list = Array.isArray(a.names) ? a.names.map((n) => String(n).slice(0, 40)).slice(0, 4) : [], n = Number(a.number), name = String(a.name ?? '');
-      const c: CameraDo | null = a.action === 'open' || a.action === 'close' || a.action === 'stop' || a.action === 'reset' || a.action === 'swap' ? { do: a.action } : a.action === 'names' && list.length ? { do: 'names', names: list } : a.action === 'play' ? { do: 'play', goal: n >= 1 && n <= 20 ? Math.round(n) : 3 } : a.action === 'point' ? { do: 'point', name, by: Number.isFinite(n) && n ? Math.round(n) : 1 } : a.action === 'caption' ? { do: 'caption', name, text: String(a.text ?? '') } : null;
+      const c: CameraDo | null = a.action === 'open' || a.action === 'close' || a.action === 'stop' || a.action === 'reset' || a.action === 'swap' ? { do: a.action } : a.action === 'place' && ['head', 'nose', 'mouth', 'chin'].includes(String(a.at)) ? { do: 'place', at: a.at as 'nose' } : a.action === 'names' && list.length ? { do: 'names', names: list } : a.action === 'play' ? { do: 'play', goal: n >= 1 && n <= 20 ? Math.round(n) : 3 } : a.action === 'point' ? { do: 'point', name, by: Number.isFinite(n) && n ? Math.round(n) : 1 } : a.action === 'caption' ? { do: 'caption', name, text: String(a.text ?? '') } : null;
       if (!c) return 'That is not something the camera can do.';
-      this.onCamera([c]); return c.do === 'close' ? 'The camera is closed.' : 'Done in the camera window.';
+      this.onCamera([c]);
+      if (c.do === 'close') return 'The camera is closed.';
+      if (c.do !== 'names' && c.do !== 'caption' && c.do !== 'place') return 'Done in the camera window.';
+      return await this.shown() ? `The label is on the picture, with ${this.camera.faces} ${this.camera.faces === 1 ? 'face' : 'faces'} found.` : 'NOT shown: no face was found in the camera window. Tell them that, and that it appears once their face is in the picture with enough light.';
     }
     return null;
   }
