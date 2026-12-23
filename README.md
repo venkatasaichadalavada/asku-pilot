@@ -14,6 +14,9 @@
   <a href="#install">Install</a> · <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases">Release notes</a> · <a href="#choose-a-model">Models</a> · <a href="#build-from-source">Build it</a> · <a href="PRIVACY.md">Privacy</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
+<p align="center"><a href="https://www.rentuku.com/asku-pilot#demo"><img src="docs/images/demo.webp" width="760" alt="Asku Pilot in one minute: he opens settings, writes a list, fills in a form and a sheet, plays the most viewed video, finds a scene in it, fills a shop cart, draws a fox, sets a time, keeps score in a game and works without internet"></a></p>
+<p align="center"><a href="https://www.rentuku.com/asku-pilot#demo">Watch the video</a> · <a href="docs/demo.mp4">Open the file</a><br><sub>A re-creation of the app at work, with some waits shortened.</sub></p>
+
 <p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku hearing a request, working on it, asking before he sends, and answering"></p>
 
 Asku stands in a small glass circle at the top of your screen. Tell him what you want done and he opens the apps,
@@ -32,6 +35,7 @@ point at him.
 * **You stay in charge.** He asks before he sends, deletes, pays, installs or changes settings. Move your mouse and he
   lets go. Press <kbd>Esc</kbd> twice and he stops. If you like, turn on *Send simple messages by itself* in Settings, under
   Safety: short messages in your own words are shown for two seconds and then sent.
+* **Shops and scenes.** "Order the best rated desk lamp under $50" uses the shop's own sorting and filters and puts one in your cart; you look it over and pay. "Go to where the rocket lifts off" looks through a video on YouTube for that scene. "Find this product" searches Google for what is on your screen. These work offline too, with a model on your computer.
 * **Drawings and videos.** "Draw a red fox reading a book under a tree in autumn" gives you an SVG you can edit and a PNG, also offline. On a Mac, "cut the last ten seconds of my video, make it vertical and add a title" makes a new file; the original stays as it is.
 
   <img src="docs/images/drawings.webp" width="840" alt="Four drawings Asku made: a fox reading in autumn, an owl reading at night, a panda with tea in the forest, and a rocket in space">
