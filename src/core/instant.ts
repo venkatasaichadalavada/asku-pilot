@@ -1,5 +1,5 @@
 import { distance } from './words.ts';
-import { browsers, query, searchHere, twoThings, type Site } from './sites.ts';
+import { browsers, mostViewed, query, searchHere, twoThings, type Site } from './sites.ts';
 
 /**
  * Commands that need no model at all. "Open Photoshop" has one meaning, so Asku does it the moment he hears it.
@@ -152,6 +152,8 @@ function one(raw: string, k: Known): Quick[] | null {
 export function instant(words: string, k: Known): Quick[] | null {
   const text = words.trim();
   if (!text || text.length > 160 || /\n/.test(text)) return null;
+  // "Search for the most viewed song and play it" has to compare the results first.
+  if (mostViewed(text, k.site ?? null) !== null) return null;
   const whole = one(text, k); if (whole) return whole;
   const m = /^(.*?\S)(?:,? and then | then |,? and |, |[.;] )(.+)$/i.exec(text); if (!m) return null;
   const first = one(m[1]!, k); if (!first) return null;
