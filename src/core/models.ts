@@ -66,8 +66,9 @@ const builtIn: LocalModel[] = [
   open('ministral-3-14b', 'Ministral 3 14B', 32, 'By Mistral. We have not tested it yet', 'mistralai/Ministral-3-14B-Instruct-2512-GGUF', '74fac473c43357d7fb2671713608183cc72496d0', ['Ministral-3-14B-Instruct-2512-Q4_K_M', 8239593024, '824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613'], ['Ministral-3-14B-Instruct-2512-BF16-mmproj', 879258784, 'ab7616148b7081030fd38e410c9213ce8346a8b0588291c8ca279058e78cfae7']),
   open('muse-glimmer-1.5-30b', 'Muse Glimmer 1.5 30B', 48, 'By Meta. We have not tested it yet', 'ggml-org/Muse-Glimmer-1.5-30B-GGUF', '4d7120d7c9272fb8b6a99856c30d1a551dcbc2aa', ['Muse-Glimmer-1.5-30B-Q4_K_M', 19246235712, '46f1b94507d91fe7ffe943504e99e6c82dd763ba7cb380de85d9f6cbca16719a'], ['mmproj-Muse-Glimmer-1.5-30B-Q8_0', 2055298080, 'c4710bf65bd1434e801932207a8912944b0b00153c748949fd76b266f7e5eb48']),
 ];
-const kept = new Set(['ministral-3-3b', 'qwen3-vl-4b', 'qwen3-vl-8b', 'qwen3-vl-30b-a3b']);
-for (const m of builtIn) if (!kept.has(m.id)) { m.retired = true; m.note = 'No longer suggested. The recommended one did better in our tests'; }
+// Only what we tested and what did well. A larger one belongs here once it has done the same requests.
+const kept = new Set(['ministral-3-3b', 'qwen3-vl-4b']);
+for (const m of builtIn) if (!kept.has(m.id)) { m.retired = true; m.note = 'No longer suggested. The one for your computer did better, or this one was never tested'; }
 export const localModels: LocalModel[] = [...builtIn];
 /** Puts the person's own models behind the built-in ones. */
 export function setOwnModels(own: LocalModel[]): void { localModels.splice(0, localModels.length, ...builtIn, ...own.filter((m) => !builtIn.some((b) => b.id === m.id))); }
@@ -93,8 +94,8 @@ export function readOwnModels(v: unknown): LocalModel[] {
     .slice(-20).map((m: any) => ({ id: m.id, own: true, name: m.name.slice(0, 80), note: String(m.note ?? '').slice(0, 120), page: m.files[0].url.replace(/\/resolve\/.*/, ''), memory: m.memory, files: m.files.map((f: any) => ({ url: f.url, bytes: f.bytes, sha256: f.sha256, as: f.as })) }));
 }
 export const sizeOf = (m: LocalModel) => m.files.reduce((n, f) => n + f.bytes, 0);
-/** The largest one that leaves room for the person's other apps, of the ones that did best in our tests. */
-const suggested = ['ministral-3-3b', 'qwen3-vl-4b', 'qwen3-vl-8b', 'qwen3-vl-30b-a3b'];
+/** The one for this computer: the best in our tests that leaves room for the person's other apps. */
+const suggested = ['ministral-3-3b', 'qwen3-vl-4b'];
 export function bestLocal(memoryGB: number): string { return suggested.findLast((id) => localModels.find((m) => m.id === id)!.memory <= memoryGB + 0.5) ?? suggested[0]!; }
 
 /** Some model families name points on a 0 to 1000 grid instead of in the picture's own pixels. */

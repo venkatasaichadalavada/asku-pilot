@@ -79,11 +79,10 @@ to install, no account, no cost, and it works offline. It marks the best one for
 | Memory | Model | Download |
 |---|---|---|
 | 8 GB | Ministral 3 3B | 3.0 GB |
-| 16 GB | Qwen3-VL 4B | 3.0 GB |
-| 24 GB | Qwen3-VL 8B | 5.8 GB |
-| 48 GB | Qwen3-VL 30B | 19.3 GB |
+| 16 GB or more | Qwen3-VL 4B | 3.0 GB |
 
-We keep the list short on purpose: only the models that did best in [our tests](docs/models.md), and their larger siblings.
+We keep the list short on purpose: only models that did well in [our tests](docs/models.md). The app looks at your
+computer's memory and shows the best one for it first.
 
 **Any other open model.** Paste its link from Hugging Face in Settings, Model. It needs GGUF files and has to see pictures.
 

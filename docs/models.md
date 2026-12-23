@@ -27,8 +27,6 @@ Asku Pilot downloads these from Hugging Face, checks each file against a fixed c
 |---|---|---|---|
 | Ministral 3 3B | Mistral | 3.0 GB | 8 GB |
 | Qwen3-VL 4B | Alibaba | 3.0 GB | 16 GB |
-| Qwen3-VL 8B | Alibaba | 5.8 GB | 24 GB |
-| Qwen3-VL 30B | Alibaba | 19.3 GB | 48 GB |
 
 ### What we measured
 
@@ -45,8 +43,8 @@ Asku Pilot downloads these from Hugging Face, checks each file against a fixed c
 | LFM2.5-VL 3B | 49 and 53 |
 
 So Qwen3-VL 4B is the one we suggest, and the app no longer offers Gemma 4 and others that did worse or were never tested.
-Whoever has one of them can go on using it. The 8B and 30B sizes of Qwen3-VL are larger versions of the best one, which
-we have not tested ourselves.
+Whoever has one of them can go on using it. Larger models come back
+to the list once they have done the same requests.
 
 **An earlier, smaller test:**
 
