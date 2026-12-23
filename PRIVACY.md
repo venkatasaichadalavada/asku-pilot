@@ -10,6 +10,7 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 | A task runs with a model on your computer | Nothing | |
 | You speak, on a Mac | Your voice, only for languages your Mac cannot turn into text by itself | Apple |
 | You speak, on Windows | Nothing. Windows does it on the computer | |
+| You ask Asku to keep checking a public page | A visit to that page every few minutes, without your sign-ins or cookies, until it ends. Its address and the last value are kept in `settings.json` for that long | That website |
 | You open the model settings | A request for the list of models, with your key | The provider you chose |
 | You download a model for your computer | A request for the files | Hugging Face |
 
