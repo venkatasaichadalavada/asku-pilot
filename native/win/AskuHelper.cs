@@ -2352,6 +2352,15 @@ namespace AskuPilot
         // Sent keys wait in a queue that a following UI Automation call can overtake.
         const int SettleMs = 40;
 
+        // This program is translated on an ARM computer, and apps there need a little longer for each letter.
+        static readonly int LetterMs = OnArm() ? 6 : 1;
+
+        static bool OnArm()
+        {
+            try { return "ARM64".Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "PROCESSOR_ARCHITECTURE", "") as string, StringComparison.OrdinalIgnoreCase); }
+            catch { return false; }
+        }
+
         static void SendText(List<Native.INPUT> batch)
         {
             if (batch.Count == 0) return;
@@ -2367,7 +2376,7 @@ namespace AskuPilot
                     one.Add(batch[i]);
                     if (i + 1 < batch.Count) one.Add(batch[i + 1]);
                     Send(one);
-                    Thread.Sleep(1);
+                    Thread.Sleep(LetterMs);
                 }
             }
             finally { Native.timeEndPeriod(1); }
