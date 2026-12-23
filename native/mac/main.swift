@@ -667,7 +667,7 @@ final class Hands {
     func film(_ p: JSON) throws -> JSON {
         try Allowed.needControl()
         if (p["stops"] as? [Any])?.isEmpty == true { return ["count": 0] }   // only asked whether this is known here
-        guard let stops = p["stops"] as? [Double], let y = p["y"] as? Double, let r = p["rect"] as? [Double], r.count == 4, let d = p["display"] as? [Double], d.count == 4, let rest = p["rest"] as? [Double], rest.count == 2 else { throw Failure(code: "bad_request", message: "film needs stops, y, rect, display and rest.") }
+        guard let stops = p["stops"] as? [JSON], let y = p["y"] as? Double, let r = p["rect"] as? [Double], r.count == 4, let d = p["display"] as? [Double], d.count == 4, let rest = p["rest"] as? [Double], rest.count == 2 else { throw Failure(code: "bad_request", message: "film needs stops, y, rect, display and rest.") }
         let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), display = CGRect(x: d[0], y: d[1], width: d[2], height: d[3]), pids = (p["excludePids"] as? [Int] ?? []).map { pid_t($0) }, names = (p["hideApps"] as? [String] ?? []).map { $0.lowercased() }
         let live = Live.shared, before = CGEvent(source: nil)?.location ?? .zero, parked = CGPoint(x: rest[0], y: rest[1])
         func far(_ a: [Int], _ b: [Int]) -> Double { a.count == b.count && !a.isEmpty ? Double(zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) }) / Double(a.count) : 255 }
@@ -676,12 +676,18 @@ final class Hands {
         guard let first = live.newest(display, pids, names) else { throw Failure(code: "not_ready", message: "There is no live picture.") }
         Film.stopped = false; defer { if !Film.stopped { move(before) } }
         var last = live.signature(live.part(first, rect, of: display))
-        for (i, x) in stops.enumerated() {
+        var awake = false
+        for (i, stop) in stops.enumerated() {
             if Film.stopped { throw Failure(code: "stopped", message: "Stopped.") }
             try stay(p["pid"])
-            let at = CGPoint(x: x, y: y); move(at); usleep(6_000)
-            for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: source, mouseType: t, mouseCursorPosition: at, mouseButton: .left); e?.setIntegerValueField(.mouseEventClickState, value: 1); post(e); usleep(8_000) }
-            move(parked)
+            if let keys = stop["keys"] as? [String] { for k in keys { try key(["keys": k]); usleep(8_000) } }
+            else if let x = stop["x"] as? Double {
+                // The bar shows itself only once the pointer is there, and a press before that would play the video.
+                let at = CGPoint(x: x, y: y); if !awake { move(CGPoint(x: x - 3, y: y)); usleep(320_000); awake = true }
+                move(at); usleep(14_000)
+                for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: source, mouseType: t, mouseCursorPosition: at, mouseButton: .left); e?.setIntegerValueField(.mouseEventClickState, value: 1); post(e); usleep(14_000) }
+                move(parked)
+            }
             // The new picture has to be another one than before, and the same twice. A still scene gets a little less time.
             var now = last, calm = 0, image: CIImage?, from = Date()
             while true {

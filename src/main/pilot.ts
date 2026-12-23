@@ -1003,6 +1003,7 @@ export class Pilot {
     // A video that was opened a moment ago brings its controls a little later.
     for (const until = Date.now() + (this.part?.done.length ? 4000 : 0); !p && Date.now() < until && !stopped(); p = player(shot.elements, shot.display)) { await sleep(250); shot = await look(false); }
     const title = tubeTitle(shot.window) || shot.window.trim(), more = !m && time === null;
+    if (more && p && !stopped() && siteInFront(shot) === 'youtube' && !this.found) { this.clear(); this.tell('**Which part of the video do you mean?** Say it like “go to where the car explodes”.'); return true; }
     if (!p || stopped() || siteInFront(shot) !== 'youtube' && (!p.of || !p.button) || more && (!this.found || this.found.title !== title || Date.now() - this.found.at > 1_200_000)) return false;
     const tube = siteInFront(shot) === 'youtube', rule = tube ? against(this.store.settings.instructions, 'youtube') : null, pid = shot.pid, name = shot.app, display = shot.display;
     if (rule) { this.clear(); this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); return true; }
@@ -1100,11 +1101,13 @@ export class Pilot {
       let quickly = isMac && !!bar && !!await h.call<{ count?: number }>('film', { stops: [] }).then((r) => r?.count === 0, () => false), reel = 0;
       const film = async (times: number[]): Promise<((t: number) => Promise<Cell>) | null> => {
         if (!quickly || !bar) return null; const b = bar, r = p!.rect, n = ++reel, wait = times.map(() => { let done!: (c: Cell) => void, fail!: (e: Error) => void; const it = new Promise<Cell>((d, f) => { done = d; fail = f; }); it.catch(() => {}); return { it, done, fail }; });
+        // Keys where they land close enough: they need no pointer. Otherwise a press on the seek bar.
+        let spot = here; const at: number[] = [], ways = times.map((t) => { const way = route(t, of, spot, 4), near = hears() && Math.abs(way.lands - t) <= 1.3; spot = near ? way.lands : t; at.push(spot); return near ? { keys: way.keys } : { x: Math.round(b[0] + (b[2] * t) / of) }; });
         // The live picture starts with the first look at the screen.
         await look(true, false);
-        const got = (e: { n: number; i: number; jpeg: string; w: number; h: number; sign: number[] }) => { if (e.n === n) wait[e.i]?.done({ t: times[e.i]!, jpeg: e.jpeg, w: e.w, h: e.h, sign: e.sign }); };
+        const got = (e: { n: number; i: number; jpeg: string; w: number; h: number; sign: number[] }) => { if (e.n === n) wait[e.i]?.done({ t: at[e.i]!, jpeg: e.jpeg, w: e.w, h: e.h, sign: e.sign }); };
         const quit = () => { void h.call('film_stop').catch(() => {}); }; h.on('film', got); now.quit.signal.addEventListener('abort', quit, { once: true });
-        h.call('film', { n, pid, stops: times.map((t) => Math.round(b[0] + (b[2] * t) / of)), y: Math.round(b[1] + b[3] / 2), rect: r, display, rest: [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 3)], excludePids: [process.pid], hideApps: hiddenApps(blocked) }, 90_000)
+        h.call('film', { n, pid, stops: ways, y: Math.round(b[1] + b[3] / 2), rect: r, display, rest: [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 3)], excludePids: [process.pid], hideApps: hiddenApps(blocked) }, 90_000)
           .then(() => { here = times.at(-1)!; for (const w of wait) w.fail(new Error('missed')); }, (e) => { const why = e instanceof HelperProblem && e.code === 'moved' ? 'gone' : e instanceof HelperProblem && e.code === 'stopped' ? 'over' : 'missed'; here = -1; for (const w of wait) w.fail(new Error(why)); })
           .finally(() => { h.off('film', got); now.quit.signal.removeEventListener('abort', quit); });
         return async (t) => { try { return await wait[times.indexOf(t)]!.it; } catch (e) { check(); if (e instanceof Error && e.message === 'missed') { quickly = false; return see(t); } throw e; } };
