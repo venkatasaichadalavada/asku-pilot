@@ -196,7 +196,7 @@ function start(): void {
   /** Turned on once, the microphone stays on until the person turns it off, also after a restart. */
   async function resumeMic(): Promise<void> {
     if (!store.settings.listen || pilot.state.listening || starting) return;
-    if ((await helper.call('permissions').catch(() => null))?.speech === 'granted' && bar.isVisible()) pilot.mic(true);
+    if ((await helper.call('permissions').catch(() => null))?.speech === 'granted' && bar.isVisible()) pilot.mic(true, true);
   }
 
   // Setup and settings

@@ -128,7 +128,7 @@ export class Pilot {
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
     helper.on('restarted', () => { if (this.state.listening) { this.state.listening = false; this.mic(true); } });
     helper.on('speech_level', (e) => { this.voice.hear(Number(e.level) || 0); this.send(this.bar, 'bar:level', e.level); });
-    helper.on('speech_error', (e) => { this.set({ listening: false, heard: '' }); if (!this.agent.running) this.set({ mode: 'problem', problem: { title: 'I can’t hear you', text: String(e.message), page: 'Voice' } }); });
+    helper.on('speech_error', (e) => { this.set({ listening: false, heard: '' }); if (Date.now() < this.byItself) return; if (!this.agent.running) this.set({ mode: 'problem', problem: { title: 'I can’t hear you', text: String(e.message), page: 'Voice' } }); });
   }
 
   // What the person does
@@ -311,7 +311,10 @@ export class Pilot {
     this.settleApproval?.({ yes: false, words: '' }); this.settleQuestion?.(''); this.settleMore?.(false);
     this.settleApproval = this.settleQuestion = this.settleMore = null;
   }
-  mic(on = !this.state.listening): void {
+  /** Until when a missing microphone is not worth a word: he turned it on by himself, and the red sign says enough. */
+  private byItself = 0;
+  mic(on = !this.state.listening, byItself = false): void {
+    this.byItself = on && byItself ? Date.now() + 6000 : 0;
     if (on === this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; } this.unfinished = '';
     this.set({ listening: on, heard: '' });
