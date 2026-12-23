@@ -21,6 +21,11 @@ export function against(instructions: string, name: string): string | null {
     return words.every((w) => said.has(w)) || (words.length > 1 && said.has(words[0]!) && words[0]!.length > 4) || (words[0]!.length > 5 && whole.includes(words.join('')));
   }) ?? null;
 }
+/** What their instructions say about buying: the line that rules it out, 'ask' when it takes a model to weigh it, or null. */
+export function aboutBuying(instructions: string): string | null {
+  const said = lines(instructions).filter((l) => /\b(?:buy|buying|order|ordering|purchas\w*|shop|shopping|spend|cart|basket|check ?out|pay|money)\b/i.test(l)); if (!said.length) return null;
+  return said.find((l) => { const rest = no.exec(l)?.[1]; return !!rest && /^(?:(?:ever|you) )*(?:buy|order|purchase|shop|spend|pay|check ?out|(?:add|put) (?:\w+ ){0,3}(?:to|in|into) (?:my |the |a )?(?:cart|basket))\b/i.test(rest) && !/\b(?:unless|without|except|if|when|before|until|after|more than|over|above|from|on|at)\b/i.test(rest); }) ?? 'ask';
+}
 export const siteName = (url: string) => { try { const h = new URL(url).hostname.replace(/^www\./, '').split('.'); return h.length > 2 && ['mail', 'docs', 'drive', 'maps', 'calendar', 'photos', 'sheets', 'music'].includes(h[0]!) ? (h[0] === 'mail' ? 'gmail' : `google ${h[0]}`) : h.at(-2) ?? h[0]!; } catch { return ''; } };
 
 /** Whether something they asked for in general has a say in this, so that a model should read it first. */

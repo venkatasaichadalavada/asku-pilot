@@ -6,7 +6,7 @@ import type { Guard, ScreenElement, Step } from './types.ts';
  */
 
 const words: [Guard, RegExp][] = [
-  ['pay', /\b(pay|pay now|buy|buy now|purchase|place (your )?order|order now|submit order|confirm (and )?pay|checkout and pay|complete (order|purchase)|subscribe|start (free )?trial|donate|transfer|send money|withdraw|deposit|bid|request (uber|ride|lyft))\b/i],
+  ['pay', /\b(pay|pay now|buy|buy now|purchase|(place|confirm|complete|submit|finish) (your |the |my |this )?(order|purchase|payment|booking|reservation)|order now|book now|reserve now|confirm (and )?pay|checkout and pay|subscribe|start (free )?trial|donate|transfer|send money|withdraw|deposit|bid|request (uber|ride|lyft))\b/i],
   ['delete', /\b(delete|remove|erase|discard|move to (trash|bin)|empty (trash|bin|recycle bin)|trash|don.?t save|reset|wipe|clear (all|history|data)|unsubscribe|deactivate|close account)\b/i],
   ['send', /\b(send|post|publish|tweet|reply all|submit|share now|invite|forward|call|go live|accept|decline|rsvp|merge pull request|apply now|sign up|register|create (my |an )?account)\b/i],
   ['install', /\b(install|uninstall|update now|download and install|get app)\b/i],
@@ -14,7 +14,7 @@ const words: [Guard, RegExp][] = [
 ];
 
 /** Words that look like a guard but are not one, such as opening a list of sent mail. */
-const harmless = /^(submit (?:search|query)|search|sent|sent mail|sent items|posts|post(ed)? on|calls|call history|call log|sharing|share|forward$|go forward|deleted items|recently deleted|trash|bin|recycle bin|allowed|installed|downloads|updates|clear( search| text| field)?|remove (filter|formatting|bold)|reset zoom|reset view|send feedback|submit feedback|turn off (captions|grid)|calls and )/i;
+const harmless = /^(submit (?:search|query)|search|sent|sent mail|sent items|posts|posted on|calls|call history|call log|sharing|share(?! now\b)|forward$|go forward|deleted items|recently deleted|trash|bin|recycle bin|allowed|installed|downloads|updates|clear$|clear (search|text|field)\b|remove (filter|formatting|bold)|reset zoom|reset view|send feedback|submit feedback|turn off (captions|grid)|calls and )/i;
 
 const messengers = /\b(messages|whatsapp|slack|teams|discord|telegram|signal|messenger|imessage|skype|zoom|instagram|line|wechat)\b/i;
 const fileApps = /\b(finder|explorer|file explorer|files)\b/i;
@@ -26,6 +26,8 @@ export interface Situation { app: string; window: string; element?: Pick<ScreenE
 export function guardFor(step: Step, at: Situation): Guard | null {
   if (step.do === 'click' || step.do === 'double_click') {
     const name = at.element?.name ?? '', role = at.element?.role ?? '';
+    // Some pages draw their button as a plain text or a picture. By its whole name it is still a purchase.
+    if (/^(?:text|image)$/.test(role) && /^(?:(?:pay|buy|order) now|(?:place|confirm|complete|submit) (?:your |the |my )?(?:order|purchase|payment))\W*$/i.test(name)) return 'pay';
     if (!name || role === 'text' || role === 'row' || role === 'cell' || role === 'textfield' || role === 'textarea' || role === 'image') return null;
     // A long label is an item in a list, not a command: "Delete the old report, meeting notes" is a document. A button is always a command.
     if ((role !== 'button' && name.split(/\s+/).length > 6 && !/^(pay|buy now|place (your )?order)\b/i.test(name)) || (harmless.test(name.trim()) && !/empty|all|order|money/i.test(name))) return null;
