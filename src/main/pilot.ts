@@ -803,7 +803,9 @@ export class Pilot {
           if (!atStore(w.shop, w.store, at) || !/^(?:https?:\/\/)?[^/]+\/?$/.test(addressOf(at.elements)) || at.elements.length < 60) { front = 0; continue; }
           front ||= Date.now(); if (Date.now() - front > 1200) { twice = true; await this.openPage(w.url); until = Date.now() + 7000; } continue;
         }
-        last = now; seen ||= Date.now();
+        last = now;
+        // A page that took long to come needs its time to fill as well.
+        if (!seen) { seen = Date.now(); until = seen + 9000; }
         // In a small window the prices can all be below the edge.
         if (!w.only && !list.length && nudged < 5 && Date.now() - seen > 900 + nudged * 500) { const f = now.elements.filter((e) => e.role === 'textfield' && /address|search bar|smart search|location|url/i.test(e.name)).sort((x, y) => x.rect[1] - y.rect[1])[0]?.rect;
           // The middle of the page, below the browser's own field: a link can lie past the edge of a small window.

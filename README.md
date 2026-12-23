@@ -14,8 +14,8 @@
   <a href="#install">Install</a> · <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases">Release notes</a> · <a href="#choose-a-model">Models</a> · <a href="#build-from-source">Build it</a> · <a href="PRIVACY.md">Privacy</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-<p align="center"><a href="https://www.rentuku.com/asku-pilot#demo"><img src="docs/images/demo.webp" width="760" alt="Asku Pilot in one minute: he opens settings, writes a list, fills in a form and a sheet, plays the most viewed video, finds a scene in it, fills a shop cart, draws a fox, sets a time, keeps score in a game and works without internet"></a></p>
-<p align="center"><a href="https://www.rentuku.com/asku-pilot#demo">Watch the video</a> · <a href="docs/demo.mp4">Open the file</a><br><sub>A re-creation of the app at work, with some waits shortened.</sub></p>
+<p align="center"><a href="https://www.rentuku.com/asku-pilot#demo"><img src="docs/images/demo.webp" width="760" alt="Asku Pilot in one minute: he opens settings, writes a list, fills in a form and a sheet, writes an email and asks before he sends it, finds a scene in a video, fills a shop cart, draws a fox, sets a time and works without internet"></a></p>
+<p align="center"><a href="https://www.rentuku.com/asku-pilot#demo">Watch it with sound</a> · <a href="docs/demo.mp4">Open the file</a><br><sub>A re-creation of the app at work, with some waits shortened.</sub></p>
 
 <p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku hearing a request, working on it, asking before he sends, and answering"></p>
 
