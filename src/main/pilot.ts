@@ -805,7 +805,9 @@ export class Pilot {
         }
         last = now; seen ||= Date.now();
         // In a small window the prices can all be below the edge.
-        if (!w.only && !list.length && nudged < 5 && Date.now() - seen > 900 + nudged * 500) { const r = now.elements.filter((e) => e.role === 'link' && e.rect[1] > 250 && e.rect[2] > 60).at(-1)?.rect; if (r) { nudged++; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 40) / 2, dx: 0, dy: 10 }); continue; } }
+        if (!w.only && !list.length && nudged < 5 && Date.now() - seen > 900 + nudged * 500) { const f = now.elements.filter((e) => e.role === 'textfield' && /address|search bar|smart search|location|url/i.test(e.name)).sort((x, y) => x.rect[1] - y.rect[1])[0]?.rect;
+          // The middle of the page, below the browser's own field: a link can lie past the edge of a small window.
+          const r = f ? [f[0] + f[2] / 2, f[1] + 340, 0, 0] as const : now.elements.filter((e) => e.role === 'link' && e.rect[1] > 250 && e.rect[2] > 60).at(-1)?.rect; if (r) { nudged++; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 40) / 2, dx: 0, dy: 10 }); continue; } }
         list = offers(now.elements, w.shop).filter(fits); if (list.length && list.length === had) break; had = list.length; }
       if (stopped()) return false;
       if (w.only) {
