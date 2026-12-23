@@ -22,7 +22,9 @@ const flow = glass('bar:glass', () => {
 });
 const mood = (): Mood => (s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
 const button = (act: string, label: string, icon: string, c = '') => `<button class="rb ${c}" data-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
-const mic = () => button('mic', s.listening ? 'Stop listening' : 'Speak', I.mic, s.listening ? 'live' : '');
+const mic = () => button('mic', s.listening ? 'Microphone is on. Click to turn it off' : 'Microphone is off. Click to turn it on', s.listening ? I.mic : I.micoff, s.listening ? 'live' : 'deaf');
+/** Seen without pointing at him: green while he listens, red and crossed out while he can't hear a thing. */
+const ear = () => `<i class="ear ${s.listening ? 'on' : 'off'}">${s.listening ? I.mic : I.micoff}</i>`;
 
 function words(): string {
   if (s.listening && s.heard) return `<div class="say heard">${esc(s.heard)}</div>`;
@@ -51,7 +53,7 @@ function draw(): void {
   const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
-  const html = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>`, say = words(), root = $('#root');
+  const html = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? '' : ear()}${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>`, say = words(), root = $('#root');
   // What has not changed stays as it is, so a button never disappears from under the mouse while words come in.
   if (html !== shown || !root.firstElementChild) { root.innerHTML = html + say; shown = html; } else { root.querySelector(':scope > .say')?.remove(); root.insertAdjacentHTML('beforeend', say); }
   flow(); document.querySelector('.head')!.append(life.el); life.be(mood());

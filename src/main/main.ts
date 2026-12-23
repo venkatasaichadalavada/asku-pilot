@@ -281,7 +281,10 @@ function start(): void {
   handle('route:start', (id: string) => { const r = store.settings.routes.find((x) => x.id === id); if (r) { home?.hide(); showBar(false); pilot.submit(r.name); } });
   handle('link', (url: string) => { if (/^https:\/\//.test(url) || Object.values(providers).some((p) => p.keyPage === url)) return shell.openExternal(url); });
   handle('icon', (png: string) => { const i = nativeImage.createFromDataURL(png); if (isMac) app.dock?.setIcon(i); else for (const w of [home]) w?.setIcon(i); });
-  on('home:done', () => { change({ ready: true }); home?.close(); showBar(true); });
+  on('home:done', async () => {
+    // The microphone was allowed during setup, so he listens from the first moment.
+    if (!store.settings.ready && store.settings.opens === 'listen' && (await helper.call('permissions').catch(() => null))?.speech === 'granted') change({ listen: true });
+    change({ ready: true }); home?.close(); showBar(true); });
   on('home:close', () => home?.close());
 }
 

@@ -23,6 +23,7 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Talk in the room is not taken for a request.
 - "Open Brave and search for YouTube and search for songs" is done whole, in the browser you name. What Asku can't take apart goes to the
   model as a whole, and words said while he is busy are not lost.
+- The microphone is allowed during setup, and Asku listens from the start. A small microphone on him is green while he listens, red and crossed out while he does not.
 - "Play the most viewed…" and "play the highest grossed…" compare the views on YouTube, search again with better words when the first results are something else, and say which one was picked.
 - "Open…" also finds apps kept outside the usual folders, and says so when an app is not on the computer.
 - "Find the cheapest…", "the best rated…" or "the most reviewed…" on Amazon, Flipkart, eBay or Walmart compares what the shop shows and opens that product. It never buys anything.

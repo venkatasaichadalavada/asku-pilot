@@ -60,3 +60,6 @@ body[data-glass][data-surface=glass] .ears{box-shadow:0 0 0 calc(2px + 6px*var(-
 body[data-glass][data-surface=glass] .side .live{box-shadow:none}body[data-glass][data-surface=glass] .say{animation:none}
 /* Words need a calmer ground than a button does, whatever happens to be behind them. */
 body[data-glass][data-surface=glass] :is(.top.open,.say){background:#ffffff80}body[data-glass][data-surface=glass][data-mode=dark] :is(.top.open,.say){background:#161618b0}
+.ear{position:absolute;z-index:2;left:37px;top:24px;width:19px;height:19px;border-radius:10px;display:grid;place-items:center;color:#fff;pointer-events:none;box-shadow:0 0 0 1.5px #ffffffd9,0 1px 4px #0005;transition:background-color .18s}.ear svg{width:12px;height:12px;stroke-width:2.6}
+.ear.on{background:#1f9d45}.ear.off{background:#e03e3e}
+.top .rb.live{background:#1f9d45;color:#fff}.top .rb.deaf{color:#e03e3e}
