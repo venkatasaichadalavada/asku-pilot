@@ -762,7 +762,7 @@ final class Watch {
 
 final class Ears {
     private var engine: AVAudioEngine?, request: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?
-    private var recognizer: SFSpeechRecognizer?, turn = 0, quiet: Timer?, lastLevel = Date.distantPast
+    private var recognizer: SFSpeechRecognizer?, turn = 0, quiet: Timer?, lastLevel = Date.distantPast, lastWords = Date.distantPast
     /// `earlier` is what was said before a pause: after one, the recognizer often starts its text again from nothing.
     private var earlier = "", words = "", language = "en-US", hints: [String] = [], file: String?, watch: NSObjectProtocol?
     /// The last moment of sound, given to each new request so a word spoken while it starts is not lost.
@@ -812,11 +812,19 @@ final class Ears {
         }
     }
     private var said: String { [earlier, words].filter { !$0.isEmpty }.joined(separator: " ") }
+    /// "make two twenty" turning into "make 220" is the same words, tidied. "make a poster" turning into "a blue one" is not.
+    static func anew(_ before: [String], _ now: [String], paused: Bool) -> Bool {
+        guard !before.isEmpty, before.first != now.first || now.count * 2 < before.count else { return false }
+        let shared = Set(now).intersection(before).count
+        return paused ? shared * 2 <= now.count || now.count * 2 < before.count : before.count >= 2 && now.count * 2 <= before.count && shared * 2 <= now.count
+    }
     private func heard(_ t: String) {
-        // Text that suddenly begins anew and is much shorter is the next part of the sentence, not a correction.
+        // After a pause the recognizer begins its text anew. Fewer words than before are then the next part of the sentence, not a
+        // correction, and what came before is kept.
         let before = words.lowercased().split(separator: " "), now = t.lowercased().split(separator: " ")
-        if before.count >= 2, now.count < before.count, now.first != before.first, !words.lowercased().contains(t.lowercased()) { earlier = said }
-        words = t
+        let paused = Date().timeIntervalSince(lastWords) > 0.9
+        if Ears.anew(before.map(String.init), now.map(String.init), paused: paused) { earlier = said }
+        words = t; lastWords = Date()
         Out.event("speech", ["text": said, "final": false])
         quiet?.invalidate()
         // The app decides sooner from the words themselves (speech_next). This is only the longest anyone waits.

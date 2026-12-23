@@ -7,7 +7,7 @@ import { Agent, type Computer, type Outcome, type Person, type Rules } from '../
 import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { abandoned, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, goesOn, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, saidAgain, understand } from '../core/words.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -53,6 +53,10 @@ export class Pilot {
   private remindedAt = 0;
   private lastWords = '';
   private spoken = { words: '', at: 0 };
+  private readonly voice = new Voice();
+  /** When the words now being said began, and when the last ones were handed over. */
+  private began = 0;
+  private handed = 0;
   /** From the moment a task is asked for until it ends, so it can be stopped before the model has even started. */
   private starting: { stopped: boolean; words: string[] } | null = null;
   private wait: NodeJS.Timeout | null = null;
@@ -79,7 +83,7 @@ export class Pilot {
     helper.on('user_input', (e) => this.touched(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
     helper.on('restarted', () => { if (this.state.listening) { this.state.listening = false; this.mic(true); } });
-    helper.on('speech_level', (e) => this.send(this.bar, 'bar:level', e.level));
+    helper.on('speech_level', (e) => { this.voice.hear(Number(e.level) || 0); this.send(this.bar, 'bar:level', e.level); });
     helper.on('speech_error', (e) => { this.set({ listening: false, heard: '' }); if (!this.agent.running) this.set({ mode: 'problem', problem: { title: 'I can’t hear you', text: String(e.message), page: 'Voice' } }); });
   }
 
@@ -219,15 +223,21 @@ export class Pilot {
     if (!this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; }
     const all = `${this.unfinished} ${text}`.trim();
+    this.began ||= Date.now();
     this.set({ heard: understand(all, this.store.settings.words) });
     if (final) this.unfinished = all;   // after this the text starts again from nothing
     const wait = pauseAfter(all, !this.agent.running && !!this.quick(all));
-    this.wait = setTimeout(() => {
+    let more = 0;
+    const over = () => {
+      // Already speaking again: the words take a moment to arrive. In a noisy room this does not go on forever.
+      if (Date.now() - this.voice.at < 450 && more++ < 9) { this.wait = setTimeout(over, 450); return; }
       this.wait = null; this.unfinished = ''; this.set({ heard: '' });
       void this.helper.call('speech_next').catch(() => {});
       const said = all.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)[.…,]*$/i, '');
       if (this.quick(said) || !abandoned(all)) this.request(said);
-    }, wait);
+      this.began = 0; this.handed = Date.now();
+    };
+    this.wait = setTimeout(over, wait);
   }
   private request(text: string): void {
     // With the microphone always on, a cough or an "uh" is not a request.
@@ -235,7 +245,13 @@ export class Pilot {
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
-    this.submit(this.learnWords(spokenAddress(said)));
+    const before = this.spoken.words, soon = !!before && this.began - this.handed < 7000, words = this.learnWords(spokenAddress(said));
+    // They stopped to think and then went on. It is one sentence, so what came before belongs to it.
+    if (soon && goesOn(said) && !this.agent.running && !this.starting && !this.settleApproval && !this.settleQuestion && !this.state.soon && !this.camera.open) {
+      const whole = `${understand(before, this.store.settings.words)} ${words}`; this.spoken = { words: whole, at: Date.now() };
+      return void this.run(whole, this.quick(before) || this.quick(whole) ? '' : '\n\n(They paused in the middle. The first part may be done already: look at the screen and go on from there.)');
+    }
+    this.submit(words);
   }
   /** Learns a name from a correction or from saying it again, then reads the words the way this person means them. */
   private learnWords(said: string): string {
@@ -295,12 +311,12 @@ export class Pilot {
 
   /** Once more, whether it was typed or said. */
   again(): void { if (this.lastWords && !this.busy) void this.run(this.lastWords); }
-  private async run(words: string): Promise<void> {
+  private async run(words: string, note = ''): Promise<void> {
     if (this.starting) return;
     this.lastWords = words; this.starting = { stopped: false, words: [] };
-    try { await this.start(words); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
+    try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
   }
-  private async start(words: string): Promise<void> {
+  private async start(words: string, note = ''): Promise<void> {
     const quick = this.quick(words);
     if (quick && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words);
@@ -308,7 +324,7 @@ export class Pilot {
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     void this.helper.call('watch', { on: true }).catch(() => {});
     const front = this.releaseKeyboard();
-    const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
+    const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}`;
     let who = this.pick(this.task), result = await this.ask(task, who, front);
     // The provider would not take the conversation as it stands. The task alone often goes through, so try once from a clean start.
     if (result.outcome === 'failed' && !result.steps.length && result.problem?.kind === 'refused' && result.problem.detail !== 'declined') { this.agent.forget(); result = await this.ask(task, who, front); }

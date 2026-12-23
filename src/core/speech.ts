@@ -19,7 +19,20 @@ export function pauseAfter(said: string, complete: boolean): number {
   // "Turn it on" is finished, "write a letter about" is not. A little longer settles it.
   if (/\b(this|that|in|on|at|of|his|her|from|about)[.…,]*$/i.test(text)) return 3000;
   // A short beginning often has more to come: "make a poster", then for what.
-  return words <= 5 ? 2700 : 2300;
+  return words <= 5 ? 3400 : 3100;
+}
+
+/** "…and search for cats", "with a blue background": this goes on from what was said a moment ago. */
+export const goesOn = (said: string) => /^(?:and|then|also|plus|or|but|so that|because|with|without|for|to|on|in|at|from|about|of|by|using|under|over|between|that|which|who|whose|where|when|while|until|after|before|as|like|saying|named|called|titled|not|maybe|actually|instead|except|including|especially|only|please)\b/i.test(said.trim()) && !/^(?:to be|in general|for example what)\b/i.test(said.trim());
+
+/** Tells a voice from the room it is in, by how much louder it is than the quiet moments. */
+export class Voice {
+  private floor = 0.15;
+  at = 0;
+  hear(level: number, now = Date.now()): void {
+    this.floor += (level - this.floor) * (level < this.floor ? 0.3 : 0.004);
+    if (level > this.floor + 0.16 && level > 0.2) this.at = now;
+  }
 }
 
 /** Only a beginning, such as "can you open", said and then left. "Press play" is short but whole. */
