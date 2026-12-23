@@ -28,6 +28,7 @@ export const tools: ToolSpec[] = [
             required: ['do'],
           },
         },
+        done: s('Only when these steps finish everything they asked and nothing has to be checked, such as typing a text or filling cells: the one short sentence they should read, with the main thing between double asterisks. Leave it out when you have to see the result first'),
       },
       required: ['say', 'steps'],
     },

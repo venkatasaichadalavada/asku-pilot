@@ -25,6 +25,7 @@ function start(): void {
   helper.start();
   const engine = new Engine(join(app.getPath('userData'), 'models'), enginePath());
   const bar = makeBar(), overlay = makeOverlay(), pilot = new Pilot(helper, store, engine, bar, overlay);
+  setTimeout(() => pilot.wake(), 1500);
   let home: BrowserWindow | null = null, camera: BrowserWindow | null = null, shortcut = '', pulling: AbortController | null = null, dragFrom: number | null = null;
 
   // Windows
@@ -196,6 +197,7 @@ function start(): void {
 
   function change(c: Partial<Settings>): void {
     const before = store.settings, now = store.set(c);
+    if (now.provider !== before.provider || now.model !== before.model) pilot.wake();
     if (now.color !== before.color || now.surface !== before.surface || now.theme !== before.theme || now.position !== before.position || now.sounds !== before.sounds) applyLook();
     if (now.position !== before.position || c.position) place();
     if (now.shortcut !== before.shortcut || now.keysFirst !== before.keysFirst || now.quitKeys !== before.quitKeys) { bindShortcut(); everyone('look', look()); }

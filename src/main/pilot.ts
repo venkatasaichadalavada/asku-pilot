@@ -5,6 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
+import { emptyPage, oneMore, piece, ready, writerPrompt } from '../core/write.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
@@ -50,6 +51,10 @@ export class Pilot {
   private readonly bar: BrowserWindow;
   private readonly overlay: BrowserWindow;
   private provider: { key: string; it: Provider } | null = null;
+  /** Set while he types a text that is still being thought of. */
+  private writing: AbortController | null = null;
+  /** The last text he put on a page of its own. */
+  private page: { app: string; text: string } | null = null;
   private task = '';
   private typing = false;
   private startedAt = 0;
@@ -308,6 +313,11 @@ export class Pilot {
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
   private touched(e: { kind: string; x: number; y: number }): void {
     if (process.env.ASKU_TRACE) console.log(`touched ${e.kind} ${e.x},${e.y} running ${this.agent.running} hands ${this.agent.hands} mode ${this.state.mode} bar ${JSON.stringify(this.bar.getBounds())}`);
+    if (this.writing && this.state.mode === 'work' && Date.now() - this.startedAt > 700 && !(e.kind === 'key' && this.bar.isFocused())) {
+      const p = toDip(e.x, e.y), b = this.bar.getBounds();
+      if (p.x < b.x - 20 || p.x > b.x + b.width + 20 || p.y < b.y - 40 || p.y > b.y + 170) { this.writing.abort(); this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
+      return;
+    }
     if (!this.agent.running || this.agent.paused || this.state.mode !== 'work' || Date.now() - this.startedAt < 700) return;
     if (e.kind === 'key' && this.bar.isFocused()) return;
     const p = toDip(e.x, e.y), b = this.bar.getBounds();
@@ -402,6 +412,47 @@ export class Pilot {
     } catch { return false; }
   }
 
+  /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
+  private async writeNow(words: string): Promise<boolean> {
+    const s = this.store.settings, kind = piece(words), page = this.page; if (!kind && !page) return false;
+    const started = Date.now(), shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null); if (!shot || isBlockedApp(shot.app, s.blockedApps)) return false;
+    const pc = this.computer(), done = (reply: string, step: string, who: Who | null, input: number, output: number) => {
+      const ms = Date.now() - started, cost = who && input ? costOf(who.model, input, output) : 0;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: step, ms }], ms, model: who ? who.model : 'no model needed', input, output, cost }); this.agent.told(words, reply); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost, canSave: false }); return true;
+    };
+    // One more line under a list he just wrote needs no model.
+    const field = shot.elements.filter((e) => e.role === 'textarea').sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0];
+    const line = page && page.app === shot.app && field && page.text.startsWith(field.value.slice(0, 120)) && field.value.length > 20 ? oneMore(words, page.text) : null;
+    if (line) {
+      this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Adding it' });
+      try { await pc.key(isMac ? 'cmd+down' : 'ctrl+end'); await pc.type(`\n${line}`); } catch { return false; }
+      page!.text += `\n${line}`; return done(`**${line.slice(2)}** is on the list.`, 'Added a line', null, 0, 0);
+    }
+    const sheet = kind ? emptyPage(shot) : null; if (!sheet) return false;
+    const who = this.pick(words), quit = new AbortController(); if (this.starting) this.starting.quit = quit;
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: who.provider === 'local' && !this.engine.awake(who.model) ? 'Waking up' : `Writing the ${kind}` });
+    let text = '', over = false, put = '', used = { input: 0, output: 0, cached: 0 }; this.writing = quit; this.startedAt = started;
+    try {
+      const facts = [...s.memory.slice(0, 20), ...(s.words.length ? [`names spelled right: ${knownNames(s.words).slice(0, 12).join(', ')}`] : [])].join('; ').slice(0, 900);
+      const provider = await this.connect(who); if (quit.signal.aborted) return true;
+      const whole = provider.complete({ system: writerPrompt(s.instructions, facts), tools: [], turns: [{ role: 'user', text: words }], signal: quit.signal, max: 1500, onText: (t) => { text = t; } }).then((r) => { text = r.text; used = r.usage; }).finally(() => { over = true; });
+      whole.catch(() => {});
+      while (!over || put.length < ready(text, true).length) {
+        if (quit.signal.aborted) break;
+        const all = ready(text, over); if (all.length <= put.length || !all.startsWith(put)) { if (over) break; await sleep(25); continue; }
+        // Word makes a list of its own from a dash.
+        const next = all.slice(put.length); if (!put) this.set({ status: `Writing the ${kind}` });
+        const front = await this.inFront(); if (front.app !== shot.app) { quit.abort(); break; }
+        await pc.type(/\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next); put = all;
+      }
+      if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
+      await whole; if (!put) return false;
+    } catch (e) { if (quit.signal.aborted) return true; if (!put) return false; return done(`**Only part of the ${kind} is there.** ${e instanceof Error ? e.message : ''}`.trim(), `Started the ${kind}`, who, used.input, used.output); }
+    finally { this.writing = null; }
+    this.page = { app: shot.app, text: put };
+    return done(`**Your ${kind} is on the page.** It isn’t saved yet.`, `Wrote the ${kind}`, who, used.input, used.output);
+  }
   /** "Play the most viewed…": compares the views on the page and opens the highest. False when the page doesn't show them. */
   private async playTop(words: string, what: string): Promise<boolean> {
     const started = Date.now(); this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: what ? 'Searching YouTube' : 'Comparing the views' });
@@ -567,6 +618,8 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += '\n\n(They want the video with the most views. If YouTube is not open with the results, search there first. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
     }
+    if (!quick && !route && !shop && nth === null && top === null && await this.writeNow(words)) return;
+    if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     const other = quick || route || shop || nth !== null || top !== null || lead(words, site) ? null : maybeApp(words);
     if (other && !against(mine, other.name) && !isBlockedApp(other.name, s.blockedApps)) {
       this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Looking for ${other.name}` });
@@ -652,6 +705,8 @@ export class Pilot {
     this.connect(who).then((p) => this.agent.warm(p, this.brief(who), this.rules(who), pointScale(who.model)), () => { /* said when a task starts */ });
   }
 
+  /** A model on this computer loads when he starts, not when the first task is waiting for it. */
+  wake(): void { const who = this.pick(''); if (who.provider === 'local' && this.engine.has(who.model) && !this.engine.awake(who.model)) void this.connect(who).catch(() => {}); }
   /** The words and steps of the last task, for saving it as a route. */
   lastTask(): { task: string; hints: string[] } { return { task: this.task, hints: this.state.steps.map((x) => x.text) }; }
 

@@ -102,6 +102,8 @@ export class Agent {
   resume(): void { const h = this.held; this.held = null; h?.go(); }
 
   /** Starts a new conversation. */
+  /** Something done without the agent, so "also" and "no, I meant" still know what it was about. */
+  told(task: string, reply: string): void { if (this.running) return; this.last = { task, reply }; this.turns.push({ role: 'user', text: task }, { role: 'assistant', text: reply, calls: [] }); }
   forget(): void { this.turns = []; this.last = null; }
   /** What was said was not meant for him: the talk goes on from where it was before. */
   ignore(): void { if (this.was && !this.running) { this.turns = this.was.turns; this.last = this.was.last; this.was = null; } }
@@ -209,6 +211,11 @@ export class Agent {
         if (rules.small && list.length && only!.args.done === true && !isQuestion(task) && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
           const did = finished(String(only!.args.say ?? '')); this.last = { task, reply: did }; this.turns.push({ role: 'results', results });
           return end('done', did);
+        }
+        // The bigger models can say so too, for steps whose outcome is certain. A press on something unknown is always looked at again.
+        const closing = !rules.small && list.length && typeof only!.args.done === 'string' ? plainAnswer(only!.args.done) : null;
+        if (closing && !isQuestion(task) && !this.added.length && !this.made && list.every((x) => /^(?:type|fill|cells|key|open_app|open_url|wait)$/.test(x.do ?? '')) && !results.some((r) => / did not work|not something you can do|needs /.test(r.text))) {
+          this.last = { task, reply: closing }; this.turns.push({ role: 'results', results }); return end('done', closing);
         }
         let image: Snapshot['image'] = this.made; if (this.made) puzzled = !rules.small; this.made = undefined;
         if (acted) {
