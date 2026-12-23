@@ -39,7 +39,7 @@ const literal = (v: unknown) => JSON.stringify(v).replace(/[\u007f-\uffff]/g, (c
 /** ExtendScript, which is JavaScript of 1999: no let, no arrow functions, no array helpers. */
 export function posterScript(p: Poster): string {
   return `(function (P) {
-  var size = { portrait: [1080, 1350], square: [1080, 1080], story: [1080, 1920], wide: [1920, 1080] }[P.shape], W = size[0], H = size[1], M = P.shape === 'wide' ? 96 : 84, wide = P.shape === 'wide', TW = wide ? W * 0.56 - M : W - 2 * M;
+  var size = { portrait: [1080, 1350], square: [1080, 1080], story: [1080, 1920], wide: [1920, 1080] }[P.shape], W = size[0], H = size[1], M = P.shape === 'wide' ? 96 : 84, wide = P.shape === 'wide', TW = wide ? W * 0.5 - M : W - 2 * M;
   var units = app.preferences.rulerUnits, type = app.preferences.typeUnits, dialogs = app.displayDialogs;
   app.preferences.rulerUnits = Units.PIXELS; app.preferences.typeUnits = TypeUnits.PIXELS; app.displayDialogs = DialogModes.NO;
   function id(s) { return stringIDToTypeID(s); }

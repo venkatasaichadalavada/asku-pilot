@@ -17,7 +17,7 @@ test('searches, scrolls, uses keys and does sums', () => {
   assert.equal(does('open safari and go to gmail'), 'app Safari > url https://mail.google.com gmail'); assert.equal(does('open calculator and work out 1,250 divided by 8'), 'app Calculator > keys esc > type 1250/8 true > say 1,250 divided by 8 = 156.25');
 });
 test('leaves everything that needs thought to the model', () => {
-  for (const t of ['open the email from Maya', 'open photoshop and design an animated poster', 'open the second tab', 'play the next song', 'search for my passport in finder', 'open it', 'delete the file', 'what is the time in Delhi', 'open adobe', 'send it', 'open notes and write milk', 'show me how to crop', 'start the timer', 'write 5 times I love you', 'call 555-1234', 'open 24-7 store']) assert.equal(does(t), null, t);
+  for (const t of ['open the email from Maya', 'open photoshop and design an animated poster', 'open the second tab', 'play something nice for dinner', 'search for my passport in finder', 'open it', 'delete the file', 'what is the time in Delhi', 'open adobe', 'send it', 'open notes and write milk', 'show me how to crop', 'start the timer', 'write 5 times I love you', 'call 555-1234', 'open 24-7 store']) assert.equal(does(t), null, t);
 });
 test('sums', () => { assert.equal(sum('(3+4)*2'), 14); assert.equal(sum('12.5% of 80'), 10); assert.equal(sum('2 minus 5'), -3); assert.equal(sum('7'), null); assert.equal(sum('1/0'), null); assert.equal(sum('process.exit()'), null); });
 test('heavy work is told from light', () => { for (const t of ['design a poster', 'reply to Maya that I will come', 'sort my downloads by type']) assert.ok(isHeavy(t), t); for (const t of ['tick remind me', 'open the second tab', 'press save']) assert.ok(!isHeavy(t), t); });

@@ -37,6 +37,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `type` | `{text, element?}` | `{}` |
 | `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
 | `open_app` | `{name}` | `{app}` the name that was opened |
+| `quit_app` | `{name}` | `{app}` asks the app to quit, so it can still ask about unsaved work (macOS) |
 | `open_url` | `{url}` http, https or mailto only | `{}` |
 | `apps` | | `{apps: [{name, pid, front}]}` visible apps only |
 | `focus` | `{pid}` | `{}` brings that app to the front |

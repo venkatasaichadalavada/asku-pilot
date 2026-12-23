@@ -111,8 +111,8 @@ function start(): void {
   // The camera app
 
   // Asku never opens the camera himself. He opens the computer's own camera app, looks at its window and draws over it.
-  session.defaultSession.setPermissionRequestHandler((wc, what, answer) => answer(what === 'media' && !!camera && wc === camera.webContents));
-  session.defaultSession.setPermissionCheckHandler((wc, what) => what === 'media' && !!camera && wc === camera.webContents);
+  session.defaultSession.setPermissionRequestHandler((wc, what, answer) => answer(what === 'display-capture' && !!camera && wc === camera.webContents));
+  session.defaultSession.setPermissionCheckHandler((wc, what) => what === 'display-capture' && !!camera && wc === camera.webContents);
   interface Seen { id?: number; rect?: [number, number, number, number]; covered?: boolean }
   let opening = false, watched = 0, cameraReady = false, cameraWaiting: CameraDo[] = [], follow: NodeJS.Timeout | null = null;
   const blind = () => { unwatch(); pilot.set({ mode: 'problem', problem: { title: 'I can’t see your screen yet', text: 'The camera is open. To put names on it, Asku has to see the screen. Press the button, then Allow.', page: 'allow:screen' } }); };

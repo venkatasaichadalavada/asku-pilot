@@ -4,7 +4,7 @@
  */
 export type Quick =
   | { do: 'app'; name: string } | { do: 'folder'; name: string } | { do: 'url'; url: string; name: string }
-  | { do: 'keys'; keys: string; say: string } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' };
+  | { do: 'keys'; keys: string; say: string } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string };
 export interface Known { apps: string[]; mac: boolean }
 
 const sites: Record<string, string> = {
@@ -39,30 +39,73 @@ export function sum(text: string): number | null {
 }
 
 const q = encodeURIComponent;
+/** Pages inside a site that people ask for by name. */
+const pages: Record<string, string> = { 'facebook marketplace': 'https://www.facebook.com/marketplace', 'linkedin jobs': 'https://www.linkedin.com/jobs', 'youtube shorts': 'https://www.youtube.com/shorts', 'youtube history': 'https://www.youtube.com/feed/history', 'youtube studio': 'https://studio.youtube.com', 'instagram messages': 'https://www.instagram.com/direct/inbox', 'instagram reels': 'https://www.instagram.com/reels', 'amazon orders': 'https://www.amazon.com/gp/css/order-history', 'google translate': 'https://translate.google.com', 'google news': 'https://news.google.com', 'google flights': 'https://www.google.com/travel/flights', 'google meet': 'https://meet.google.com', 'google keep': 'https://keep.google.com' };
+const titled = (w: string) => ({ youtube: 'YouTube', linkedin: 'LinkedIn', github: 'GitHub', ebay: 'eBay', bestbuy: 'Best Buy', 'amazon.in': 'Amazon India', 'google maps': 'Google Maps', maps: 'Google Maps', 'google images': 'Google Images' } as Record<string, string>)[w] ?? w[0]!.toUpperCase() + w.slice(1);
+/** Where a site puts its own search. */
+const finders: Record<string, string> = { amazon: 'https://www.amazon.com/s?k=', 'amazon.in': 'https://www.amazon.in/s?k=', flipkart: 'https://www.flipkart.com/search?q=', ebay: 'https://www.ebay.com/sch/i.html?_nkw=', walmart: 'https://www.walmart.com/search?q=', google: 'https://www.google.com/search?q=', bing: 'https://www.bing.com/search?q=', wikipedia: 'https://en.wikipedia.org/w/index.php?search=', reddit: 'https://www.reddit.com/search/?q=', github: 'https://github.com/search?q=', netflix: 'https://www.netflix.com/search?q=', spotify: 'https://open.spotify.com/search/', linkedin: 'https://www.linkedin.com/search/results/all/?keywords=', 'google maps': 'https://www.google.com/maps/search/', maps: 'https://www.google.com/maps/search/', 'google images': 'https://www.google.com/search?tbm=isch&q=', instagram: 'https://www.instagram.com/explore/search/keyword/?q=', x: 'https://x.com/search?q=', twitter: 'https://x.com/search?q=', etsy: 'https://www.etsy.com/search?q=', bestbuy: 'https://www.bestbuy.com/site/searchpage.jsp?st=', target: 'https://www.target.com/s?searchTerm=' };
+const number = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+function talk(s: string): string | null {
+  if (/^(?:thanks|thank you|thankyou|thx|ty|great|nice|good job|well done|perfect|awesome)(?: (?:so much|a lot|very much|asku|buddy|man|bro))*$/.test(s)) return 'You’re welcome.';
+  if (/^(?:hi|hello|hey|hey there|hi there|good (?:morning|afternoon|evening))(?: asku)?$/.test(s)) return 'Hi! What shall we do?';
+  if (/^(?:how are you|how are you doing|how is it going|hows it going|whats up)(?: asku)?(?: today)?$/.test(s)) return 'I’m good, thanks. What shall we do?';
+  const now = new Date();
+  if (/^(?:what(?:s| is) the time|what time is it|time|tell me the time|current time|whats the time)(?: now| right now| please)?$/.test(s)) return `It’s ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
+  if (/^(?:what(?:s| is) (?:the |todays )?(?:date|day)|what day is it|what(?:s| is) today|todays date|which day is it)(?: today| now)?$/.test(s)) return `It’s ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.`;
+  // "18% gst on 4500", "20% off 80", "15 percent tip on 64"
+  const p = /^(?:calculate |what is |whats |add )?(\d+(?:\.\d+)?) ?(?:%|percent) (gst|tax|vat|tip|discount|off|interest)? ?(?:on|of|off|for|from)? ?(?:rs\.? ?|[$₹€£])?([\d,]+(?:\.\d+)?)$/.exec(s);
+  if (p?.[2]) { const rate = Number(p[1]), base = Number(p[3]!.replace(/,/g, '')), part = base * rate / 100, less = /off|discount/.test(p[2]); return `${number(rate)}% of ${number(base)} is ${number(part)}. ${less ? 'You pay' : 'Together that is'} **${number(less ? base - part : base + part)}**.`; }
+  return null;
+}
 function one(raw: string, k: Known): Quick[] | null {
   const said = raw.trim().replace(/[.!…]+$/, '').replace(/^(hey |hi |ok |okay )?(asku|also|then|and)[, ]+/i, '').replace(/^(please |can you |could you |will you |would you |i want you to |i want to |just )+/i, '').replace(/[, ]+(please|now|for me|quickly|asap)+$/i, '').trim(), s = said.toLowerCase();
   let m: RegExpExecArray | null;
   if (/^(?:(?:open|show|go to|where (?:is|are)|wheres|where's|so where is) )?(?:the |your |my )?(?:asku(?:'?s)?(?: pilot)?(?:'?s)? (?:settings|preferences)|settings (?:for|of) asku(?: pilot)?|settings icon)\??$/.exec(s)) return [{ do: 'settings' }];
   const at = (n: number) => said.slice(said.toLowerCase().indexOf(m![n]!), said.toLowerCase().indexOf(m![n]!) + m![n]!.length).trim();
   if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:play|search for|search|look for|find|open) (.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(at(1))}`, name: 'YouTube' }];
+  if ((m = /^(?:search for|search|look for|find|show me|look up) (.+?) (?:on|in|from) (amazon(?:\.in| india)?|flipkart|ebay|walmart|google|bing|wikipedia|reddit|github|netflix|spotify|linkedin|google maps|maps|google images|instagram|x|twitter|etsy|best ?buy|target)$/.exec(s)) || (m = /^(?:search|look on) (amazon(?:\.in| india)?|flipkart|ebay|walmart|wikipedia|reddit|github|spotify|linkedin|etsy|best ?buy|target) for (.+)$/.exec(s))) {
+    const first = m[1]! in finders || /^amazon/.test(m[1]!), where = (first && !(m[2]! in finders) ? m[1]! : m[2]!).replace('best buy', 'bestbuy').replace('amazon india', 'amazon.in'), what = first && !(m[2]! in finders) ? at(2) : at(1);
+    if (finders[where]) return [{ do: 'url', url: finders[where] + q(what), name: titled(where) }];
+  }
+  if ((m = /^(?:open|go to) (amazon(?:\.in| india)?|flipkart|ebay|walmart|google|bing|wikipedia|reddit|github|netflix|spotify|linkedin|youtube|google maps|maps|etsy|best ?buy|target) and (?:then )?(?:search for|search|look for|look up|find) (.+)$/.exec(s)) && !/ (?:and|then) /.test(m[2]!)) {
+    const where = m[1]!.replace('best buy', 'bestbuy').replace('amazon india', 'amazon.in'), to = where === 'youtube' ? 'https://www.youtube.com/results?search_query=' : finders[where];
+    if (to) return [{ do: 'url', url: to + q(at(2)), name: titled(where) }];
+  }
   if ((m = /^(?:google|search (?:the web|the internet|online|google)(?: for)?|look up)\s+(.+)$/.exec(s)) && !/^(for|in|on|my|this|here|maps|docs|drive|sheets|photos|calendar)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(at(1))}`, name: 'the web' }];
   if ((m = /^(?:search for|find) (.+)$/.exec(s)) && sites[m[1]!]) return [{ do: 'url', url: sites[m[1]!]!, name: m[1]! }];
+  if ((m = /^(?:go|scroll|jump) to (?:the )?(top|bottom|end)(?: of the page)?$/.exec(s))) { const up = m[1] === 'top'; return [{ do: 'keys', keys: k.mac ? (up ? 'cmd+up' : 'cmd+down') : up ? 'ctrl+home' : 'ctrl+end', say: up ? 'At the top' : 'At the bottom' }]; }
   if ((m = /^(?:open|launch|start|run|go to|show|show me|switch to|bring up|take me to|visit)(?: up)? (?:the |my )?(.+?)(?: app| application| website| site| folder)?$/.exec(s))) {
     const what = m[1]!, folder = what.replace(/ folder$/, '');
     if (folders.has(folder)) return [{ do: 'folder', name: folder }];
     const app = appNamed(what, k.apps); if (app) return [{ do: 'app', name: app }];
+    if (/^(?:file manager|file explorer|files|explorer|my files)$/.test(what)) return [{ do: 'folder', name: 'documents' }];
+    if (pages[what]) return [{ do: 'url', url: pages[what], name: what }];
     if (sites[what]) return [{ do: 'url', url: sites[what], name: what }];
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|ai|app|co|dev|edu|gov|uk|me|tv|so)(\/\S*)?$/.test(what)) return [{ do: 'url', url: `https://${what}`, name: what }];
     return null;
   }
+  const answer = talk(s.replace(/['’?]/g, '')); if (answer) return [{ do: 'say', text: answer }];
+  if ((m = /^(?:find|search|search for|look for|show|show me|where is|where are|any)?\s*(?:the |a |some )?(?:best |nearest |closest |good )*(.+?) (?:near|around|close to) (?:me|here|my place)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/search/${q(m[1]!)}`, name: 'Maps' }];
+  if ((m = /^(?:get |show |show me |give me |find )?(?:the )?(?:directions|route|way) to (.+)$/.exec(s)) || (m = /^(?:navigate|take me) to (.+)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/dir/?api=1&destination=${q(at(1))}`, name: 'Maps' }];
+  if (k.mac && (m = /^(?:close|quit|exit|kill)(?: the| my)? (.+?)(?: app| application| browser)?$/.exec(s))) { const app = appNamed(m[1]!, k.apps); if (app) return [{ do: 'quit', name: app }]; }
   if ((m = /^scroll (up|down)(?: (a bit|a little|a lot|more|again))?$/.exec(s))) return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/bit|little/.test(m[2] ?? '') ? 5 : /lot/.test(m[2] ?? '') ? 30 : 12) }];
   const c = k.mac ? 'cmd' : 'ctrl', keys: Record<string, [string, string]> = {
     'new tab': [`${c}+t`, 'New tab'], 'open a new tab': [`${c}+t`, 'New tab'], 'close tab': [`${c}+w`, 'Closed the tab'], 'close the tab': [`${c}+w`, 'Closed the tab'], 'close this tab': [`${c}+w`, 'Closed the tab'], 'new window': [`${c}+n`, 'New window'],
     undo: [`${c}+z`, 'Undone'], 'undo that': [`${c}+z`, 'Undone'], redo: [k.mac ? 'cmd+shift+z' : 'ctrl+y', 'Redone'], copy: [`${c}+c`, 'Copied'], 'copy that': [`${c}+c`, 'Copied'], paste: [`${c}+v`, 'Pasted'], 'paste it': [`${c}+v`, 'Pasted'], 'select all': [`${c}+a`, 'Selected everything'],
     save: [`${c}+s`, 'Saved'], 'save it': [`${c}+s`, 'Saved'], 'save this': [`${c}+s`, 'Saved'], refresh: [`${c}+r`, 'Refreshed'], reload: [`${c}+r`, 'Refreshed'], 'reload the page': [`${c}+r`, 'Refreshed'], 'refresh the page': [`${c}+r`, 'Refreshed'], 'go back': [k.mac ? 'cmd+[' : 'alt+left', 'Went back'], 'go forward': [k.mac ? 'cmd+]' : 'alt+right', 'Went forward'], 'zoom in': [`${c}+=`, 'Zoomed in'], 'zoom out': [`${c}+-`, 'Zoomed out'],
-    'press enter': ['enter', 'Pressed Return'], 'press return': ['enter', 'Pressed Return'], 'press escape': ['esc', 'Pressed Escape'], 'full screen': [k.mac ? 'ctrl+cmd+f' : 'f11', 'Full screen'],
+    'press enter': ['enter', 'Pressed Return'], 'press return': ['enter', 'Pressed Return'], 'press escape': ['esc', 'Pressed Escape'], 'next tab': ['ctrl+tab', 'Next tab'], 'previous tab': ['ctrl+shift+tab', 'Previous tab'], 'last tab': ['ctrl+shift+tab', 'Previous tab'], 'reopen closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the last tab': [`${c}+shift+t`, 'Opened it again'],
+    'take a screenshot': [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'], 'take screenshot': [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'], screenshot: [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'],
+    'save this file': [`${c}+s`, 'Saved'], 'save the file': [`${c}+s`, 'Saved'], 'print this': [`${c}+p`, 'Ready to print'], print: [`${c}+p`, 'Ready to print'], ...Object.fromEntries(['minimize', 'minimize this', 'minimize it', 'minimize the window', 'minimize this window', 'hide this window'].map((w) => [w, [k.mac ? 'cmd+m' : 'win+down', 'Minimized']])),
+    ...Object.fromEntries(['mute', 'unmute', 'mute it', 'mute the sound', 'mute the volume', 'turn off the sound'].map((w) => [w, [w === 'unmute' ? 'volumeup' : 'mute', w === 'unmute' ? 'Sound on' : 'Muted']])),
+    ...Object.fromEntries(['play', 'pause', 'pause it', 'resume', 'play it', 'pause the music', 'play the music', 'pause the song', 'pause the video', 'play the video', 'resume the music', 'stop the music', 'stop the song'].map((w) => [w, ['playpause', /^(pause|stop)/.test(s) ? 'Paused' : 'Playing']])),
+    ...Object.fromEntries(['next song', 'next track', 'skip this song', 'skip the song', 'play the next song', 'next video'].map((w) => [w, ['nexttrack', 'Next']])), ...Object.fromEntries(['previous song', 'previous track', 'last song', 'play the previous song'].map((w) => [w, ['prevtrack', 'Previous']])),
+    ...Object.fromEntries(['lock my mac', 'lock the screen', 'lock screen', 'lock my screen', 'lock my computer', 'lock my laptop', 'lock the computer', 'lock my pc'].map((w) => [w, [k.mac ? 'ctrl+cmd+q' : 'lock', 'Locked']])),
+    'full screen': [k.mac ? 'ctrl+cmd+f' : 'f11', 'Full screen'],
   };
   if (keys[s]) return [{ do: 'keys', keys: keys[s][0], say: keys[s][1] }];
+  // Louder, quieter, brighter: a few taps each, more for "a lot".
+  const level = /^(?:turn (?:up|down)|(?:increase|raise|decrease|lower|reduce)) (?:the |my )?(volume|sound|brightness)( a lot)?$|^(volume|sound|brightness) (?:up|down)( a lot)?$|^turn (?:the |my )?(volume|sound|brightness) (?:up|down)( a lot)?$|^(?:make it |a (?:bit|little) )?(?:louder|quieter|brighter|dimmer)$/.exec(s);
+  if (level) { const light = /bright|dimm/.test(s), up = /\bup\b|increase|raise|louder|brighter/.test(s); if (!light || k.mac) return Array.from({ length: /a lot/.test(s) ? 6 : light ? 3 : 2 }, () => ({ do: 'keys', keys: light ? (up ? 'brightnessup' : 'brightnessdown') : up ? 'volumeup' : 'volumedown', say: light ? (up ? 'Brighter' : 'Dimmer') : up ? 'Louder' : 'Quieter' }) as const); }
   if ((m = /^(?:what is|whats|what's|calculate|work out|compute|how much is|solve)?\s*(.+?)\??$/.exec(s))) { const v = sum(m[1]!); if (v !== null) return [{ do: 'say', text: `${m[1]!.trim()} = ${v.toLocaleString('en-US', { maximumFractionDigits: 10 })}` }]; }
   return null;
 }
@@ -78,6 +121,8 @@ export function instant(words: string, k: Known): Quick[] | null {
   const work = /^(?:please )?(?:calculate|work out|compute|do|solve|type)?\s*(.+?)[.!]?$/i.exec(m[2]!.trim()), opened = first[0]!, v = work ? sum(work[1]!) : null;
   if (v !== null && opened.do === 'app' && /calculator/i.test(opened.name)) return [...first, { do: 'keys', keys: 'esc', say: '' }, { do: 'type', text: toKeys(work![1]!), enter: true }, { do: 'say', text: `${work![1]!.trim()} = ${v.toLocaleString('en-US', { maximumFractionDigits: 10 })}` }];
   // "Open Brave and search for shoes": a search right after a browser or YouTube has only one place to go.
+  // "Open WhatsApp and Photoshop"
+  const also = one(`open ${m[2]!}`, k); if (also && /^(?:please |can you |could you |hey asku |asku )*(?:open|launch|start)\b/i.test(m[1]!) && !/^(?:open|go|search|play|type|write|send|make|create|find|close|show)\b/i.test(m[2]!)) return [...first, ...also];
   const find = /^(?:please )?(?:search|look|find)(?: for)?\s+(.+?)[.!?]?$/i.exec(m[2]!.trim());
   if (find && !/ (?:on|in|and|then) /i.test(` ${find[1]} `)) {
     const site = sites[find[1]!.toLowerCase()];

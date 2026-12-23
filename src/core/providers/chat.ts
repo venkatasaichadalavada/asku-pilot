@@ -1,5 +1,5 @@
 import type { Provider, Reply, Request, ToolCall } from '../types.ts';
-import { ProviderProblem, events, parseArgs, post } from './http.ts';
+import { beforeLoop, ProviderProblem, events, parseArgs, post } from './http.ts';
 import { textCalls, toolsAsText } from './text-tools.ts';
 
 /** The chat completions format, spoken by Google, OpenRouter, LM Studio, llama.cpp, vLLM and many others. */
@@ -43,6 +43,7 @@ export function chat(o: { base: string; key: string; model: string; who: string;
 
       let text = '', usage: any;
       const parts: { id: string; name: string; args: string; extra?: unknown }[] = [];
+      let stuck = false;
       for await (const e of events(answer)) {
         if (e.error) throw new ProviderProblem('failed', `${o.who} had a problem.`, 0, JSON.stringify(e.error).slice(0, 600));
         if (e.usage) usage = e.usage;
@@ -56,7 +57,10 @@ export function chat(o: { base: string; key: string; model: string; who: string;
           if (c.function?.name) p.name = c.function.name;
           if (c.function?.arguments) p.args += typeof c.function.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function.arguments);
           if (c.extra_content) p.extra = c.extra_content;
+          // Only what is done so far counts then, so it is not all of it.
+          const good = o.cool ? beforeLoop(p.args) : null; if (good) { p.args = good.replace(/"done"\s*:\s*true/, '"done":false'); stuck = true; }
         }
+        if (stuck) break;
       }
       let calls: ToolCall[] = parts.filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, args: parseArgs(p.args), extra: p.extra }));
       if (!calls.length) ({ text, calls } = textCalls(text, r.tools));

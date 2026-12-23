@@ -250,7 +250,7 @@ export class Pilot {
   private async fast(words: string, steps: Quick[]): Promise<boolean> {
     if (steps[0]!.do === 'settings') { this.set({ mode: 'rest' }); this.onSettings(); return true; }
     const started = Date.now(), pc = this.computer(), last = steps.at(-1)!, blocked = this.store.settings.blockedApps;
-    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : 'On it');
+    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : q.do === 'quit' ? `Closing ${q.name}` : 'On it');
     if (steps.some((q) => q.do === 'app' && isBlockedApp(q.name, blocked))) return false;
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: verb(steps[0]!) });
     try {
@@ -258,6 +258,7 @@ export class Pilot {
         const next = steps[i + 1], keyboard = next?.do === 'keys' || next?.do === 'type';
         if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
         else if (q.do === 'folder') await pc.openApp(q.name);
+        else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name });
         else if (q.do === 'url') await shell.openExternal(q.url);
         else if (q.do === 'keys' || q.do === 'type') {
           const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
@@ -266,7 +267,7 @@ export class Pilot {
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
     } catch { return false; }
-    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : `${verb(last).replace('Opening', 'Opened')}.`;
+    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
     // Nothing to read here, so it leaves by itself. An answer stays.

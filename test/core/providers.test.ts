@@ -1,4 +1,4 @@
-import { post } from '../../src/core/providers/http.ts';
+import { beforeLoop, post } from '../../src/core/providers/http.ts';
 import { textCalls } from '../../src/core/providers/text-tools.ts';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -58,6 +58,12 @@ test('Anthropic: models that always think get low effort, and lose thoughts that
   const r = request(), said = r.turns.find((t) => t.role === 'assistant') as any; said.raw = [{ type: 'thinking', thinking: '', signature: 's' }, ...said.calls.map((c: any) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args }))];
   ready({ status: 400, body: 'messages.1.content.0: Invalid `signature` in `thinking` block.' }, ok());
   assert.equal((await messages(thinks).complete(r)).text, 'ok'); assert.ok(JSON.stringify(bodies[0]).includes('"signature"')); assert.ok(!JSON.stringify(bodies[1]).includes('"signature"')); assert.equal(bodies[1].messages[1].content[0].type, 'tool_use');
+});
+test('a small model that repeats itself is stopped, and its good steps are kept', async () => {
+  const step = (id: number) => `{"do":"click","id":${id}}`, piece = (t: string) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'a', function: { name: 'act', arguments: t } }] } }] });
+  ready(sse(piece(`{"say":"Filling","done":true,"steps":[{"do":"fill","id":1,"text":"Maya"},${step(3)}`), piece(`,${step(3)}`), piece(`,${step(3)}`), piece(`,${step(3)}`), piece(`,${step(9)}]}`)));
+  const r = await chat({ ...o(), cool: true } as any).complete(request()); assert.deepEqual(r.calls[0]!.args, { say: 'Filling', done: false, steps: [{ do: 'fill', id: 1, text: 'Maya' }, { do: 'click', id: 3 }] });
+  assert.equal(beforeLoop(`{"steps":[${step(1)},${step(1)},${step(2)}]}`), null);
 });
 test('problems are said plainly', async () => {
   const kind = async (status: number, body = '') => { ready({ status, body }); return responses(o()).complete(request()).then(() => '', (e: ProviderProblem) => e.kind); };

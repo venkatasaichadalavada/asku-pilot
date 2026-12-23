@@ -1685,7 +1685,7 @@ namespace AskuPilot
         {
             string n = el.Cached.Name;
             if (string.IsNullOrWhiteSpace(n)) n = el.Cached.HelpText;
-            return n == null ? "" : Cut(n.Trim(), 300);
+            return n == null ? "" : Cut(n.Trim(), 500);
         }
 
         // The part of the element that is on screen inside its window, empty when none is.
@@ -2405,9 +2405,11 @@ namespace AskuPilot
 
         // ---- Keys
 
+        [DllImport("user32.dll")] static extern bool LockWorkStation();
         public static void Key(string keys)
         {
             string whole = keys.Trim();
+            if (whole == "lock") { LockWorkStation(); return; }
             List<ushort> held = new List<ushort>();
             string main = null;
             // "ctrl++" means Ctrl and the plus key.
@@ -2506,6 +2508,8 @@ namespace AskuPilot
                 case "tab": return 0x09;
                 case "esc":
                 case "escape": return 0x1B;
+                case "volumeup": return 0xAF; case "volumedown": return 0xAE; case "mute": return 0xAD;
+                case "playpause": return 0xB3; case "nexttrack": return 0xB0; case "prevtrack": return 0xB1; case "printscreen": return 0x2C;
                 case "space": return 0x20;
                 case "backspace": return 0x08;
                 case "delete": return 0x2E;

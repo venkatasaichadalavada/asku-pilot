@@ -38,7 +38,7 @@ export function describe(shot: Snapshot, space: Space, max = 170): string {
   const list = useful.slice(0, max).map((e) => {
     const [x, y] = space.toModel(...middle(e.rect));
     const value = e.value && e.value !== e.name ? ` = "${clean(e.value, 120)}"` : '';
-    return `${e.id} ${e.role}${e.name ? ` "${clean(e.name, 90)}"` : ''}${value} @${x},${y}${e.focused ? ' focused' : ''}${e.enabled ? '' : ' disabled'}`;
+    return `${e.id} ${e.role}${e.name ? ` "${clean(e.name, e.role === 'text' ? 400 : 90)}"` : ''}${value} @${x},${y}${e.focused ? ' focused' : ''}${e.enabled ? '' : ' disabled'}`;
   });
   return [head, ...list, ...(useful.length > max ? [`(${useful.length - max} more not listed. Scroll or use a menu.)`] : [])].join('\n');
 }

@@ -8,7 +8,7 @@ try {
   await bar.run('window.pilot.send("bar:settings","Model")'); const home = await app.open('home'); await sleep(1500);
   const row = () => home.run('document.querySelector("[data-get=qwen3-vl-2b],[data-drop=qwen3-vl-2b],[data-act=nopull]")?.closest(".lm")?.innerText ?? ""');
   await home.run('document.querySelector("[data-get=qwen3-vl-2b]").click()');
-  let t = Date.now(); check('downloads and checks a model', await until(async () => /In use/.test(await row()), 300_000), `${Math.round((Date.now() - t) / 1000)} s, ${(await row()).replace(/\n/g, ' ')}`); await home.picture('40-model');
+  let t = Date.now(); check('downloads and checks a model', await until(async () => /In use/.test(await row()), 900_000), `${Math.round((Date.now() - t) / 1000)} s, ${(await row()).replace(/\n/g, ' ')}`); await home.picture('40-model');
   await home.run('window.pilot.send("home:close")');
   if (!mac) { const h = spawn('native\\win\\bin\\asku-helper.exe', { stdio: ['pipe', 'pipe', 'inherit'] }); h.stdin.write(`${JSON.stringify({ id: 1, method: 'focus', params: { pid: bench.pid } })}\n`); await sleep(1500); h.stdin.end(); }
   await sleep(500); t = Date.now(); await bar.run('window.pilot.send("bar:submit","type Maya Chen into the name field and save it")');

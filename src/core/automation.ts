@@ -1,6 +1,6 @@
 /** Tasks that run by themselves at a set time. Times are the clock on this computer. */
-export interface Automation { id: string; task: string; time: string; /** 0 is Sunday. */ days: number[]; /** Only on this day, as 2026-12-24. */ once?: string; on: boolean; /** When it was made or last handled, so nothing runs twice. */ last: number }
-export type When = Pick<Automation, 'time' | 'days' | 'once'>;
+export interface Automation { id: string; task: string; time: string; /** 0 is Sunday. */ days: number[]; /** Only on this day, as 2026-12-24. */ once?: string; /** Instead of a time: again after this many minutes. */ every?: number; on: boolean; /** When it was made or last handled, so nothing runs twice. */ last: number }
+export type When = Pick<Automation, 'time' | 'days' | 'once' | 'every'>;
 
 const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], all = [0, 1, 2, 3, 4, 5, 6];
 const two = (n: number) => String(n).padStart(2, '0');
@@ -14,7 +14,7 @@ export function readAutomations(raw: unknown): Automation[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((a) => a && typeof a.id === 'string' && typeof a.task === 'string' && a.task.trim() && validTime(a.time)).slice(-50).map((a) => ({
     id: a.id, task: a.task.slice(0, 1000), time: a.time, on: a.on !== false, last: Number(a.last) || 0,
-    days: Array.isArray(a.days) ? all.filter((d) => a.days.includes(d)) : all, ...(/^\d{4}-\d\d-\d\d$/.test(a.once ?? '') ? { once: a.once } : {}),
+    days: Array.isArray(a.days) ? all.filter((d) => a.days.includes(d)) : all, ...(/^\d{4}-\d\d-\d\d$/.test(a.once ?? '') ? { once: a.once } : {}), ...(Number(a.every) >= 5 && Number(a.every) <= 1440 ? { every: Math.round(Number(a.every)) } : {}),
   }));
 }
 
@@ -25,11 +25,13 @@ const runsOn = (a: When, day: Date) => (a.once ? dateOf(day) === a.once : a.days
 export function due(list: Automation[], now: Date): Automation[] {
   return list.filter((a) => {
     if (!a.on) return false;
+    if (a.every) return now.getTime() - a.last >= a.every * 60_000;
     // Yesterday counts too, for something set to just before midnight.
     return [0, -1].some((back) => { const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + back), t = at(a, day).getTime(); return runsOn(a, day) && t > a.last && t <= now.getTime() && now.getTime() - t < grace; });
   });
 }
 export function nextRun(a: Automation, now: Date): Date | null {
+  if (a.every) return new Date(Math.max(now.getTime(), a.last + a.every * 60_000));
   for (let i = 0; i < 8; i++) { const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i), t = at(a, day); if (runsOn(a, day) && t > now) return t; }
   return a.once && at(a, new Date(`${a.once}T00:00`)) > now ? at(a, new Date(`${a.once}T00:00`)) : null;
 }
@@ -37,6 +39,7 @@ export function nextRun(a: Automation, now: Date): Date | null {
 export const clock = (time: string) => { const [h, m] = time.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${two(m)} ${h < 12 ? 'AM' : 'PM'}`; };
 export function describeWhen(a: When): string {
   const cap = (d: number) => names[d]![0]!.toUpperCase() + names[d]!.slice(1), d = a.days;
+  if (a.every) return a.every % 60 ? `Every ${a.every} minutes` : a.every === 60 ? 'Every hour' : `Every ${a.every / 60} hours`;
   if (a.once) return `${new Date(`${a.once}T12:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${clock(a.time)}`;
   const days = d.length === 7 ? 'Every day' : d.join() === '1,2,3,4,5' ? 'Every weekday' : d.join() === '0,6' ? 'Every weekend' : `Every ${d.length > 1 ? `${d.slice(0, -1).map(cap).join(', ')} and ${cap(d.at(-1)!)}` : cap(d[0]!)}`;
   return `${days} at ${clock(a.time)}`;
@@ -67,6 +70,12 @@ export function readRequest(words: string, now: Date): (When & { task: string })
   if (/^(?:what|who|when|why|how|which|is|are|do|does|did|tell me (?:what|why|how))\b/i.test(text)) return null;
   if (/\b(meeting|event|appointment|alarm|calendar|class|shift)\b/i.test(text) && !/^(?:every|each|daily|remind)/i.test(text)) return null;
   if (/\bautomations?\b/i.test(text)) return null;
+  const gap = /\b(?:every|each) (?:(\d{1,3}|an?|one|two|three|four|five|six|ten|fifteen|twenty|thirty|half an?|other) )?(minutes?|mins?|hours?|hrs?)\b/i.exec(text);
+  if (gap && !hour.test(text)) {
+    const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, other: 2, three: 3, four: 4, five: 5, six: 6, ten: 10, fifteen: 15, twenty: 20, thirty: 30, 'half a': 0.5, 'half an': 0.5 }, n = gap[1] ? words[gap[1].toLowerCase()] ?? Number(gap[1]) : 1, every = Math.round(n * (/^h/i.test(gap[2]!) ? 60 : 1));
+    const task = text.replace(gap[0], ' ').replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/^(?:please |then |to |and |just )+/i, '').replace(/^remind me(?: to)? to /i, 'remind me to ');
+    return every >= 5 && every <= 1440 && task.length > 3 ? { time: '00:00', days: all, every, task: task[0]!.toUpperCase() + task.slice(1) } : null;
+  }
   const rep = often.exec(text);
   if (rep) {
     // The time belongs at the start or the end. "Tell Sam that standup is every weekday at 9" only mentions one.
@@ -78,7 +87,12 @@ export function readRequest(words: string, now: Date): (When & { task: string })
     const said = (rep[3] ?? '').toLowerCase(), hint = rep[2] ?? rep[4], time = readTime(text, hint);
     if (!time && !hint) return /^(?:every|each|daily|on)\b|\b(?:every ?day|daily)$/i.test(text) ? 'time?' : null;
     // A plain "on Monday" is one day, not every week.
-    if (/^on /i.test(rep[0]) && !/days\b/i.test(said)) return null;
+    if (/^on /i.test(rep[0]) && !/days\b/i.test(said)) {
+      const which = names.findIndex((n) => said.includes(n)); if (rep.index || !time || which < 0) return null;
+      const d = new Date(now); d.setDate(d.getDate() + ((which - d.getDay() + 7) % 7)); if (at({ time: time.time, days: [] }, d) <= now) d.setDate(d.getDate() + 7);
+      const task = text.replace(rep[0], ' ').replace(time.text, ' ').replace(/\s+/g, ' ').replace(/^[\s,]+|[\s,]+$/g, '');
+      return task.split(' ').length >= 2 ? { time: time.time, days: [], once: dateOf(d), task: task[0]!.toUpperCase() + task.slice(1) } : null;
+    }
     const days = said ? all.filter((d) => said.includes(names[d]!)) : /weekday/i.test(rep[1] ?? '') ? [1, 2, 3, 4, 5] : /weekend/i.test(rep[1] ?? '') ? [0, 6] : all;
     when = { time: time?.time ?? `${two(part[hint!.toLowerCase()]!)}:00`, days }; cut = [rep[0], time?.text ?? ''];
   } else {
@@ -99,4 +113,4 @@ export function readRequest(words: string, now: Date): (When & { task: string })
   return task.split(/\s+/).length >= 2 || /^[a-z]{4,}/i.test(task) ? { ...when, task: task[0]!.toUpperCase() + task.slice(1) } : null;
 }
 /** "Remind me to drink water" needs no model when its time comes: the words are the reminder. */
-export const reminder = (task: string) => { const m = /^remind me (?:to|that|about) (.+)$/i.exec(task.trim()); return m ? m[1]![0]!.toUpperCase() + m[1]!.slice(1) : null; };
+export const reminder = (task: string) => { if (/^wake me(?: up)?$/i.test(task.trim())) return 'Good morning! Time to get up'; const m = /^remind me (?:to|that|about) (.+)$/i.exec(task.trim()); return m ? m[1]![0]!.toUpperCase() + m[1]!.slice(1) : null; };

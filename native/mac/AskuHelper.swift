@@ -126,7 +126,7 @@ enum Tree {
                 }
                 let useful = !(name.isEmpty && held.isEmpty) || ["textfield", "textarea", "password", "button", "checkbox", "radio", "slider", "popup"].contains(role)
                 if useful, !(role == "row" && name.isEmpty) {
-                    found.append(Item(ax: ax, role: role, name: String(name.prefix(120)), value: String(held.prefix(200)),
+                    found.append(Item(ax: ax, role: role, name: String(name.prefix(role == "text" ? 500 : 120)), value: String(held.prefix(200)),
                                       rect: visible, focused: v[8] as? Bool ?? false, enabled: v[7] as? Bool ?? true))
                 }
             }
@@ -625,6 +625,7 @@ final class Hands {
         try Allowed.needControl()
         guard var keys = (p["keys"] as? String)?.lowercased(), !keys.isEmpty else { throw Failure(code: "bad_request", message: "key needs keys.") }
         if keys.hasSuffix("++") { keys = String(keys.dropLast(2)) + "+shift+=" } else if keys == "+" { keys = "shift+=" }
+        if let media = Hands.media[keys] { tap(media); return }
         var flags: CGEventFlags = [], code: CGKeyCode?
         for part in keys.split(separator: "+").map({ $0.trimmingCharacters(in: .whitespaces) }) {
             if let m = Hands.modifiers[part] { flags.insert(m) } else if let c = Hands.codes[part] { code = c } else { throw Failure(code: "bad_request", message: "Unknown key \(part).") }
@@ -632,6 +633,20 @@ final class Hands {
         guard let code else { throw Failure(code: "bad_request", message: "No key in \(keys).") }
         press(code, flags)
         usleep(30_000)
+    }
+    /// The keys with pictures on them: volume, brightness and playing. They are system events, not letters.
+    static let media: [String: Int] = ["volumeup": 0, "volumedown": 1, "brightnessup": 2, "brightnessdown": 3, "mute": 7, "playpause": 16, "nexttrack": 17, "prevtrack": 18]
+    private func tap(_ key: Int) {
+        for (state, flags) in [(0xa, 0xa00), (0xb, 0xb00)] {
+            NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags)), timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: (key << 16) | (state << 8), data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
+            usleep(12_000)
+        }
+    }
+    /// Asks an app to quit the way its own menu does, so it can still ask about unsaved work.
+    func quit(app name: String) throws -> JSON {
+        let wanted = name.lowercased(), all = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != "com.apple.finder" }
+        guard let app = all.first(where: { $0.localizedName?.lowercased() == wanted }) ?? all.first(where: { $0.localizedName.map { wanted.contains($0.lowercased()) || $0.lowercased().contains(wanted) } ?? false }) else { throw Failure(code: "not_found", message: "\(name) is not open.") }
+        app.terminate(); return ["app": app.localizedName ?? name]
     }
     private func press(_ code: CGKeyCode, _ flags: CGEventFlags) {
         var f = flags
@@ -900,6 +915,7 @@ final class Server {
         case "open_app": return try hands.open(app: p["name"] as? String ?? "")
         case "open_url": try hands.open(url: p["url"] as? String ?? ""); return [:]
         case "apps": return ["apps": hands.apps()]
+        case "quit_app": return try hands.quit(app: p["name"] as? String ?? "")
         case "focus": try hands.focus(pid_t(p["pid"] as? Int ?? 0)); return [:]
         default: throw Failure(code: "bad_request", message: "Unknown method \(method).")
         }

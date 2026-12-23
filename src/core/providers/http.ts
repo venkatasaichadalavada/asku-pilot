@@ -76,6 +76,15 @@ export async function* events(response: Response): AsyncGenerator<any> {
   }
 }
 
+/**
+ * A small model can get stuck and write the same step over and over. This gives what came before, with the step once,
+ * or null when nothing repeats three times.
+ */
+export function beforeLoop(args: string): string | null {
+  const m = /(\{[^{}]{4,300}\})(?:\s*,\s*\1){2,}/.exec(args);
+  return m ? `${args.slice(0, m.index + m[1]!.length)}]}` : null;
+}
+
 /** Tool arguments arrive as text and small models do not always finish them. */
 export function parseArgs(text: string): Record<string, unknown> {
   if (!text.trim()) return {};

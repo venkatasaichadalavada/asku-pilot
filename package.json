@@ -23,6 +23,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/core/*.test.ts\"",
     "test:helper": "node scripts/test-helper.mjs",
+    "test:people": "node scripts/people.mjs",
     "check": "npm run typecheck && npm test",
     "package": "npm run build && electron-builder --publish never",
     "test:tasks": "node scripts/tasks.mjs && node scripts/form.mjs",

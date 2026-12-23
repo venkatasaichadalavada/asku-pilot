@@ -68,6 +68,9 @@ export class Agent {
   private warming: AbortController | null = null;
   private speaker: Provider | null = null;
   private readonly trusted = new Set<string>();
+  private task = '';
+  /** Said no to, or left alone because nobody asked for it. A small model stops there instead of going around it. */
+  private leftAlone = '';
 
   constructor(computer: Computer, person: Person) { this.computer = computer; this.person = person; }
 
@@ -111,7 +114,7 @@ export class Agent {
     const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
-    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear();
+    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.leftAlone = '';
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -164,11 +167,15 @@ export class Agent {
           acted ||= r.acted;
           results.push({ id: call.id, name: call.name, text: r.text });
         }
+        if (rules.small && this.leftAlone && !this.added.length) { this.last = { task, reply: this.leftAlone }; this.turns.push({ role: 'results', results }); return end('done', this.leftAlone); }
+        // "Tell Mom I'm home": typing it is not sending it.
+        const chat = rules.small && this.drafting && acted && wantsSent.test(task) && guardFor({ do: 'key', keys: 'enter' }, { app: shot.app, window: shot.window, drafting: true }) === 'send';
+        if (chat) try { await this.step({ do: 'key', keys: 'enter' }, { space, shot, rules, signal }); this.last = { task, reply: '**Sent.**' }; this.turns.push({ role: 'results', results }); steps.push({ text: 'Sent it', ms: 0 }); return end('done', '**Sent.**'); } catch (e) { if (signal.aborted) throw e; if (this.leftAlone) return end('done', this.leftAlone); }
         // The model said this was all of it and every step worked, so nobody waits for a closing sentence.
         const only = reply.calls.length === 1 ? reply.calls[0]! : null, list = only?.name === 'act' && Array.isArray(only.args.steps) ? (only.args.steps as { do?: string }[]) : [];
         if (rules.small && list.length && only!.args.done === true && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
-          this.last = { task, reply: 'Done.' }; this.turns.push({ role: 'results', results });
-          return end('done', 'Done.');
+          const did = finished(String(only!.args.say ?? '')); this.last = { task, reply: did }; this.turns.push({ role: 'results', results });
+          return end('done', did);
         }
         let image: Snapshot['image'];
         if (acted) {
@@ -260,6 +267,8 @@ export class Agent {
         return { text: r.yes ? 'Yes. Do it now.' : `No.${r.words ? ` They said: "${r.words}"` : ' Leave it as it is and finish.'}`, acted: false };
       }
       case 'ask_user': {
+        // A small model sometimes hands the question straight back.
+        if (c.rules.small && isQuestion(this.task) && alike(String(a.question ?? ''), this.task)) return { text: 'That is their question to you. The answer is in the list of the screen, or you know it. Answer it in one sentence, with no tool.', acted: false };
         const answer = await this.person.ask(String(a.question ?? 'What should I do?'), Array.isArray(a.choices) ? a.choices.map(String).slice(0, 4) : [], c.signal);
         // They may have changed the screen while answering, so look again.
         return { text: `They answered: "${answer}"`, acted: true };
@@ -312,6 +321,7 @@ export class Agent {
   private async approve(a: Approval, signal: AbortSignal): Promise<{ yes: boolean; words: string }> {
     const r = await this.person.approve(a, signal);
     signal.throwIfAborted();
+    if (!r.yes && !r.words) this.leftAlone = '**Okay, I left it as it is.**';
     this.pass = r.yes ? { guard: a.guard, until: Date.now() + 90_000 } : null;
     return r;
   }
@@ -319,6 +329,7 @@ export class Agent {
   /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
   private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
     const guard = guardFor(step, { app: c.shot.app, window: c.shot.window, element, drafting: this.drafting });
+    if (guard === 'send' && c.rules.small && !wantsSent.test(this.task)) { this.leftAlone = `**It’s filled in.** I haven’t pressed “${element?.name || 'Send'}”. Say so when you want that.`; throw new StepProblem('They did not ask for that. Stop here.'); }
     if (!guard || !(c.rules.askFor[guard] || guard === 'pay')) return;
     if (this.pass?.guard === guard && Date.now() < this.pass.until) { this.pass = null; return; }
     const what = element?.name ? `Press “${element.name}” in ${c.shot.app}` : step.do === 'key' ? `Press ${step.keys} in ${c.shot.app}` : `Do this in ${c.shot.app}`;
@@ -507,6 +518,11 @@ export class Agent {
 }
 
 /** A question or small talk gets words; everything else is something to do. */
+const wantsSent = /\b(send|submit|post|publish|tweet|reply|respond|answer|tell|message|text|ping|share|forward|call|sign (?:me )?up|register|create|apply|invite|accept|decline|confirm|book|order|email|mail|say|ask|let .* know|finish|complete|go live)\b/i;
+const pasts: Record<string, string> = { writing: 'Wrote', filling: 'Filled', opening: 'Opened', searching: 'Searched', adding: 'Added', turning: 'Turned', typing: 'Typed', making: 'Made', creating: 'Created', setting: 'Set', closing: 'Closed', pressing: 'Pressed', changing: 'Changed', switching: 'Switched', going: 'Went', playing: 'Playing', selecting: 'Selected', clicking: 'Clicked', sending: 'Sent', entering: 'Entered', updating: 'Updated', starting: 'Started', saving: 'Saved', removing: 'Removed', deleting: 'Deleted', putting: 'Put', showing: 'Here is' };
+/** "Filling the form" becomes "Filled the form", so a finished task ends with what was done instead of a bare "Done". */
+export function finished(say: string): string { const [first = '', ...rest] = say.trim().replace(/[.…!]+$/, '').split(/\s+/), past = pasts[first.toLowerCase()]; return past && rest.length ? `**${past} ${rest.join(' ')}.**` : '**Done.**'; }
+const alike = (a: string, b: string) => { const w = (t: string) => new Set(t.toLowerCase().match(/[a-z]{3,}/g) ?? []), x = w(a), y = w(b); let n = 0; for (const t of x) if (y.has(t)) n++; return x.size > 0 && n / Math.min(x.size, y.size || 1) >= 0.6; };
 function isQuestion(task: string): boolean {
   return /\?\s*$/.test(task) || /^(what|which|who|whose|where|when|why|how|is|are|was|were|does|did|do i|has|have|can i|should|tell me|explain|describe|read|summari[sz]e|translate|hi|hello|hey|thanks|thank you|good (morning|evening|night)|no|yes|ok(ay)?|never ?mind)\b/i.test(task.trim());
 }
