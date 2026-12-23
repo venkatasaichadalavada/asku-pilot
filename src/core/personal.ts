@@ -10,7 +10,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const name = (s: string) => s.trim().split(/\s+/).map(cap).join(' ');
 
 /**
- * A plain statement about themselves, kept without a model: "my name is Venkat", "I prefer short emails", "remember that
+ * A plain statement about themselves, kept without a model: "my name is Maya", "I prefer short emails", "remember that
  * I work from home". Anything with a task in it is left to the model, which has a tool for the same thing.
  */
 export function readFact(words: string): { fact: string; reply: string } | null {

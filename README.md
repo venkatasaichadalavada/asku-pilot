@@ -27,7 +27,19 @@ point at him.
 
 ## Install
 
-There is no ready-made download yet. [Build it from source](#build-from-source): it takes a few minutes.
+| Your computer | |
+|---|---|
+| **Mac** with Apple silicon (M1 or newer), macOS 14 or newer | [**Download for Mac**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Mac.dmg) |
+| **Windows** 10 or 11, 64-bit | [**Download for Windows**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe) |
+
+Asku Pilot is not registered with Apple or Microsoft yet, so the first time your computer asks if you trust it:
+
+- **Mac:** drag Asku Pilot to Applications and open it. Press Done on the message, then go to System Settings, Privacy &
+  Security, and press **Open Anyway**.
+- **Windows:** on the blue message press **More info**, then **Run anyway**.
+
+Every download is built on GitHub from the code you see here, and [its checksum](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest)
+is next to it. You can also [build it yourself](#build-from-source).
 
 On first start Asku Pilot asks for what it needs. On a Mac that is Screen Recording (to see), Accessibility (to click
 and type) and, if you want to speak, the microphone and speech recognition.

@@ -14,5 +14,5 @@ test('short whole commands are not thrown away', () => {
   assert.equal(pauseAfter('Turn it on', false), 3000);
 });
 test('a spoken email address becomes a written one', () => {
-  for (const [a, b] of [['send it to maya at the rate gmail.com', 'send it to maya@gmail.com'], ['Sai Choudhary 25@rategmail.com', 'Sai Choudhary 25@gmail.com'], ['ana at the rate gmail dot com please', 'ana@gmail.com please'], ['meet me at the rate office', 'meet me at the rate office'], ['maya@example.com', 'maya@example.com'], ['what is the rate of gold', 'what is the rate of gold']]) assert.equal(spokenAddress(a!), b);
+  for (const [a, b] of [['send it to maya at the rate gmail.com', 'send it to maya@gmail.com'], ['Leo Choudhary 25@rategmail.com', 'Leo Choudhary 25@gmail.com'], ['ana at the rate gmail dot com please', 'ana@gmail.com please'], ['meet me at the rate office', 'meet me at the rate office'], ['maya@example.com', 'maya@example.com'], ['what is the rate of gold', 'what is the rate of gold']]) assert.equal(spokenAddress(a!), b);
 });

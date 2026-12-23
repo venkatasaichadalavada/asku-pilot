@@ -1,0 +1,72 @@
+name: Release
+
+# Push a tag such as v1.0.0: both installers are built from that commit, installed once on a clean computer,
+# and put on a draft release with their checksums. A person reads the draft and publishes it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npx electron-builder --mac dmg --arm64 --publish never -c.artifactName='Asku-Pilot-Mac.${ext}'
+      - name: Install it and open it
+        run: |
+          hdiutil attach release/Asku-Pilot-Mac.dmg -nobrowse -mountpoint /tmp/asku
+          ditto "/tmp/asku/Asku Pilot.app" "/Applications/Asku Pilot.app"
+          hdiutil detach /tmp/asku
+          codesign --verify --deep --strict "/Applications/Asku Pilot.app"
+          open "/Applications/Asku Pilot.app"
+          sleep 12
+          pgrep -f "^/Applications/Asku Pilot.app/Contents/MacOS/Asku Pilot"
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: release/Asku-Pilot-Mac.dmg, if-no-files-found: error }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npx electron-builder --win --x64 --publish never '-c.artifactName=Asku-Pilot-Windows.${ext}'
+        shell: bash
+      - name: Install it and open it
+        shell: pwsh
+        run: |
+          Start-Process release/Asku-Pilot-Windows.exe -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Asku Pilot.exe' | Select-Object -First 1
+          if (-not $app) { throw 'It did not install.' }
+          Start-Process $app.FullName
+          Start-Sleep 12
+          if (-not (Get-Process 'Asku Pilot' -ErrorAction SilentlyContinue)) { throw 'It did not stay open.' }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: release/Asku-Pilot-Windows.exe, if-no-files-found: error }
+
+  draft:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: cd files && sha256sum Asku-Pilot-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Asku Pilot ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
