@@ -119,26 +119,34 @@ function start(): void {
     try { return { ok: await f(...args) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e), kind: e instanceof ProviderProblem ? e.kind : 'failed' }; }
   });
   const connection = (p: ProviderId, key?: string, base?: string) => ({ provider: p, model: '', key: key || store.key(p), base: p === 'custom' ? base || store.settings.customBase : undefined });
+  /**
+   * macOS ties a permission to the signature of the copy that got it. After another copy is installed the switch still
+   * shows on but no longer counts, and asking again changes nothing. So when the person presses Allow and it is not in
+   * force, Asku Pilot's own old entry, and only that, is cleared first.
+   */
+  const services: Record<string, string> = { screen: 'ScreenCapture', control: 'Accessibility' };
+  let asked = false;
   async function allow(request?: string): Promise<Record<string, string>> {
-    const p = await helper.call('permissions', request ? { request } : {}, 70_000);
+    if (!isMac) return helper.call('permissions');
+    if (!request) {
+      const p = await helper.call('permissions') as Record<string, string>;
+      if (p.screen === 'granted' || !asked) return p;
+      // A running program keeps the first answer it got about the screen, so a new one asks, and then takes over.
+      const now = await helper.fresh('permissions').catch(() => p) as Record<string, string>;
+      if (now.screen === 'granted') { asked = false; const on = pilot.state.listening; pilot.mic(false); helper.restart(); if (on) setTimeout(() => pilot.mic(true), 900); }
+      return now;
+    }
+    const service = services[request], before = await helper.call('permissions') as Record<string, string>;
+    if (service && before[request] !== 'granted' && app.isPackaged) await new Promise<void>((done) => execFile('/usr/bin/tccutil', ['reset', service, 'com.rentuku.askupilot'], () => done()));
+    asked = true;
+    const p = await helper.fresh('permissions', { request }, 70_000);
     // The system shows its own prompt only once; after that the person needs the right page of System Settings.
-    if (request && isMac && p[request] !== 'granted') {
+    if (p[request] !== 'granted') {
       const page = { screen: 'Privacy_ScreenCapture', control: 'Privacy_Accessibility', speech: 'Privacy_Microphone' }[request];
       if (page) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${page}`);
     }
     return p;
   }
-  /**
-   * macOS ties a permission to the signature of the copy that got it. After another copy is installed the switch still
-   * shows on but no longer counts. This forgets Asku Pilot's own entries, and only those, so macOS can ask again.
-   */
-  handle('permissions:renew', async () => {
-    const now = await helper.call('permissions') as Record<string, string>;
-    if (!isMac || !app.isPackaged) return now;
-    const off = ([['screen', 'ScreenCapture'], ['control', 'Accessibility']] as const).filter(([k]) => now[k] !== 'granted');
-    for (const [, service] of off) await new Promise<void>((done, fail) => execFile('/usr/bin/tccutil', ['reset', service, 'com.rentuku.askupilot'], (e) => (e ? fail(new Error('macOS would not clear the old permission. Remove Asku Pilot from the list in System Settings with the minus button, then add it again.')) : done())));
-    return off[0] ? allow(off[0][0]) : now;
-  });
   handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), chip: (cpus()[0]?.model ?? '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/g, '').replace(/\s+/g, ' ').trim(), hasKey: store.hasKey(), log: store.log }));
   handle('settings:set', (c: Partial<Settings>) => { change(c); return store.settings; });
   handle('key:check', async (p: ProviderId, key: string, base?: string) => { const models = await listModels(connection(p, String(key).trim(), base)); return { models }; });

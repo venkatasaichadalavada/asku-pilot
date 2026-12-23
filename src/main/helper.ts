@@ -52,5 +52,17 @@ export class Helper extends EventEmitter {
       this.process.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
     });
   }
+  /** Starts the helper again, so it reads the system's permissions anew. */
+  restart(): void { this.crashes = 0; this.process?.kill(); }
+  /** One answer from a new copy of the helper. */
+  fresh<T = any>(method: string, params: Record<string, unknown> = {}, timeout = 10_000): Promise<T> {
+    return new Promise((done, fail) => {
+      const p = spawn(this.path, this.args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }), timer = setTimeout(() => end(() => fail(new HelperProblem('failed', 'That took too long.'))), timeout);
+      const end = (then: () => void) => { clearTimeout(timer); p.kill(); then(); };
+      p.on('error', (e) => end(() => fail(e))); p.stdin.on('error', () => { /* reported by error */ });
+      createInterface({ input: p.stdout }).on('line', (line) => { let m: any; try { m = JSON.parse(line); } catch { return; } if (m.id === 1) end(() => (m.error ? fail(new HelperProblem(m.error.code, m.error.message)) : done(m.result))); });
+      p.stdin.write(`${JSON.stringify({ id: 1, method, params })}\n`);
+    });
+  }
   close(): void { this.closed = true; this.process?.stdin.end(); }
 }
