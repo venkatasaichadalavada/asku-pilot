@@ -20,8 +20,9 @@ export function pauseAfter(said: string, complete: boolean): number {
   if (complete) return 450;
   // "Turn it on" is finished, "write a letter about" is not. A little longer settles it.
   if (/\b(this|that|in|on|at|of|his|her|from|about)[.…,]*$/i.test(text)) return 3000;
+  // Whoever goes on after this is still heard as one sentence (see Pilot.request), so nobody waits for long.
   // A short beginning often has more to come: "make a poster", then for what.
-  return words <= 5 ? 3400 : 3100;
+  return words <= 5 ? 2200 : 1500;
 }
 
 /** "…and search for cats", "with a blue background": this goes on from what was said a moment ago. */

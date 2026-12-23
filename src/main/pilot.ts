@@ -229,7 +229,7 @@ export class Pilot {
     if (this.state.soon) return this.answerQuestion('skip');
     if (this.starting && !this.agent.running) this.starting.stopped = true;
     if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
-    this.agent.stop();
+    this.rejoined = ''; this.agent.stop();
     this.settleApproval?.({ yes: false, words: '' }); this.settleQuestion?.(''); this.settleMore?.(false);
     this.settleApproval = this.settleQuestion = this.settleMore = null;
   }
@@ -274,6 +274,11 @@ export class Pilot {
     const waiting = this.settleApproval || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
     if (!waiting && !busy && !this.quick(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
+    // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
+    if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
+      const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;
+      this.spoken = { words: whole, at: Date.now() }; this.rejoined = whole; this.set({ status: 'Listening' }); return this.agent.stop();
+    }
     this.byVoice = true;
     const before = this.spoken.words, soon = !!before && this.began - this.handed < 7000, spelt = respell(said), words = this.learnWords(spokenAddress(spelt.text), spelt.learned);
     // They stopped to think and then went on. It is one sentence, so what came before belongs to it.
@@ -427,11 +432,15 @@ export class Pilot {
 
   /** Once more, whether it was typed or said. */
   again(): void { if (this.lastWords && !this.busy) void this.run(this.lastWords); }
+  /** The whole sentence, when more of it came after Asku had begun. */
+  private rejoined = '';
   private async run(words: string, note = ''): Promise<void> {
     if (this.starting) return;
     const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words;
     const aloud = this.byVoice;
     try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
+    const again = this.rejoined; this.rejoined = '';
+    if (again) { this.byVoice = true; return this.run(again, this.quick(again) ? '' : pausedNote); }
     // Said while the first part was being done, too quickly for a model to hear it: that part is still to do.
     const more = now.stopped ? '' : now.words.join(' ').trim(); if (!more) return;
     this.byVoice = aloud;
@@ -477,6 +486,7 @@ export class Pilot {
     }
     this.settleApproval = this.settleQuestion = this.settleMore = null;
     this.cursor(null);
+    if (this.rejoined) { this.agent.ignore(); this.aloud = false; return; }
     const nothing = this.hushed || (result.outcome === 'done' && !result.steps.length && (notForAsku(result.reply) || (aloud && noRequest(result.reply)))); this.aloud = this.hushed = false;
     if (!nothing) this.answeredAt = Date.now();
     if (this.drawn) void shell.openPath(`${this.drawn}${this.apps.includes('Illustrator') ? '.svg' : '.png'}`);
