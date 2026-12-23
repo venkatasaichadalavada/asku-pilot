@@ -74,7 +74,7 @@ function reviews(text: string, role: string): number | null {
 }
 const ad = /^(?:sponsored\b|ad$|featured from\b)|\b(?:sponsored (?:information|ad)|ad feedback)\b/i;
 const notTitle = /^(?:add |buy |see |view |visit |shop |learn |sign |log |free |get it|filter|sort|under |up to |more |save |limited|deal|\d* ?% |#?\d* ?best ?seller|overall pick|climate|small business|today|compare|next|previous|go to|skip|results?\b|sponsored$)|\b(?:stars? (?:&|and) (?:up|above)|bought in past)\b/i;
-const clean = (n: string) => n.replace(/^sponsored ad ?[-–:] ?/i, '').replace(/[.,]? ?opens in a new (?:window|tab).*$/i, '').replace(/^new listing ?/i, '').trim();
+const clean = (n: string) => n.replace(/^sponsored ad ?[-–:] ?/i, '').replace(/^(?:rollback|best seller|clearance|reduced price|popular pick), /i, '').replace(/[.,]? ?opens in a new (?:window|tab).*$/i, '').replace(/^new listing ?/i, '').trim();
 /** Only the name of the thing, when a link holds the whole card. */
 const nameOnly = (n: string) => { const s = clean(n), cut = s.search(new RegExp(`(?:current price |now )?${money.source}|\\b[0-5](?:\\.\\d+)? out of 5|\\b[1-5]\\.\\d ?★|\\b[1-5]\\.\\d [\\d,]+ (?:ratings|reviews)`, 'i')); return (cut > 0 ? s.slice(0, cut) : cut === 0 ? '' : s).trim(); };
 

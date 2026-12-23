@@ -92,13 +92,15 @@ enum Tree {
 
     /// Walks what is visible in `roots`, breadth first so a slow page still yields its main controls in time.
     static func collect(_ roots: [AXUIElement], within screen: CGRect, limit: Int, deadline: Date) -> [Item] {
-        var queue = roots.map { ($0, screen, 0) }, head = 0, found: [Item] = []
+        var queue = roots.map { ($0, screen, screen, 0) }, head = 0, found: [Item] = []
         while head < queue.count, found.count < limit, Date() < deadline {
-            let (ax, clip, depth) = queue[head]; head += 1
+            let (ax, narrow, wide, depth) = queue[head]; head += 1
             let v = ax.values(attributes)
             let axRole = v[0] as? String ?? "", subrole = v[1] as? String ?? ""
             var rect = CGRect.null
             if let p = point(v[5]), let s = size(v[6]) { rect = CGRect(origin: p, size: s) }
+            // Some pages, eBay's results among them, hang everything in a box of a few points that nothing is cut off by.
+            let clip = !rect.isNull && narrow.height < 80 && rect.height > 600 ? wide : narrow
             let visible = rect.isNull ? clip : rect.intersection(clip)
             // Groups can report an empty frame while their children are fine, so only sized things are cut.
             if !rect.isNull, rect.width > 1, rect.height > 1, visible.isNull || visible.width < 2 || visible.height < 2 { continue }
@@ -136,8 +138,8 @@ enum Tree {
                 }
             }
             if descend {
-                let next = rect.isNull || rect.width <= 1 || rect.height <= 1 ? clip : visible
-                for c in children.prefix(400) { queue.append((c, next, depth + 1)) }
+                let sized = !rect.isNull && rect.width > 1 && rect.height > 1
+                for c in children.prefix(400) { queue.append((c, sized ? visible : clip, sized && axRole == "AXGroup" && rect.height < 80 ? wide : sized ? visible : wide, depth + 1)) }
             }
         }
         // Reading order: rows about 12 points tall, then left to right.

@@ -582,7 +582,7 @@ export class Pilot {
         // Word makes a list of its own from a dash.
         const next = all.slice(put.length); if (!put) this.set({ status: `Writing the ${kind}` });
         const front = await this.inFront(); if (front.app !== shot.app) { quit.abort(); break; }
-        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: !/\bword\b/i.test(shot.app), ...this.there() }); put = all;
+        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: true, ...this.there() }); put = all;
       }
       if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
       await whole; if (!put) return false;
@@ -658,9 +658,18 @@ export class Pilot {
       // Only the search that was just opened counts, in a browser Asku may look at.
       const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return siteInFront(now) === w.shop && !isBlockedApp(now.app, s.blockedApps) && parts.every((p) => now.window.toLowerCase().includes(p)) ? now : null; };
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
-      let list: Offer[] = [], had = -1;
-      for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(140)) { const now = await look(); if (!now) continue; list = offers(now.elements, w.shop).filter((o) => o[w.by] !== null); if (list.length && list.length === had) break; had = list.length; }
+      let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
+      for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(140)) { const now = await look(); if (!now) continue; last = now; list = offers(now.elements, w.shop).filter((o) => o[w.by] !== null); if (list.length && list.length === had) break; had = list.length; }
       if (!list.length || stopped()) return false;
+      // The first screen shows only a few. What comes further down counts too.
+      for (const o of list) on.set(key(o), 0);
+      for (let k = 0; k < 4 && last && list.length < 24 && !stopped(); k++) {
+        const [x, y, wide, high] = list[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 14 }); deep++; await sleep(150);
+        last = await look(); if (!last) return false;
+        const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); if (!more.length && k > 1) break;
+        for (const o of more) { on.set(key(o), deep); list.push(o); }
+      }
+      if (stopped()) return false;
       let fit: Offer[] | null = null;
       try {
         const quit = new AbortController(); if (this.starting) this.starting.quit = quit;
@@ -670,13 +679,18 @@ export class Pilot {
       } catch { /* the names on the page still tell something */ }
       const top = best(w.by, fit ?? alike(w.what, list)); if (!top || stopped()) return false;
       // The page may have moved meanwhile, so the same title at the same price has to be there still.
-      const shot = await look(), it = shot && offers(shot.elements, w.shop).find((o) => o.title === top.offer.title && o.price === top.offer.price)?.it; if (!shot || !it || stopped()) return false;
+      let shot = await look(), it: Offer['it'] | undefined, up = deep - (on.get(key(top.offer)) ?? deep);
+      for (let i = 0; i < 7 && shot && !stopped(); i++) {
+        const shown = offers(shot.elements, w.shop); it = shown.find((o) => key(o) === key(top.offer))?.it; if (it || !shown.length) break;
+        const [x, y, wide, high] = shown[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: up > 0 ? -14 * up : -7 }); up = 0; await sleep(130); shot = await look();
+      }
+      if (!shot || !it || stopped()) return false;
       const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(150)) { const now = await this.inFront(); there = now.app === shot.app && !!now.window && now.window !== shot.window; }
       if (!there) return false;
-      const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = `**Opened “${title}” on ${name}.** Of the ones on the screen that fit, it has ${top.why}.`;
-      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared them and opened “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost }); this.onDone();
+      const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = `**Opened “${title}” on ${name}.** Of the ${list.length} I compared, it has ${top.why}.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared ${list.length} and opened “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
       return true;

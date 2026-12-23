@@ -50,3 +50,11 @@ test('the model says which are real, the code compares', () => {
   assert.deepEqual(real('FIT: none', list), []); for (const a of ['I think number 2', 'FIT: 9', 'FIT:', 'FIT: 2 is the cheapest']) assert.equal(real(a, list), null, a);
   assert.deepEqual(alike('Orbit phones', list).map((o) => o.it.id), [1, 21, 31]); assert.deepEqual(alike('Orbit phone case', list).map((o) => o.it.id), []); assert.equal(best('price', []), null);
 });
+
+test('real pages of results are read as they are', async () => {
+  const { readFileSync } = await import('node:fs'), page = (s: string) => JSON.parse(readFileSync(new URL(`./pages/${s}.json`, import.meta.url), 'utf8'));
+  const a = offers(page('amazon'), 'amazon'), w = offers(page('walmart'), 'walmart'), f = offers(page('flipkart'), 'flipkart');
+  assert.deepEqual(a.map((o) => [o.price, o.rating, o.reviews]), [[11.88, 4.3, 20372], [26.99, 4.6, 41199]]);
+  assert.deepEqual(w.map((o) => [o.price, o.rating]), [[9.88, 4.5], [9.88, 4.5], [17.97, 4.7], [39.97, 4.4]]); assert.match(w[0]!.title, /^Logitech Silent/);
+  assert.equal(f.length, 4); assert.equal(best('rating', f)!.offer.rating, 4.3);
+});
