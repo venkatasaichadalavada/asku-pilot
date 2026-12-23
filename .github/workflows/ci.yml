@@ -30,6 +30,12 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Close the Microsoft account window that a new computer opens over everything
+        shell: pwsh
+        run: |
+          Get-Process WWAHost, UserOOBEBroker, OneDrive -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep 2
+          Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle
       - name: Test the helper on a real desktop
         run: npm run test:helper
       - name: Open the app and take its picture
