@@ -7,14 +7,14 @@ import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, mostViewed, topViewed } from '../core/sites.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fitting, mostViewed, topViewed, watched, type Watched } from '../core/sites.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
-import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
+import { costOf, bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
@@ -405,23 +405,40 @@ export class Pilot {
   private async playTop(words: string, what: string): Promise<boolean> {
     const started = Date.now(); this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: what ? 'Searching YouTube' : 'Comparing the views' });
     try {
-      if (what) { await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`); this.set({ status: 'Comparing the views' }); }
-      let shot: Snapshot | null = null, top: ReturnType<typeof topViewed> = null, had = 0;
-      for (const until = Date.now() + 8000; Date.now() < until && !this.starting?.stopped; await sleep(300)) {
-        shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
-        if (siteInFront(shot) !== 'youtube' || (what && !shot.window.toLowerCase().includes(what.toLowerCase()))) continue;
-        const n = results('youtube', shot.elements).length; top = topViewed(what, shot.elements);
-        // The list grows while it loads, so it has to stay the same for a moment.
-        if (top && n === had) break; had = n;
+      let shot: Snapshot | null = null, top: Watched | null = null, sought = what, again = '', input = 0, output = 0;
+      const who = this.pick(words), s = this.store.settings;
+      for (let round = 0; round < 2; round++) {
+        if (sought) { await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(sought)}`); this.set({ status: 'Comparing the views' }); }
+        let had = -1, list: Watched[] = []; shot = null;
+        for (const until = Date.now() + 8000; Date.now() < until && !this.starting?.stopped; await sleep(300)) {
+          const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+          if (siteInFront(now) !== 'youtube' || (sought && !now.window.toLowerCase().includes(sought.toLowerCase()))) continue;
+          shot = now; list = watched(now.elements);
+          // The list grows while it loads, so it has to stay the same for a moment.
+          if (list.length && list.length === had) break; had = list.length;
+        }
+        if (!shot || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
+        top = topViewed(again || what, shot.elements);
+        // A model on this computer is only asked when nothing on the page is about it. The others always check that it is the right one.
+        if (!what || (who.provider === 'local' && (top || round))) break;
+        let said: ReturnType<typeof fitting> = null;
+        try {
+          const it = await this.connect(who), r = await it.complete({ system: 'You pick videos for someone. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: fitQuestion(words, sought, list, new Date().toDateString()) }], signal: AbortSignal.timeout(who.provider === 'local' ? 15000 : 8000), max: 400 });
+          input += r.usage.input; output += r.usage.output; said = fitting(r.text, list);
+        } catch { /* the views on the page still count */ }
+        if (this.starting?.stopped) return false;
+        if (said && 'play' in said) { top = said.play; break; }
+        if (!said || round || said.search.toLowerCase() === sought.toLowerCase()) break;
+        again = sought = said.search; this.set({ status: `Searching again: ${again.slice(0, 40)}` });
       }
-      if (!top || !shot || this.starting?.stopped || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
+      if (!top || !shot) return false;
       const title = titleOf(top.it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: top.it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until; await sleep(150)) there = (await this.inFront()).window !== shot.window;
       if (!there) return false;
-      const ms = Date.now() - started, reply = `**Playing “${title}”.** It has the most views on the page: ${top.seen}.`;
-      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
-      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
+      const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost: costOf(who.model, input, output) }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: costOf(who.model, input, output), canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000);
       return true;
     } catch { return false; }

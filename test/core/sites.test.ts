@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { instant } from '../../src/core/instant.ts';
-import { lead, listed, mostViewed, pick, topViewed, views, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
+import { lead, listed, mostViewed, pick, fitting, topViewed, views, watched, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
 
 const at = (window: string, app = 'Brave Browser') => siteInFront({ app, window });
 test('knows the site in front from the title of the window', () => {
@@ -51,9 +51,11 @@ test('the results on a page, from the top and without ads', () => {
 });
 test('a page that is still loading goes by its address', () => { assert.equal(at('youtube.com/results?search_query=Latest Telugu songs - Brave'), 'youtube'); assert.equal(at('example.com/youtube.com/ - Brave'), null); assert.equal(at('youtube.com/results?x=1', 'Notes'), null); });
 test('the most viewed one is found by its views', () => {
-  assert.equal(mostViewed('Play the most viewed Ramayanam Telugu song', null), 'Ramayanam Telugu song'); assert.equal(mostViewed('play the cricket video with the most views on YouTube', null), 'cricket video'); assert.equal(mostViewed('play the most viewed one', 'youtube'), ''); assert.equal(mostViewed('play the most viewed one', null), null); assert.equal(mostViewed('play Shape of You', null), null); assert.equal(mostViewed('play the most popular song and message it to mom', null), null);
+  assert.equal(mostViewed('Play the most viewed Ramayanam Telugu song', null), 'Ramayanam Telugu song'); assert.equal(mostViewed('play the cricket video with the most views on YouTube', null), 'cricket video'); assert.equal(mostViewed('Play Ramayanam highest grossed song', null), 'Ramayanam song'); assert.equal(mostViewed('play the most viewed one', 'youtube'), ''); assert.equal(mostViewed('play the most viewed one', null), null); assert.equal(mostViewed('play Shape of You', null), null); assert.equal(mostViewed('play the most popular song and message it to mom', null), null);
   assert.equal(views('10M views'), 1e7); assert.equal(views('1.2 lakh views'), 120000); assert.equal(views('17,204 views'), 17204); assert.equal(views('review'), 0);
   const link = (id: number, y: number, name: string) => ({ id, role: 'link', name, rect: [556, y, 396, 52] as [number, number, number, number] }), text = (id: number, y: number, name: string) => ({ id, role: 'text', name, rect: [556, y, 90, 16] as [number, number, number, number] });
   const page = [link(1, 100, 'Ramayana: Rangulu Ranguley Song 2 minutes, 39 seconds'), text(2, 160, '7.6M views'), link(3, 300, 'Srivalli Full Video Song 4 minutes'), text(4, 360, '136M views'), link(5, 500, 'Ramayana: Jai Jai Rama Telugu 2 minutes, 8 seconds'), text(6, 560, '10M views')];
   const top = topViewed('Ramayanam Telugu song', page)!; assert.equal(top.it.id, 5); assert.equal(top.seen, '10M views'); assert.equal(topViewed('', page)!.it.id, 3); assert.equal(topViewed('x', [link(1, 1, 'A song 3 minutes')]), null);
+  const list = watched(page), fit = fitting('FIT: 1, 3', list); assert.ok(fit && 'play' in fit && fit.play.it.id === 5);
+  assert.deepEqual(fitting('SEARCH: Ramayana Ranbir Telugu songs', list), { search: 'Ramayana Ranbir Telugu songs' }); assert.equal(fitting('I am not sure', list), null); assert.equal(fitting('FIT: 9', list), null);
 });
