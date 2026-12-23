@@ -2,6 +2,12 @@
 <h1 align="center">Asku Pilot</h1>
 <p align="center">Say it or type it, and Asku does it on your computer.<br>Free and open source, for macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
 
+<p align="center">
+  <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Mac.dmg"><img src="docs/images/download-mac.svg" height="44" alt="Download for Mac"></a>
+  &nbsp;
+  <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe"><img src="docs/images/download-windows.svg" height="44" alt="Download for Windows"></a>
+</p>
+
 <p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku hearing a request, working on it, asking before he sends, and answering"></p>
 
 Asku stands in a small glass circle at the top of your screen. Tell him what you want done and he opens the apps,
