@@ -79,14 +79,17 @@ function elsewhere(s: string, buying: boolean): { id: string; store: Store; rest
 }
 const counted: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12', thirteen: '13', fourteen: '14', fifteen: '15', sixteen: '16', seventeen: '17', eighteen: '18' };
 /** "Best Buy open Apple Watch ultra three and search for the open box one add it to the cart": the shop first, no "and", and a word about which one. */
-function runOn(s: string): { s: string; must?: string } {
+function runOn(s: string): { s: string; must?: string; first?: true } {
   const lead = new RegExp(`^(?:(?:open|go to|on|in) )?(?:the )?(${place}|${Object.keys(stores).join('|')})(?: website| app| site)?,? (?:(?:and|then|now) )*(?:open|find|search(?: for)?|look(?:ing)? for|show me|get me) (.+)$`, 'i').exec(s); let must: string | undefined;
-  let t = s; const add = /(?:,| and| then)* add (?:it|that|that one|this|this one)(?: (?:to|in|into) (?:the |my )?(?:cart|car|card|kart|basket|bag))?$/i.exec(t), wants = add && (lead || new RegExp(`\\b${place}\\b`, 'i').test(t)); if (wants) t = t.slice(0, add.index);
-  const which = /(?:,| and| then)* (?:(?:search|look)(?: for)?|find|choose|pick|select|get|open)?(?: the| an?)? ?(open[- ]box|refurbished|renewed|used|pre-?owned|second[- ]hand) (?:one|ones|version|item)\b/i.exec(t); if (which) { must = which[1]!.toLowerCase().replace('-', ' '); t = (t.slice(0, which.index) + t.slice(which.index + which[0].length)).trim(); }
+  let t = s; const add = /(?:,| and| then)* add(?: (?:it|that|that one|this|this one)(?: (?:to|in|into) (?:the |my )?(?:cart|car|card|kart|basket|bag))?| (?:to|in|into) (?:the |my )?(?:cart|car|card|kart|basket|bag))$/i.exec(t), wants = add && (lead || new RegExp(`\\b${place}\\b`, 'i').test(t)); if (wants) t = t.slice(0, add.index);
+  // "…and choose the cheapest one": the winner decides, the same as "find the cheapest…". "The first one" is what is taken anyway.
+  const choice = /(?:,| and| then)+ (?:then )?(?:find|choose|pick|select|get|open|go (?:for|with|to)|take|click(?: on)?) (?:the |an? )?(cheapest|lowest priced|lowest price|least expensive|best rated|top rated|highest rated|best|most reviewed|most popular|first|top|very first)(?: (?:one|item|product|result|option|priced one))?$/i.exec(t); let rank = '';
+  if (choice && lead) { t = t.slice(0, choice.index); rank = /^(?:cheap|low|least)/i.test(choice[1]!) ? 'cheapest ' : /^(?:best|top rated|highest)/i.test(choice[1]!) ? 'best rated ' : /^most/i.test(choice[1]!) ? 'most reviewed ' : 'first '; }
+  const which = /(?:,| and| then)* (?:(?:search|look)(?: for)?|find|choose|pick|select|get|open)?(?: the| an?)? ?(open[- ]box|refurbished|renewed|used|pre-?owned|second[- ]hand) (?:one|ones|version|item)\b/i.exec(t) ?? /(?:,| and| then)+ (?:choose|pick|select|get|click(?: on)?|filter(?: by)?) (?:the |an? )?(open[- ]box|refurbished|renewed|used|pre-?owned|second[- ]hand)$/i.exec(t); if (which) { must = which[1]!.toLowerCase().replace('-', ' '); t = (t.slice(0, which.index) + t.slice(which.index + which[0].length)).trim(); }
   else { const said = /^(?:find|order|buy|purchase|get|show|search)\b.*\b(open[- ]box|refurbished|renewed|pre-?owned)\b/i.exec(t); if (said && /\b(?:on|from|at)\b/i.test(t)) must = said[1]!.toLowerCase().replace('-', ' '); }
-  if (lead) { const thing = new RegExp(`^(?:(?:open|go to|on|in) )?(?:the )?(?:${place}|${Object.keys(stores).join('|')})(?: website| app| site)?,? (?:(?:and|then|now) )*(?:open|find|search(?: for)?|look(?:ing)? for|show me|get me) (.+)$`, 'i').exec(t)?.at(-1); if (thing && !new RegExp(`\\b(?:on|in|from) ${place}$`, 'i').test(thing)) t = `find ${thing} on ${lead[1]}`; }
+  if (lead) { const thing = new RegExp(`^(?:(?:open|go to|on|in) )?(?:the )?(?:${place}|${Object.keys(stores).join('|')})(?: website| app| site)?,? (?:(?:and|then|now) )*(?:open|find|search(?: for)?|look(?:ing)? for|show me|get me) (.+)$`, 'i').exec(t)?.at(-1); if (thing && !new RegExp(`\\b(?:on|in|from) ${place}$`, 'i').test(thing)) t = `find ${rank === 'first ' ? '' : rank && `the ${rank}`}${thing} on ${lead[1]}`; }
   t = t.replace(/\b(\p{L}{3,}) (?:\1\b ?)+/giu, '$1 ').replace(/\b(ultra|pro|max|series|iphone|galaxy|air|gen|generation|version|pixel|watch|s|m|fold|flip|switch|playstation|xbox|quest) (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)\b/gi, (_, a, b) => `${a} ${counted[b.toLowerCase()]}`);
-  return { s: `${t.replace(/\s+/g, ' ').trim()}${wants ? ' and add it to my cart' : ''}`, ...(must && { must }) };
+  return { s: `${t.replace(/\s+/g, ' ').trim()}${wants ? ' and add it to my cart' : ''}`, ...(must && { must }), ...(rank === 'first ' && { first: true as const }) };
 }
 /** "Find the cheapest wireless mouse on Amazon": where to look, for what, and what decides. Null for anything more than a look. */
 export function wanted(words: string): Wanted | null {
@@ -114,7 +117,7 @@ export function wanted(words: string): Wanted | null {
     const hit = [a, b].filter((r) => r.test(left)); if (!hit.length) continue;
     if (by || hit.length > 1) return null; by = kind; left = left.replace(hit[0]!, '').trim();
   }
-  if (!by && told.must) { by = 'fit'; }
+  if (!by && (told.must || told.first)) { by = 'fit'; }
   if (!by && (buy || filtered)) { by = buy ? 'fit' : b.stars !== undefined ? 'rating' : 'fit'; if (!buy) only = true; }
   // "The cheapest and best rated" has two winners, and "the second cheapest" is another one than the first.
   if (!by || kinds.some(([, before, after]) => new RegExp(`\\b(?:${before}|${after})\\b`, 'i').test(left))) return null;
@@ -264,11 +267,13 @@ export function real(answer: string, list: Offer[]): Offer[] | null {
   return kept.length || !nums.size ? kept : null;
 }
 const extra = /\b(?:cases?|covers?|protectors?|skins?|straps?|holders?|stands?|mounts?|cables?|chargers?|adapters?|refills?|replacements?|spare|parts?|liners?|stickers?|compatible|renewed|refurbished|used|toy|bags?|sleeves?|backpacks?|pads?|mats?|batter(?:y|ies)|cleaners?|cleaning|organizers?|risers?|docks?|remotes?|manual|poster|earbud tips|ear tips|ear pads|receiver only)\b|\bfor\b/gi;
+/** "49mm Titanium Case with Black Band" is the body of a watch, and nothing to put it in. */
+const body = /\b\d{2} ?mm (?:[\p{L}-]+ ){0,4}case\b/giu;
 /** Without a model: every word they said is in the name, and nothing in it says accessory unless they did. */
 export function alike(what: string, list: Offer[]): Offer[] {
   const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.length > 3 ? w.replace(/s$/, '') : w), want = bits(what).filter((w) => !/^(?:a|an|the|for|with|of|in|and|to|my)$/.test(w));
   // "Mouse for laptop" is still a mouse, so only what stands before "for" has to be the thing.
-  return list.filter((o) => { const have = bits(o.title); return want.every((w) => have.includes(w)) && (o.title.match(extra) ?? []).every((x) => x.toLowerCase() === 'for' ? want.every((w) => bits(o.title.split(/\bfor\b/i)[0]!).includes(w)) : want.includes(bits(x)[0]!)); });
+  return list.filter((o) => { const have = bits(o.title); return want.every((w) => have.includes(w)) && (o.title.replace(body, ' ').match(extra) ?? []).every((x) => x.toLowerCase() === 'for' ? want.every((w) => bits(o.title.split(/\bfor\b/i)[0]!).includes(w)) : want.includes(bits(x)[0]!)); });
 }
 
 /** The winner, and why in a few words. */

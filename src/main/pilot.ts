@@ -812,7 +812,7 @@ export class Pilot {
       for (const o of list) on.set(key(o), 0);
       // Some shops show only two on a screen, and a page that is still loading swallows the first scroll.
       // Sorted by price, or taking the first that fits, what comes further down can't win.
-      const known = () => w.by === 'fit' ? alike(w.what, list).length > 0 : w.by === 'price' && !again && Object.hasOwn(shopName, w.shop) && alike(w.what, list).length > 1;
+      const known = () => w.by === 'fit' ? alike(w.what, list).length > 0 : w.by === 'price' && !again && Object.hasOwn(shopName, w.shop) && alike(w.what, list).length > 0;
       const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
       for (let k = 0, none = 0, held = 0; !known() && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
         // Somebody else's window may be in front by now. Only the shop is scrolled.
@@ -836,7 +836,7 @@ export class Pilot {
         const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You tell which products are really what someone wants. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: realQuestion(words, w.what, list) }], signal, max: 400 }))]);
         input = r.usage.input; output = r.usage.output; fit = real(r.text, list);
       } catch { /* the names on the page still tell something */ }
-      const top = best(w.by, fit ?? alike(w.what, list)); if (stopped()) return false; if (!top) return plain();
+      const top = best(w.by, fit ?? alike(w.what, list)); if (stopped()) return false; if (!top) { if (await plain()) return true; if (stopped() || !w.buy && !w.must) return false; this.tell(`**I searched ${name} for “${w.what}”${w.must ? `, ${w.must}` : ''}, but none of the ${list.length} I see is clearly that.** The results are open. Tell me which one.`); return true; }
       // The page may have moved meanwhile, so the same title at the same price has to be there still.
       let shot = await look(), it: Offer['it'] | undefined; const deeper = on.get(key(top.offer)) ?? 0;
       const here = () => { it = shot ? offers(shot.elements, w.shop).find((o) => key(o) === key(top.offer))?.it : undefined; return !!it; };
@@ -873,7 +873,7 @@ export class Pilot {
       shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false; if (human(shot)) { this.tell('**Google wants to know whether a person is there.** That part is yours. Ask me again after it.'); return true; }
       if (siteInFront(shot) === 'web') it = webHit(w, shot.elements);
     }
-    if (stopped() || !shot || !it) return false; const from = shot.window; this.set({ status: `Opening ${name}` });
+    if (stopped() || !shot) return false; if (!it) { if (!w.buy) return false; this.tell(`**I don’t see “${w.what}” at ${name}.** The search is open. It may be called something else there.`); return true; } const from = shot.window; this.set({ status: `Opening ${name}` });
     await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
     let there = false; for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(200)) { shot = await look(); there = shot.window !== from && atStore(w.shop, w.store, shot); }
     if (stopped()) return false; if (!there) return false;

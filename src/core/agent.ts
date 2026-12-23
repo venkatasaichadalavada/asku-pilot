@@ -558,7 +558,7 @@ export class Agent {
         // Typing "into" a button would press it first. The words belong wherever the keyboard already is.
         if (step.do === 'type' && target && ['button', 'menu', 'menuitem', 'checkbox', 'radio', 'tab', 'link', 'row'].includes(target.role)) target = undefined;
         if (step.do === 'type') {
-          target = await this.rightBox(target, step, c);
+          target = await this.siteBox(await this.rightBox(target, step, c), step, c);
           if (c.rules.small && target) { const no = misfit(target.name, step.text ?? '', this.task) ?? invented(target.name, step.text ?? '', this.known); if (no) throw new StepProblem(no); }
           if (c.rules.small && onlyTitle(this.task, step.text ?? '')) throw new StepProblem(`“${step.text}” is only the title. Write the whole thing: the title and at least five more lines, with \\n between them.`);
           if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
@@ -726,6 +726,13 @@ export class Agent {
   }
 
   /** A small model likes to write a message into the search field. It goes into the message box, or nowhere. */
+  /** Words for a search belong in the site's own box, not in the browser's address bar, which would leave the site or glue them to its address. */
+  private async siteBox(target: Awaited<ReturnType<Agent['target']>>, step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<typeof target> {
+    const text = step.text?.trim() ?? '', bar = /\baddress\b|\blocation bar\b|\bsmart search\b/i; if (!step.enter || !text || /^\S+\.[a-z]{2,}(?:[/:?#]\S*)?$|:\/\//i.test(text)) return target;
+    const l = await this.see(false), on = l.elements.find((e) => e.focused && ['textfield', 'textarea'].includes(e.role)), at = target ?? (on && { id: on.handle ?? on.id, role: on.role, name: on.name, value: on.value }); if (!at || !bar.test(at.name)) return target;
+    const box = c.rules.small && /\.[a-z]{2,}\//i.test(`${at.value ?? ''}/`) ? l.elements.find((e) => e.role === 'textfield' && e.enabled !== false && !bar.test(e.name) && /\bsearch\b|what can we help you find|looking for/i.test(e.name) && e.rect[2] > 120) : undefined;
+    return box ? this.target({ do: step.do, id: box.id }, { ...c, shot: l }) : at;
+  }
   private async rightBox(target: Awaited<ReturnType<Agent['target']>>, step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<typeof target> {
     if (!c.rules.small || !strayWords('search', step.text ?? '', this.task)) return target;
     const field = target ?? (await this.see(false)).elements.find((e) => e.focused && ['textfield', 'textarea'].includes(e.role));

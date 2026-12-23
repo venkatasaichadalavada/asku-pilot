@@ -88,3 +88,10 @@ test('the cart button of the page itself, not one under what is recommended', ()
   assert.equal(toAdd('Orbit Watch', [...row, b(1, 780, 420, 330, 48)]).add?.id, 1); assert.equal(toAdd('Orbit Watch', row).add?.id, undefined); assert.equal(toAdd('Orbit Watch', [b(2, 500, 400, 110)]).add?.id, 2); assert.equal(toAdd('Orbit Watch', [] as typeof row).add?.id, undefined);
   assert.match(decodeURIComponent(wanted('find headphones between 50 and 100 on best buy')!.url), /qp=currentprice_facet=Price~50 to 100/); assert.match(decodeURIComponent(wanted('find an open box macbook on best buy')!.url), /condition_facet=Condition~Open-Box/);
 });
+
+test('a watch is no case, and Best Buy has a search of its own', () => {
+  const list = [el(1, 'link', 'Apple Watch Ultra 3 (GPS+Cellular) 49mm Titanium Case with Black Ocean Band - Black - (2025)', 0, 100, 300, 40), el(2, 'text', '$532.99', 0, 150, 60, 20), el(3, 'link', 'Rugged case for Apple Watch Ultra 3', 400, 100, 300, 40), el(4, 'text', '$19.99', 400, 150, 60, 20)];
+  assert.deepEqual(alike('Apple Watch ultra 3', offers(list, 'bestbuy')).map((o) => o.it.id), [1]);
+  for (const [t, by, buy, must] of [['open Best Buy and search for Apple Watch Ultra 3 and choose the open box one and add it to the cart', 'fit', 'cart', 'open box'], ['open best buy search for apple watch ultra 3 and select open box and add to cart', 'fit', 'cart', 'open box'], ['go to amazon and search for wireless mouse and choose the cheapest one and add it to the cart', 'price', 'cart', undefined], ['open best buy and search for macbook air and choose the first one and add to cart', 'fit', 'cart', undefined], ['open amazon and search for air fryer and pick the best rated one', 'rating', undefined, undefined]] as const) { const w = wanted(t)!; assert.deepEqual([w?.by, w?.buy, w?.must], [by, buy, must], t); }
+  assert.equal(wanted('open amazon and search for how to train your dragon'), null);
+});

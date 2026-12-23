@@ -124,7 +124,7 @@ export function goesWith(name: string, title: string): number {
   const all = [...new Set(bits(name).filter((w) => !small.test(w)))], want = all.filter((w) => !color.test(w)), have = bits(title), whole = have.join(''), has = (w: string) => have.includes(w) || w.length > 3 && whole.includes(w); if (!want.length) return 0;
   // "WH-1000XM5" and "WH1000XM5" are the same one, but "Air Max 90" is not "Air Max 95".
   const model = want.filter((w) => /\d/.test(w)); if (!has(want[0]!) || !model.every(has)) return 0;
-  if ((title.match(extra) ?? []).some((x) => !all.includes(bits(x)[0]!))) return 0;
+  if ((title.replace(/\b\d{2} ?mm (?:[\p{L}-]+ ){0,4}case\b/giu, ' ').match(extra) ?? []).some((x) => !all.includes(bits(x)[0]!))) return 0;
   const share = want.filter(has).length / want.length, tint = all.filter((w) => color.test(w)); if (share < (model.length ? 0.5 : 0.6)) return 0;
   return share * 0.9 + (tint.length ? (tint.filter(has).length / tint.length) * 0.1 : 0.1);
 }

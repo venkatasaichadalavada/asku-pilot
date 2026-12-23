@@ -11,7 +11,7 @@ const titles: [Site, RegExp][] = [
   ['youtube', new RegExp(`^(?:\\(\\d+\\+?\\) )?(?:.* - )?YouTube${ends}`)], ['amazon.in', /^(?:.*\s)?Amazon\.in\b/], ['amazon', /^(?:.*\s)?Amazon\.com\b/],
   ['flipkart', /\bFlipkart(?:\.com)?\b/], ['ebay', new RegExp(`(?:^|\\| )eBay${ends}`)], ['bestbuy', /(?:^|[-–|] )Best Buy(?: |$)/], ['walmart', new RegExp(`(?:^|[-|] )Walmart\\.com${ends}`)], ['wikipedia', new RegExp(`(?:^| [-–—] )Wikipedia${ends}`)],
   ['reddit', /^Reddit - | : r\/\w+/], ['linkedin', new RegExp(`(?:^|\\| )LinkedIn${ends}`)], ['netflix', new RegExp(`(?:^|- )Netflix${ends}`)],
-  ['web', new RegExp(`- (?:Google|Brave) Search${ends}`)], ['new tab', new RegExp(`^(?:New Tab|Start Page|Google)${ends}`)],
+  ['web', new RegExp(`- (?:Google (?:Search|Shopping)|Brave Search)${ends}`)], ['new tab', new RegExp(`^(?:New Tab|Start Page|Google)${ends}`)],
 ];
 const hosts: Record<string, Site> = { 'youtube.com': 'youtube', 'amazon.com': 'amazon', 'amazon.in': 'amazon.in', 'flipkart.com': 'flipkart', 'ebay.com': 'ebay', 'walmart.com': 'walmart', 'bestbuy.com': 'bestbuy', 'en.wikipedia.org': 'wikipedia', 'reddit.com': 'reddit', 'linkedin.com': 'linkedin', 'netflix.com': 'netflix' };
 export function siteInFront(shot: Pick<Snapshot, 'app' | 'window'>): Site | null {
