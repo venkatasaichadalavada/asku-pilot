@@ -5,7 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
-import { instant, type Quick } from '../core/instant.ts';
+import { instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site } from '../core/sites.ts';
 import { sceneFrom } from '../core/art/scene.ts';
@@ -343,7 +343,8 @@ export class Pilot {
         else if (q.do === 'url') {
           // "Open Brave and search": in the browser they named, whichever one this computer uses otherwise.
           const named = steps.slice(0, i).findLast((x) => x.do === 'app' && browsers.test(x.name));
-          if (steps.length === 1) await this.openPage(q.url); else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
+          if (q.url.startsWith('settings:')) await shell.openExternal(settingsPage(q.url.slice(9), isMac));
+          else if (steps.length === 1) await this.openPage(q.url); else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
         }
         else if (q.do === 'keys' || q.do === 'type') {
           const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
@@ -379,7 +380,9 @@ export class Pilot {
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Finding it' });
     try {
       const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 400, excludePids: [process.pid] });
-      const shot = await look(), it = results(site, shot.elements)[n];
+      // A page that is still loading has no results yet.
+      let shot = await look(), it = results(site, shot.elements)[n];
+      for (const until = Date.now() + 5000; !it && Date.now() < until && siteInFront(shot) === site && !this.starting?.stopped; it = results(site, shot.elements)[n]) { await sleep(350); shot = await look(); }
       if (!it || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || this.starting?.stopped) return false;
       const title = titleOf(it.name), say = site === 'youtube' ? 'Playing' : 'Opening'; this.set({ status: `${say} ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });

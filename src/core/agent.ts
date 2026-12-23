@@ -119,7 +119,8 @@ export class Agent {
   private opening(shot: Snapshot, space: Space, task: string): string {
     // A small model believes what it said last. So a correction or an "and also" is told as one whole request.
     const last = this.last, fix = last && corrects(task), on = last && !fix && /^(?:and|also|plus)\b/i.test(task.trim());
-    const before = last && !fix && !on ? `Just before this they asked: "${last.task.slice(0, 160)}". You answered: "${last.reply.slice(0, 200)}"\n\n` : '';
+    // What went before only helps when they point back at it. Otherwise a small model answers the old request again.
+    const before = last && !fix && !on && pointsBack(task) ? `Just before this they asked: "${last.task.slice(0, 160)}". You answered: "${last.reply.slice(0, 200)}"\n\n` : '';
     if (fix) task = `They asked: "${last.task.slice(0, 300)}". You did it, but one thing was wrong. They say now: "${task}". Find what you wrote for it on the screen and replace it with the corrected version, in the same field. Do that one step now with act.`;
     if (on) task = `The first part is done: "${last.task.slice(0, 200)}". Do only this next one, ${inSheet(shot.app, shot.window) ? 'the same way, in the next free row' : 'in what is already open. Don\'t make a new one, add to it'}: ${task.trim().replace(/^(?:and|also|plus)[, ]+(?:also )?/i, '')}`;
     return `[The screen now]\n${describe(shot, space, 80, false)}\n\n${inSheet(shot.app, shot.window) ? `${sheetHelp}${!/\b(?:delete|clear|remove|change|what|who|how|which)\b/i.test(task) ? newEntry(shot.elements) : ''}\n\n` : ''}${before}${task}`;
@@ -435,6 +436,8 @@ export class Agent {
       case 'fill': return this.fill(step, c);
       case 'cells': return this.cells(step, c);
       case 'key': {
+        // Nobody asked to save, and the window that asks for a name would catch the next words.
+        if (c.rules.small && /^(?:cmd|ctrl)\+s$/i.test(step.keys!) && !/\b(?:save|file|download|export|store|keep)\b/i.test(this.task)) return;
         await this.check(step, undefined, c);
         await pc.key(step.keys!);
         if (/enter|return/i.test(step.keys!)) this.drafting = false;
@@ -708,3 +711,4 @@ export const onlyTitle = (task: string, text: string) => /\b(?:list|tips|ideas|p
 export const onlyWords = (task: string) => /^(?:please |can you |could you |asku )*(?:give|suggest|recommend|tell|share)(?: me| us)?\b.*\b(?:ideas?|tips|suggestions?|advice|examples?|options|jokes?|facts?|reasons?|recipes?|quotes?)\b/i.test(task.trim()) && !/\b(?:note|notes|write|sheet|excel|email|message|open|search|send|page|screen|here|this)\b/i.test(task);
 export const corrects = (task: string) => /^(?:no|nope|sorry|wait|not that|wrong|actually)\b[, ]|\bi (?:said|meant|told you)\b|^(?:make|change) (?:it|that) (?:to )?\S+$/i.test(task.trim());
 const justTalk = 'You are Asku, a friendly helper. Answer in plain English, in at most four short sentences. No lists, no markdown, no code.';
+export const pointsBack = (task: string) => task.trim().split(/\s+/).length <= 3 || /\b(?:it|its|that|this|there|them|those|these|same|again|too|instead|one|ones|he|she|him|her|his|they|their|then|now|more|another|other|else|before|last|previous|earlier|you|yes|undo|back|why|which|first|second|third)\b/i.test(task);

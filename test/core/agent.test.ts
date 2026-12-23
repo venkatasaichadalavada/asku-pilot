@@ -3,7 +3,7 @@ import { readSteps } from '../../src/core/tools.ts';
 import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agent, asWritten, lost, needsThought, onlyTitle, onlyWords, corrects, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
+import { Agent, asWritten, lost, needsThought, onlyTitle, onlyWords, corrects, pointsBack, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
 import type { Approval, Mark, Provider, Reply, Request, ScreenElement, Snapshot } from '../../src/core/types.ts';
 
 const el = (id: number, role: string, name: string, more: Partial<ScreenElement> = {}): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true, ...more });
@@ -248,3 +248,4 @@ test('a voice in the room is not talked into a task, and leaves the talk as it w
   // Real words get the second push, and so does everything that was typed.
   const real = setup(), twice = script({ text: none }, act({ do: 'click', id: 3 })); await run(real, twice.provider, 'attach it and send', { ...rules, heard: true }); assert.deepEqual(real.did, ['click 3']);
 });
+test('the last request is only told when they point back at it', () => { for (const t of ['now send it', 'make it longer', 'who won', 'the second one']) assert.ok(pointsBack(t), t); for (const t of ['keep headers like name phone number email address', 'open the bluetooth settings', 'write a packing list for a two day trip']) assert.ok(!pointsBack(t), t); });

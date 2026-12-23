@@ -13,8 +13,12 @@ const titles: [Site, RegExp][] = [
   ['reddit', /^Reddit - | : r\/\w+/], ['linkedin', new RegExp(`(?:^|\\| )LinkedIn${ends}`)], ['netflix', new RegExp(`(?:^|- )Netflix${ends}`)],
   ['web', new RegExp(`- (?:Google|Brave) Search${ends}`)], ['new tab', new RegExp(`^(?:New Tab|Start Page|Google)${ends}`)],
 ];
+const hosts: Record<string, Site> = { 'youtube.com': 'youtube', 'amazon.com': 'amazon', 'amazon.in': 'amazon.in', 'flipkart.com': 'flipkart', 'ebay.com': 'ebay', 'walmart.com': 'walmart', 'en.wikipedia.org': 'wikipedia', 'reddit.com': 'reddit', 'linkedin.com': 'linkedin', 'netflix.com': 'netflix' };
 export function siteInFront(shot: Pick<Snapshot, 'app' | 'window'>): Site | null {
-  return browsers.test(shot.app.trim()) ? titles.find(([, t]) => t.test(shot.window.trim()))?.[0] ?? null : null;
+  if (!browsers.test(shot.app.trim())) return null; const w = shot.window.trim();
+  // While a page loads, the browser shows its address in place of a title.
+  const host = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})\//i.exec(w)?.[1]?.toLowerCase(); if (host && Object.hasOwn(hosts, host)) return hosts[host]!;
+  return titles.find(([, t]) => t.test(w))?.[0] ?? null;
 }
 
 /** Whether this address can take the place of the page in front, the way a person would go on in the same tab. */

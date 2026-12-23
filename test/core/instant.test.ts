@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isHeavy } from '../../src/core/state.ts';
-import { instant, sum } from '../../src/core/instant.ts';
+import { instant, settingsPage, sum } from '../../src/core/instant.ts';
 
 const k = { mac: true, apps: ['Adobe Photoshop 2027', 'Adobe After Effects 2027', 'Safari', 'Notes', 'Google Chrome', 'Calculator', 'System Settings', 'Visual Studio Code', 'WhatsApp', 'Calendar', 'Notion Calendar', 'Mail'] };
 const does = (t: string) => instant(t, k)?.map((x) => Object.values(x).filter((v) => v !== '').join(' ')).join(' > ') ?? null;
@@ -52,4 +52,8 @@ test('a name that was cut short, or that the recognizer never gets right', () =>
   const apps = ['Brave Browser', 'Calculator', 'Calendar', 'Bartender 5', 'Terminal', 'Preview', 'WhatsApp', 'Adobe Illustrator 2027', 'Install Helper', 'LinkedIn Tool', 'Notes'], of = (t: string) => (instant(t, { apps, mac: true })?.[0] as any)?.name;
   for (const [t, name] of [['open bra', 'Brave Browser'], ['open rave', 'Brave Browser'], ['open calcul', 'Calculator'], ['open calculator', 'Calculator'], ['can you open termin', 'Terminal'], ['open prev', 'Preview'], ['open whats up', 'WhatsApp'], ['open illus', 'Adobe Illustrator 2027']]) assert.equal(of(t!), name, t);
   for (const t of ['open bar', 'open the bar', 'open cal', 'open pr', 'open insta', 'open the link', 'open my note', 'open mail from Maya', 'open it', 'start ter', 'open brown']) assert.equal(of(t), undefined, t);
+});
+test('pages of the computer’s own settings', () => {
+  assert.equal(does('open the bluetooth settings'), 'url settings:bluetooth Bluetooth settings'); assert.equal(does('Wi-Fi settings'), 'url settings:wifi Wi-Fi settings'); assert.equal(does('go to settings for sound'), 'url settings:sound Sound settings');
+  assert.equal(settingsPage('bluetooth', true), 'x-apple.systempreferences:com.apple.BluetoothSettings'); assert.equal(settingsPage('updates', false), 'ms-settings:windowsupdate'); assert.equal(does('open youtube settings'), null); assert.equal(does('change the display settings to dark'), null);
 });

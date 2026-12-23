@@ -49,3 +49,4 @@ test('the results on a page, from the top and without ads', () => {
   assert.deepEqual(results('youtube', page).map((e) => e.id), [4, 9]); assert.equal(titleOf(page[4]!.name), 'River Song'); assert.deepEqual(results('amazon', page), []); assert.deepEqual(results('youtube', [link(1, 80, 'River Song')]), []);
   assert.deepEqual(results('web', [link(1, 90, 'Images'), link(2, 200, 'Lamps Example https://example.com › lamps'), link(3, 300, 'More lamps https://example.org')]).map((e) => e.id), [2, 3]);
 });
+test('a page that is still loading goes by its address', () => { assert.equal(at('youtube.com/results?search_query=Latest Telugu songs - Brave'), 'youtube'); assert.equal(at('example.com/youtube.com/ - Brave'), null); assert.equal(at('youtube.com/results?x=1', 'Notes'), null); });
