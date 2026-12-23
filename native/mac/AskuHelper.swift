@@ -441,21 +441,21 @@ final class Hands {
         }
         let focus = app.element(kAXFocusedUIElementAttribute)
         if focus?.string(kAXSubroleAttribute) == "AXSecureTextField" || IsSecureEventInputEnabled() { throw Failure(code: "blocked", message: "A password field has the keyboard.") }
-        // Unicode in short runs: long ones are dropped by some apps. New lines go as Return so editors and forms react.
+        // One letter to a keystroke, with its real key where there is one: Calculator, games and terminals read only that much.
+        // New lines go as Return so editors and forms react.
         for (i, line) in text.components(separatedBy: "\n").enumerated() {
             if i > 0 { press(36, []) ; usleep(12_000) }
-            var rest = Substring(line)
-            while !rest.isEmpty {
-                let run = Array(String(rest.prefix(16)).utf16); rest = rest.dropFirst(16)
+            for letter in line {
+                let units = Array(String(letter).utf16), code = letter == " " ? 49 : Hands.codes[letter.lowercased()] ?? 0
                 for down in [true, false] {
-                    let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
-                    e?.flags = []; e?.keyboardSetUnicodeString(stringLength: run.count, unicodeString: run); post(e)
+                    let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+                    e?.flags = letter.isUppercase ? .maskShift : []; e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units); post(e)
                 }
-                usleep(6_000)
+                usleep(1_300)
             }
         }
         // Keys travel through the window server, a press through accessibility: without this the press could overtake them.
-        usleep(45_000)
+        usleep(60_000)
     }
 
     static let codes: [String: CGKeyCode] = [

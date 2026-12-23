@@ -18,7 +18,7 @@
   },
   "scripts": {
     "build:helper": "node scripts/build-helper.mjs",
-    "build": "npm run build:helper && node scripts/build.mjs",
+    "build": "npm run build:helper && node scripts/get-engine.mjs && node scripts/build.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/core/*.test.ts\"",
@@ -26,7 +26,8 @@
     "check": "npm run typecheck && npm test",
     "package": "npm run build && electron-builder --publish never",
     "test:tasks": "node scripts/tasks.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "test:local": "node scripts/local.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.9.0",

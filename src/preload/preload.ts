@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 /** The only door between the app's windows and its main process. Every message name is listed here. */
-const calls = ['home:info', 'settings:set', 'key:set', 'key:check', 'models:list', 'ollama:state', 'ollama:pull', 'ollama:stop', 'permissions', 'speed:check', 'log:clear', 'route:save', 'route:delete', 'route:start', 'link', 'icon'] as const;
+const calls = ['home:info', 'settings:set', 'key:set', 'key:check', 'models:list', 'local:state', 'local:get', 'local:stop', 'local:remove', 'permissions', 'speed:check', 'log:clear', 'route:save', 'route:delete', 'route:start', 'link', 'icon'] as const;
 const sends = ['bar:ready', 'bar:submit', 'bar:open', 'bar:close', 'bar:hide', 'bar:mic', 'bar:stop', 'bar:resume', 'bar:approve', 'bar:answer', 'bar:more', 'bar:over', 'bar:typing', 'bar:drag', 'bar:settings', 'overlay:ready', 'overlay:over', 'overlay:clear', 'home:done', 'home:close'] as const;
-const hears = ['bar:state', 'bar:level', 'look', 'overlay:cursor', 'overlay:marks', 'home:page', 'home:changed', 'ollama:progress'] as const;
+const hears = ['bar:state', 'bar:level', 'look', 'overlay:cursor', 'overlay:marks', 'home:page', 'home:changed', 'local:progress'] as const;
 
 contextBridge.exposeInMainWorld('pilot', {
   call: (name: string, ...args: unknown[]) => { if (!(calls as readonly string[]).includes(name)) throw new Error(`Unknown call ${name}`); return ipcRenderer.invoke(name, ...args); },

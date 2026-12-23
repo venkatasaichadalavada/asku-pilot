@@ -2,6 +2,7 @@ import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
+import { smallTools } from './small.ts';
 import { guards, readSteps, tools } from './tools.ts';
 import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, Turn } from './types.ts';
 
@@ -31,7 +32,7 @@ export interface Person {
   keepGoing(steps: number, signal: AbortSignal): Promise<boolean>;
 }
 
-export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number }
+export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean }
 
 export interface Outcome {
   outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
@@ -54,6 +55,9 @@ export class Agent {
   private held: { wait: Promise<void>; go: () => void } | null = null;
   private pass: { guard: Guard; until: number } | null = null;
   private drafting = false;
+  private numbers = new Map<string, number>();
+  private last: { task: string; reply: string } | null = null;
+  private warming: AbortController | null = null;
 
   constructor(computer: Computer, person: Person) { this.computer = computer; this.person = person; }
 
@@ -75,7 +79,22 @@ export class Agent {
   resume(): void { const h = this.held; this.held = null; h?.go(); }
 
   /** Starts a new conversation. */
-  forget(): void { this.turns = []; }
+  forget(): void { this.turns = []; this.last = null; }
+
+  /** Reads the screen to a model on this computer before the person has finished asking, so only their words are left to read. */
+  async warm(provider: Provider, system: string, rules: Rules, scale: 'pixels' | 'thousand'): Promise<void> {
+    if (this.running || !rules.small) return;
+    this.warming?.abort(); const w = this.warming = new AbortController();
+    try {
+      this.numbers.clear();
+      const shot = await this.look(rules);
+      await provider.complete({ system, tools: smallTools, turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
+    } catch { /* only a head start */ }
+  }
+  private opening(shot: Snapshot, space: Space, task: string): string {
+    const before = this.last ? `Just before this they asked: "${this.last.task.slice(0, 160)}". You answered: "${this.last.reply.slice(0, 200)}"\n\n` : '';
+    return `[The screen now]\n${describe(shot, space, 80)}\n\n${before}${task}`;
+  }
 
   async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
     if (this.running) throw new Error('already running');
@@ -86,17 +105,21 @@ export class Agent {
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
       ({ outcome, reply, steps, ms: Date.now() - started, input, output, cost: costOf(model, billed, output), problem });
     try {
+      this.warming?.abort();
       this.person.status('Looking at the screen');
+      if (rules.small) { this.turns = []; this.numbers.clear(); }
       let shot = await this.look(rules), space = new Space(shot, scale);
       this.trim();
-      this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
+      if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task), image: this.unclear(shot) ? shot.image : undefined });
+      else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
 
-      let before = '', same = 0, nudged = false;
+      let before = '', same = 0, nudged = false, doubted = false;
       for (let round = 1; ; round++) {
         await this.gate(signal);
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
-        this.keepLastPictures(2);
-        const reply = await provider.complete({ system, turns: this.turns, tools, signal, onText: (t) => this.person.saying(t) });
+        this.keepLastPictures(rules.small ? 1 : 2);
+        if (rules.small) this.shorten();
+        const reply = await provider.complete({ system, turns: this.turns, tools: rules.small ? smallTools : tools, signal, onText: (t) => this.person.saying(t) });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
         signal.throwIfAborted();
@@ -105,7 +128,15 @@ export class Agent {
         if (!reply.calls.length) {
           if (this.added.length) { this.turns.push({ role: 'user', text: this.takeAdded() }); continue; }
           if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
-          return end('done', reply.text.trim() || 'Done.');
+          // Small models sometimes answer from memory. A figure that is nowhere on the screen or in the request gets a second look.
+          if (rules.small && steps.length) {
+            const known = this.turns.map((t) => (t.role === 'results' ? t.results.map((r) => r.text).join(' ') : t.role === 'user' && !t.text.includes(' is not on the screen. Look') ? t.text : '')).join(' ').replace(/[,\u00a0\u202f]/g, '');
+            const guess = (reply.text.replace(/(\d)[,\u00a0\u202f](?=\d{3})/g, '$1').match(/\d+(\.\d+)?/g) ?? []).find((n) => n.length > 1 && !known.includes(n));
+            if (guess && !doubted) { doubted = true; this.turns.push({ role: 'user', text: `${guess} is not on the screen. Look at the newest list: what is still missing? Do that step now, or say what the screen really shows.` }); continue; }
+            if (guess && !/not (shown|displayed|visible|on the screen)|incorrect/i.test(reply.text)) reply.text = `${reply.text.trim()} I couldn’t see that on the screen, so please check it.`;
+          }
+          this.last = { task, reply: reply.text.trim() || 'Done.' };
+          return end('done', this.last.reply);
         }
 
         const results: { id: string; name: string; text: string }[] = [];
@@ -119,8 +150,8 @@ export class Agent {
         let image: Snapshot['image'];
         if (acted) {
           const next = await this.look(rules);
-          shot = next; space = new Space(shot, scale); image = shot.image;
-          const now = describe(shot, space), did = JSON.stringify(reply.calls.map((c) => c.args));
+          shot = next; space = new Space(shot, scale); image = !rules.small || this.unclear(shot) || / did not work: /.test(results.map((r) => r.text).join()) ? shot.image : undefined;
+          const now = describe(shot, space, rules.small ? 80 : undefined), did = JSON.stringify(reply.calls.map((c) => c.args));
           same = now === before.slice(before.indexOf('\n\n') + 2) && did === before.slice(0, before.indexOf('\n\n')) ? same + 1 : 0;
           before = `${did}\n\n${now}`;
           const last = results.at(-1)!;
@@ -148,10 +179,33 @@ export class Agent {
   }
 
   private async look(rules: Rules): Promise<Snapshot> {
-    const shot = await this.computer.look({ image: true });
+    const shot = await this.see(true);
     if (!isBlockedApp(shot.app, rules.blockedApps)) return shot;
     // Not even a picture of a blocked app leaves the computer.
     return { ...shot, window: '', image: undefined, elements: [] };
+  }
+
+  /** Every look goes through here, so a control keeps the same number for as long as it stays where it is. */
+  private async see(image: boolean): Promise<Snapshot> {
+    const shot = await this.computer.look({ image }), twins = new Map<string, number>();
+    return { ...shot, elements: shot.elements.map((e) => {
+      const what = `${shot.app}|${e.role}|${e.name}|${e.rect}`, twin = (twins.get(what) ?? 0) + 1, key = `${what}|${twin}`;
+      twins.set(what, twin);
+      if (!this.numbers.has(key)) this.numbers.set(key, this.numbers.size + 1);
+      return { ...e, id: this.numbers.get(key)!, handle: e.id };
+    }) };
+  }
+  /** The list has too little to go on, as in a game, a drawing app or a page that lists nothing. */
+  private unclear(shot: Snapshot): boolean { return shot.elements.filter((e) => e.role !== 'text' && e.name).length < 8; }
+  /** Small models have little room: once it fills up, only the newest list of controls stays. */
+  private shorten(): void {
+    const size = this.turns.reduce((n, t) => n + (t.role === 'results' ? t.results.reduce((a, r) => a + r.text.length, 0) : t.text.length), 0);
+    if (size < 18_000) return;
+    this.turns.forEach((t, i) => {
+      if (i === this.turns.length - 1) return;
+      if (t.role === 'results') for (const r of t.results) r.text = r.text.replace(/\n\n\[The screen now\][\s\S]*$/, '');
+      else if (t.role === 'user') t.text = t.text.replace(/^\[The screen now\][\s\S]*?\n\n/, '');
+    });
   }
 
   private async use(call: ToolCall, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal; steps: LogStep[] }): Promise<{ text: string; acted: boolean }> {
@@ -268,20 +322,20 @@ export class Agent {
       case 'open_app': {
         if (isBlockedApp(step.name!, c.rules.blockedApps)) throw new StepProblem(`${step.name} is off limits.`);
         await pc.openApp(step.name!);
-        c.shot = await this.computer.look({ image: false });   // later steps in this list act in the new app
+        c.shot = await this.see(false);   // later steps in this list act in the new app
         return;
       }
       case 'open_url': {
         const url = /^(https?:|mailto:)/i.test(step.text!) ? step.text! : `https://${step.text}`;
         await pc.openUrl(url); await this.settle(c.signal);
-        c.shot = await this.computer.look({ image: false });
+        c.shot = await this.see(false);
         return;
       }
       case 'wait': return sleep(Math.min(10, Math.max(0, step.seconds ?? 1)) * 1000, c.signal);
       case 'wait_for': {
         const until = Date.now() + Math.min(10, step.seconds ?? 6) * 1000;
         while (Date.now() < until) {
-          const s = await pc.look({ image: false });
+          const s = await this.see(false);
           if (s.window.toLowerCase().includes(step.text!.toLowerCase()) || findByName(s.elements, step.text!)) return;
           await sleep(200, c.signal);
         }
@@ -292,7 +346,7 @@ export class Agent {
 
   /** Finds what a step is about: a listed control, a named one that may still be appearing, or a point. */
   private async target(step: Step, c: { space: Space; shot: Snapshot; signal: AbortSignal }): Promise<{ id?: number; at?: [number, number]; role: string; name: string } | undefined> {
-    const of = (e: ScreenElement) => ({ id: e.id, at: middle(e.rect).map(Math.round) as [number, number], role: e.role, name: e.name });
+    const of = (e: ScreenElement) => ({ id: e.handle ?? e.id, at: middle(e.rect).map(Math.round) as [number, number], role: e.role, name: e.name });
     if (step.id !== undefined) {
       const e = c.shot.elements.find((x) => x.id === step.id);
       if (e) return of(e);
@@ -301,7 +355,7 @@ export class Agent {
     if (step.name && step.do !== 'open_app') {
       const until = Date.now() + 2500;
       do {
-        const s = await this.computer.look({ image: false }), e = findByName(s.elements, step.name);
+        const s = await this.see(false), e = findByName(s.elements, step.name);
         if (e) { c.shot = s; return of(e); }
         await sleep(120, c.signal);
       } while (Date.now() < until);
@@ -320,7 +374,7 @@ export class Agent {
     let last = -1, calm = 0;
     while (Date.now() < until && calm < 2) {
       await sleep(250, signal);
-      const n = (await this.computer.look({ image: false })).elements.length;
+      const n = (await this.see(false)).elements.length;
       calm = n === last && n > 4 ? calm + 1 : 0; last = n;
     }
   }

@@ -17,7 +17,7 @@ export const tools: ToolSpec[] = [
             properties: {
               do: { type: 'string', enum: ['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'key', 'open_app', 'open_url', 'wait', 'wait_for'] },
               id: { type: 'integer', description: 'The number of a listed control. The best way to choose what to click or type into.' },
-              name: s('The words on a control that is not on screen yet, such as a menu item that appears after the step before. For open_app: the app.'),
+              name: s('The words on a control that is not on screen yet, such as a menu item that appears after the step before. For open_app: the app, or a folder such as Downloads.'),
               x: n('Only when the thing has no number'), y: n('Goes with x'), to_x: n('drag: where it ends'), to_y: n('drag: where it ends'),
               text: s('type: the text. open_url: the address. wait_for: words to wait for'),
               enter: { type: 'boolean', description: 'type: press Return afterwards' },

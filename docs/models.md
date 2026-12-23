@@ -13,24 +13,44 @@ the one that counts.
 | GPT-6.1 Terra (`gpt-6.1-terra`) | $1 | $5 | Suggested first. Its maker describes it as built for precise computer use |
 | Claude Haiku 5.5 (`claude-haiku-5-5`) | from $0.10 | from $0.50 | Anthropic's fastest model, and the cheapest here |
 | Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) | $0.30 | $2.50 | Google's fastest 3.5 model |
+| Grok 4.3 (`grok-4.3`) | $1.25 | $2.50 | The Grok that can answer without thinking first |
 
 The provider bills you directly. The logbook shows an estimate for each task.
 
 ## On your computer
 
-These run through [Ollama](https://ollama.com), free and offline.
+Asku Pilot downloads these from their maker's page on Hugging Face, checks each file against a fixed checksum, and runs
+them with [llama.cpp](https://github.com/ggml-org/llama.cpp), which comes with the app. The list with the exact versions is
+in [src/core/models.ts](../src/core/models.ts). All are open under Apache 2.0.
 
-| Model | Download | Memory | Why |
-|---|---|---|---|
-| Qwen3-VL 4B (`qwen3-vl:4b`) | 3.3 GB | 16 GB | Suggested for most computers. Trained to read screens |
-| Qwen3-VL 8B (`qwen3-vl:8b`) | 6.2 GB | 24 GB | More careful, slower |
-| Gemma 4 E4B (`gemma4:e4b`) | 6.6 GB | 24 GB | Good all-rounder |
+| Model | Download | Memory |
+|---|---|---|
+| Qwen3-VL 2B | 1.6 GB | 8 GB |
+| Qwen3-VL 4B | 3.0 GB | 16 GB |
+| Qwen3-VL 8B | 5.8 GB | 24 GB |
+| Qwen3-VL 30B | 19.3 GB | 48 GB |
 
-Small models are fine for short, clear tasks. They lose track of long ones, so give them one thing at a time. A recent
-Mac with Apple silicon or a PC with a graphics card makes a large difference.
+### What we measured
 
-## Time it yourself
+On a MacBook Pro with M1 Pro and 16 GB, December 2026, with a fixed set of short tasks in a small window. These time the
+model's answer, not the whole task.
 
-These suggestions come from the makers' descriptions, sizes and prices. We have not published our own timings yet.
-Settings, Model, Speed check sends one real step to your model with a picture of your screen, and tells you how long the
-answer took and whether the model used its tools properly. Under two seconds feels quick.
+| Model | One step, after the first |
+|---|---|
+| Qwen3-VL 4B | 1.3 seconds |
+| Qwen3.5 4B | 2.7 seconds |
+
+Qwen3-VL also chose the right steps more often, so it is the one we suggest. We have not timed the 2B, 8B and 30B models or
+any of these on Windows yet. The first answer takes longer because the model has to load and read the screen; Asku starts on
+that as soon as you open the bar.
+
+### What to expect from a small model
+
+Good: opening apps, sites and folders, filling a form, pressing the right button, a short note, a question about what is on
+screen. Not good: long tasks across several apps, or anything that needs judgment. Give it one thing at a time, or use an
+API key. If its answer has a number that is not on the screen, Asku makes it look again, and tells you if it still isn't there.
+
+## Add a model to the list
+
+Add it to `localModels` in `src/core/models.ts`: the GGUF file, its `mmproj` file for pictures, both sizes and checksums, and
+the least memory it needs. Say in the pull request how you tested it.

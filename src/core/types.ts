@@ -5,6 +5,7 @@ export type Rect = [x: number, y: number, w: number, h: number];
 export interface Picture { jpeg: string; w: number; h: number }
 
 export interface ScreenElement {
+  /** The helper's own id, once the agent has given the control a steadier number. */ handle?: number;
   id: number; role: string; name: string; value: string; rect: Rect; focused: boolean; enabled: boolean;
 }
 
@@ -43,6 +44,8 @@ export interface Reply { text: string; calls: ToolCall[]; usage: Usage; raw?: un
 
 export interface Request {
   system: string; turns: Turn[]; tools: ToolSpec[]; signal?: AbortSignal; onText?: (soFar: string) => void;
+  /** The longest answer, in tokens. */
+  max?: number;
 }
 export interface Provider { complete(request: Request): Promise<Reply> }
 

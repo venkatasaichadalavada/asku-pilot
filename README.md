@@ -25,17 +25,20 @@ and type) and, if you want to speak, the microphone and speech recognition.
 
 ## Choose a model
 
-| | Model | Good to know |
-|---|---|---|
-| **Online, start here** | GPT-6.1 Terra | OpenAI key |
-| Online | Claude Haiku 5.5 | Anthropic key |
-| Online | Gemini 3.5 Flash-Lite | Google key |
-| **On your computer, start here** | Qwen3-VL 4B | 3.3 GB download, for 16 GB of memory |
-| On your computer | Qwen3-VL 8B, Gemma 4 E4B | For 24 GB of memory and up |
+**On your computer.** Open Settings, Model and press Download. Asku Pilot runs open source models by itself: nothing else
+to install, no account, no cost, and it works offline. It marks the best one for your memory:
 
-OpenRouter and any server that speaks the OpenAI format (LM Studio, llama.cpp, vLLM) work too. Models on your computer
-run through [Ollama](https://ollama.com). [docs/models.md](docs/models.md) explains the choice, the prices and how to
-time a model on your own computer.
+| Memory | Model | Download |
+|---|---|---|
+| 8 GB | Qwen3-VL 2B | 1.6 GB |
+| 16 GB | Qwen3-VL 4B | 3.0 GB |
+| 24 GB | Qwen3-VL 8B | 5.8 GB |
+| 48 GB | Qwen3-VL 30B | 19.3 GB |
+
+**Online, with your own API key.** Better at long tasks. OpenAI (start with GPT-6.1 Terra), Anthropic (Claude), Google
+(Gemini), xAI (Grok), OpenRouter, or any server that speaks the OpenAI format, such as Ollama, LM Studio or vLLM.
+
+[docs/models.md](docs/models.md) has the prices, the timings we measured and what small models can and can't do.
 
 ## Safety and privacy
 
@@ -58,13 +61,13 @@ cd asku-pilot
 npm install
 npm start          # run it
 npm run check      # types and tests
-npm run package    # an installer, in release/
+npm run package    # an installer, in release/ (Apple silicon or 64-bit Windows)
 ```
 
 ## How it is made
 
-A TypeScript app on Electron with no runtime dependencies, and one small native program per system that sees the screen
-and presses the keys: Swift on macOS, C# on Windows. [docs/architecture.md](docs/architecture.md) is the tour.
+A TypeScript app on Electron with no runtime dependencies, one small native program per system that sees the screen and
+presses the keys (Swift on macOS, C# on Windows), and [llama.cpp](https://github.com/ggml-org/llama.cpp) for local models. [docs/architecture.md](docs/architecture.md) is the tour.
 
 [Contributions](CONTRIBUTING.md) are welcome. Report security problems [privately](SECURITY.md).
 

@@ -27,7 +27,7 @@ export function readSettings(raw: unknown): Settings {
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
   for (const k of ['ready', 'keepTyping', 'openAtLogin'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
-  pick('provider', ['openai', 'anthropic', 'google', 'openrouter', 'ollama', 'custom']);
+  pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
   pick('surface', ['glass', 'white', 'dark']); pick('theme', ['system', 'light', 'dark']);
   if (/^#[0-9a-f]{6}$/i.test(r.color ?? '')) s.color = r.color;
@@ -60,5 +60,5 @@ export const restingBar: BarState = {
 };
 
 export interface HomeInfo {
-  platform: 'mac' | 'win'; version: string; settings: Settings; shortcut: string; memoryGB: number; hasKey: Record<string, boolean>; log: LogEntry[];
+  platform: 'mac' | 'win'; version: string; settings: Settings; shortcut: string; memoryGB: number; chip: string; hasKey: Record<string, boolean>; log: LogEntry[];
 }

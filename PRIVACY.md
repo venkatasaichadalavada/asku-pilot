@@ -11,7 +11,7 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 | You speak, on a Mac | Your voice, only for languages your Mac cannot turn into text by itself | Apple |
 | You speak, on Windows | Nothing. Windows does it on the computer | |
 | You open the model settings | A request for the list of models, with your key | The provider you chose |
-| You download a local model | The name of the model | Ollama |
+| You download a model for your computer | A request for the files | Hugging Face |
 
 Asku looks at the screen only while he works on something you asked for. He listens only while you see "Listening".
 
@@ -27,6 +27,7 @@ In `~/Library/Application Support/Asku Pilot` on a Mac and `%APPDATA%\Asku Pilot
 
 * `settings.json`: your settings, instructions, what Asku remembers, and your routes.
 * `keys.json`: your API keys, encrypted with the Keychain on a Mac and with DPAPI on Windows.
+* `models/`: the models you downloaded.
 * `logbook.json`: the last 200 tasks and their steps. Pictures of the screen are never saved.
 
 Settings can clear each of these. Deleting the folder removes everything.

@@ -4,7 +4,6 @@ import { after, before, test } from 'node:test';
 import { ProviderProblem, connect, listModels } from '../../src/core/providers/index.ts';
 import { chat } from '../../src/core/providers/chat.ts';
 import { messages } from '../../src/core/providers/messages.ts';
-import { ollama } from '../../src/core/providers/ollama.ts';
 import { responses } from '../../src/core/providers/responses.ts';
 import { tools } from '../../src/core/tools.ts';
 import type { Request } from '../../src/core/types.ts';
@@ -50,15 +49,9 @@ test('Anthropic: a model that chooses its own thinking', async () => {
   ready({ status: 400, body: 'thinking: disabled is not supported' }, sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }));
   assert.equal((await messages(o()).complete(request())).text, 'ok'); assert.ok(!bodies[1].thinking);
 });
-test('Ollama: a big enough context, no thinking, whole calls', async () => {
-  ready({ body: `${JSON.stringify({ message: { content: '', tool_calls: [{ function: { name: 'act', arguments: { say: 'Go' } } }] } })}\n${JSON.stringify({ done: true, prompt_eval_count: 40, eval_count: 6 })}\n` });
-  const r = await ollama({ base, model: 'q' }).complete(request()); assert.deepEqual(r.calls[0]!.args, { say: 'Go' }); assert.equal(r.usage.input, 40);
-  assert.equal(bodies[0].think, false); assert.ok(bodies[0].options.num_ctx >= 16000); assert.deepEqual(bodies[0].messages[1].images, ['AAAA']);
-});
 test('problems are said plainly', async () => {
   const kind = async (status: number, body = '') => { ready({ status, body }); return responses(o()).complete(request()).then(() => '', (e: ProviderProblem) => e.kind); };
   assert.equal(await kind(401), 'key'); assert.equal(await kind(404), 'missing'); assert.equal(await kind(429, 'insufficient_quota'), 'credit'); assert.equal(await kind(500), 'failed');
-  await assert.rejects(ollama({ base: 'http://127.0.0.1:9', model: 'q' }).complete(request()), /Ollama isn’t running/);
   assert.throws(() => connect({ provider: 'openai', model: 'm', key: '' }), /Add your OpenAI API key/);
 });
 test('lists models without the ones that cannot chat', async () => {

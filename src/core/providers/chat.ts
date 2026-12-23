@@ -3,7 +3,7 @@ import { ProviderProblem, events, parseArgs, post } from './http.ts';
 import { textCalls, toolsAsText } from './text-tools.ts';
 
 /** The chat completions format, spoken by Google, OpenRouter, LM Studio, llama.cpp, vLLM and many others. */
-export function chat(o: { base: string; key: string; model: string; who: string; effort?: string }): Provider {
+export function chat(o: { base: string; key: string; model: string; who: string; effort?: string; max?: number; /** Small models stay on track better with little chance in their answers. */ cool?: boolean }): Provider {
   let effort = o.effort, native = true, pictures = true;
   return {
     async complete(r: Request): Promise<Reply> {
@@ -24,7 +24,7 @@ export function chat(o: { base: string; key: string; model: string; who: string;
         return out;
       };
       const send = () => post(`${o.base}/chat/completions`, {
-        model: o.model, messages: messages(), stream: true, stream_options: { include_usage: true }, max_tokens: 4000,
+        model: o.model, messages: messages(), stream: true, stream_options: { include_usage: true }, max_tokens: r.max ?? o.max ?? 4000, ...(o.cool ? { temperature: 0.1 } : {}),
         ...(effort ? { reasoning_effort: effort } : {}),
         ...(native ? { tools: r.tools.map((t) => ({ type: 'function', function: t })) } : {}),
       }, o.key ? { authorization: `Bearer ${o.key}` } : {}, o.who, r.signal);

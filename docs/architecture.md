@@ -27,9 +27,11 @@ a task are added to it. Escape twice ends it, including a request that is still 
 
 * **`src/core`** has no Electron in it, so its tests run anywhere. `Computer` and `Person` in `agent.ts` are the two
   doors to the outside; the tests put pretend ones there.
-* **`src/core/providers`** has one file for each format: OpenAI's Responses, chat completions, Anthropic's Messages and
-  Ollama. When a server refuses a feature, the provider leaves it out and tries again. Models without tool support
+* **`src/core/providers`** has one file for each format: OpenAI's Responses, chat completions and Anthropic's Messages. When a server refuses a feature, the provider leaves it out and tries again. Models without tool support
   write their calls as text (`text-tools.ts`).
+* **Models on the computer** use a shorter brief (`small.ts`) and get the screen as a list, with a picture only when the list
+  says too little. `src/main/engine.ts` downloads them and runs them as a separate llama.cpp process that only this app can
+  reach. While the bar is open the model reads the screen ahead, so a request adds only its own words.
 * **`src/main`** owns all state. Windows draw what they are sent and report what was pressed.
 * **`src/ui`** is three pages with no framework: the bar (Asku's head and words), the overlay (his pointer and
   drawings) and home (first steps and settings).

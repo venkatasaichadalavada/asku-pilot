@@ -2,25 +2,84 @@
   "appId": "com.rentuku.askupilot",
   "productName": "Asku Pilot",
   "copyright": "Copyright © 2026 Rentuku Technologies LLC",
-  "directories": { "output": "release", "buildResources": "assets" },
-  "files": ["dist/**", "package.json"],
+  "directories": {
+    "output": "release",
+    "buildResources": "assets"
+  },
+  "files": [
+    "dist/**",
+    "package.json"
+  ],
   "icon": "assets/icon.png",
   "artifactName": "Asku-Pilot-${version}-${os}-${arch}.${ext}",
-  "electronLanguages": ["en"],
-  "electronFuses": { "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false, "enableCookieEncryption": true, "onlyLoadAppFromAsar": true, "resetAdHocDarwinSignature": true },
+  "electronLanguages": [
+    "en"
+  ],
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableCookieEncryption": true,
+    "onlyLoadAppFromAsar": true,
+    "resetAdHocDarwinSignature": true
+  },
   "mac": {
     "category": "public.app-category.productivity",
-    "target": ["dmg", "zip"],
+    "target": [
+      "dmg",
+      "zip"
+    ],
     "minimumSystemVersion": "14.0",
     "identity": "-",
     "hardenedRuntime": false,
-    "extraResources": [{ "from": "native/mac/bin/asku-helper", "to": "helper/asku-helper" }],
+    "extraResources": [
+      {
+        "from": "native/mac/bin/asku-helper",
+        "to": "helper/asku-helper"
+      },
+      {
+        "from": "engine",
+        "to": "engine"
+      }
+    ],
     "extendInfo": {
       "NSMicrophoneUsageDescription": "Asku listens only while you see “Listening”, to hear what you want done.",
       "NSSpeechRecognitionUsageDescription": "Turns what you say into text."
     }
   },
-  "dmg": { "title": "Asku Pilot", "contents": [{ "x": 150, "y": 190 }, { "x": 390, "y": 190, "type": "link", "path": "/Applications" }] },
-  "win": { "target": ["nsis"], "extraResources": [{ "from": "native/win/bin/asku-helper.exe", "to": "helper/asku-helper.exe" }] },
-  "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false }
+  "dmg": {
+    "title": "Asku Pilot",
+    "contents": [
+      {
+        "x": 150,
+        "y": 190
+      },
+      {
+        "x": 390,
+        "y": 190,
+        "type": "link",
+        "path": "/Applications"
+      }
+    ]
+  },
+  "win": {
+    "target": [
+      "nsis"
+    ],
+    "extraResources": [
+      {
+        "from": "native/win/bin/asku-helper.exe",
+        "to": "helper/asku-helper.exe"
+      },
+      {
+        "from": "engine",
+        "to": "engine"
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "deleteAppDataOnUninstall": false
+  }
 }

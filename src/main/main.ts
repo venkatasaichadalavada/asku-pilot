@@ -1,15 +1,16 @@
 import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { totalmem } from 'node:os';
+import { cpus, totalmem } from 'node:os';
+import { join } from 'node:path';
 import { bestLocal, providers, type ProviderId } from '../core/models.ts';
 import { ProviderProblem, connect, listModels } from '../core/providers/index.ts';
 import type { HomeInfo, Settings } from '../core/state.ts';
 import { tools } from '../core/tools.ts';
+import { Engine } from './engine.ts';
 import { Helper } from './helper.ts';
-import { ollamaState, pull } from './ollama-setup.ts';
 import { Pilot } from './pilot.ts';
 import { Store } from './store.ts';
-import { barSize, helperPath, isMac, makeBar, makeHome, makeOverlay, placeBar } from './windows.ts';
+import { barSize, enginePath, helperPath, isMac, makeBar, makeHome, makeOverlay, placeBar } from './windows.ts';
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
@@ -17,7 +18,8 @@ else void app.whenReady().then(start);
 function start(): void {
   const store = new Store(), helper = new Helper(helperPath(), app.isPackaged ? ['--speech'] : []);
   helper.start();
-  const bar = makeBar(), overlay = makeOverlay(), pilot = new Pilot(helper, store, bar, overlay);
+  const engine = new Engine(join(app.getPath('userData'), 'models'), enginePath());
+  const bar = makeBar(), overlay = makeOverlay(), pilot = new Pilot(helper, store, engine, bar, overlay);
   let home: BrowserWindow | null = null, shortcut = '', pulling: AbortController | null = null, dragFrom: number | null = null;
 
   // Windows
@@ -34,7 +36,7 @@ function start(): void {
     if (!store.settings.ready) return showHome('open');
     if (!bar.isVisible()) placeBar(bar, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), store.settings.position);
     if (type && pilot.state.mode !== 'approve' && pilot.state.mode !== 'ask' && !pilot.state.listening && ['rest', 'reply', 'problem'].includes(pilot.state.mode)) pilot.set({ mode: 'type' });
-    if (type) { bar.show(); bar.focus(); bar.webContents.focus(); } else bar.showInactive();
+    if (type) { pilot.prepare(); bar.show(); bar.focus(); bar.webContents.focus(); } else bar.showInactive();
   };
   const hideBar = () => { pilot.mic(false); if (pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); bar.hide(); };
   const toggle = () => { if (bar.isVisible() && (bar.isFocused() || pilot.state.mode === 'rest')) hideBar(); else showBar(true); };
@@ -56,7 +58,7 @@ function start(): void {
   menu(() => showHome(store.settings.ready ? 'General' : 'open'), () => showBar(true));
   app.on('activate', () => showBar(true)); app.on('second-instance', () => showBar(true));
   app.on('window-all-closed', () => { /* the bar keeps the app alive */ });
-  app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); });
+  app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); engine.stop(); });
   for (const w of [bar, overlay]) w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('bar:state', pilot.state); });
   if (store.settings.ready) { placeBar(bar, screen.getPrimaryDisplay(), store.settings.position); bar.once('ready-to-show', () => showBar(false)); } else showHome('open');
 
@@ -105,19 +107,20 @@ function start(): void {
     try { return { ok: await f(...args) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e), kind: e instanceof ProviderProblem ? e.kind : 'failed' }; }
   });
   const connection = (p: ProviderId, key?: string, base?: string) => ({ provider: p, model: '', key: key || store.key(p), base: p === 'custom' ? base || store.settings.customBase : undefined });
-  handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), hasKey: store.hasKey(), log: store.log }));
+  handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), chip: (cpus()[0]?.model ?? '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/g, '').replace(/\s+/g, ' ').trim(), hasKey: store.hasKey(), log: store.log }));
   handle('settings:set', (c: Partial<Settings>) => { change(c); return store.settings; });
   handle('key:check', async (p: ProviderId, key: string, base?: string) => { const models = await listModels(connection(p, String(key).trim(), base)); return { models }; });
   handle('key:set', (p: ProviderId, key: string) => { store.setKey(p, String(key).trim()); return store.hasKey(); });
   handle('models:list', (p: ProviderId) => listModels(connection(p)));
-  handle('ollama:state', async () => ({ ...(await ollamaState()), best: bestLocal(totalmem() / 2 ** 30) }));
-  handle('ollama:pull', async (model: string) => {
+  handle('local:state', () => ({ able: engine.available(), have: engine.installed(), best: bestLocal(totalmem() / 2 ** 30) }));
+  handle('local:get', async (id: string) => {
     pulling?.abort(); pulling = new AbortController();
     let last = 0;
-    await pull(model, pulling.signal, (done, total, text) => { if (Date.now() - last > 200 || done === total) { last = Date.now(); home?.webContents.send('ollama:progress', { model, done, total, text }); } });
+    await engine.download(id, pulling.signal, (done, total) => { if (Date.now() - last > 200 || done === total) { last = Date.now(); if (home && !home.isDestroyed()) home.webContents.send('local:progress', { model: id, done, total }); } });
     return true;
   });
-  handle('ollama:stop', () => { pulling?.abort(); });
+  handle('local:stop', () => { pulling?.abort(); });
+  handle('local:remove', (id: string) => { engine.remove(id); if (store.settings.provider === 'local' && store.settings.model === id) change({ provider: 'openai', model: 'gpt-6.1-terra' }); return store.settings; });
   handle('permissions', async (request?: string) => {
     const p = await helper.call('permissions', request ? { request } : {}, 70_000);
     // The system shows its own prompt only once; after that the person needs the right page of System Settings.
@@ -128,10 +131,10 @@ function start(): void {
     return p;
   });
   handle('speed:check', async () => {
-    const s = store.settings, it = connect({ provider: s.provider, model: s.model, key: store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined });
+    const s = store.settings, at = s.provider === 'local' ? await engine.use(s.model) : { key: store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined }, it = connect({ provider: s.provider, model: s.model, ...at });
     const shot = await helper.call('snapshot', { maxEdge: 1280, quality: 0.68, image: true, elements: false, excludePids: [] });
     const ask = () => it.complete({ system: 'You work on a computer through the act tool.', tools, turns: [{ role: 'user', text: 'Press cmd+f now, with one act call.', image: shot.image }], signal: AbortSignal.timeout(90_000) });
-    if (s.provider === 'ollama') await ask();   // the first answer also loads the model into memory
+    if (s.provider === 'local') await ask();   // the first answer also loads the model into memory
     const t = Date.now(), r = await ask();
     return { ms: Date.now() - t, works: r.calls.some((c) => c.name === 'act') };
   });

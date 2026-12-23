@@ -145,3 +145,10 @@ test('remembers facts but not secrets', async () => {
   await run(s, m.provider);
   assert.deepEqual(s.facts, ['Uses Numbers for sheets']);
 });
+
+test('a small model that answers from memory has to look again', async () => {
+  const s = setup({ app: 'Calculator', elements: [el(1, 'text', '4 × 1'), el(2, 'button', 'Equals')] });
+  const m = script(act({ do: 'click', id: 2 }), { text: 'The result is 816.' }, act({ do: 'click', id: 2 }), { text: 'The result is 816.' });
+  const r = await run(s, m.provider, 'work out 48 times 17', { ...rules, small: true });
+  assert.deepEqual(s.did, ['click 2', 'click 2']); assert.match(r.reply, /please check it/);
+});

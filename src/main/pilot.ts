@@ -1,10 +1,13 @@
-import { screen, type BrowserWindow } from 'electron';
+import { app, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { Agent, type Computer, type Person } from '../core/agent.ts';
+import { Agent, type Computer, type Person, type Rules } from '../core/agent.ts';
+import { pointScale } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
+import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
 import { findRoute, restingBar, type BarState } from '../core/state.ts';
+import type { Engine } from './engine.ts';
 import type { Helper } from './helper.ts';
 import type { Store } from './store.ts';
 import { isMac, toDip } from './windows.ts';
@@ -19,6 +22,7 @@ export class Pilot {
   private readonly agent: Agent;
   private readonly helper: Helper;
   private readonly store: Store;
+  private readonly engine: Engine;
   private readonly bar: BrowserWindow;
   private readonly overlay: BrowserWindow;
   private provider: { key: string; it: Provider } | null = null;
@@ -34,8 +38,8 @@ export class Pilot {
   private settleMore: ((go: boolean) => void) | null = null;
   onDone: () => void = () => {};
 
-  constructor(helper: Helper, store: Store, bar: BrowserWindow, overlay: BrowserWindow) {
-    this.helper = helper; this.store = store; this.bar = bar; this.overlay = overlay;
+  constructor(helper: Helper, store: Store, engine: Engine, bar: BrowserWindow, overlay: BrowserWindow) {
+    this.helper = helper; this.store = store; this.engine = engine; this.bar = bar; this.overlay = overlay;
     this.agent = new Agent(this.computer(), this.person());
     let lastEscape = 0;
     helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
@@ -83,6 +87,7 @@ export class Pilot {
   mic(on = !this.state.listening): void {
     if (on === this.state.listening) return;
     this.set({ listening: on, heard: '' });
+    if (on) this.prepare();
     void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language } : {}).catch(() => {});
   }
   setTyping(on: boolean): void { this.typing = on; }
@@ -113,26 +118,40 @@ export class Pilot {
     const front = this.releaseKeyboard();
     let result;
     try {
-      const c = { provider: s.provider, model: s.model, key: this.store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined }, id = JSON.stringify(c);
-      if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
+      if (s.provider === 'local') this.set({ status: 'Waking up' });
+      const provider = await this.connect(), small = s.provider === 'local';
       await front;
-      const system = systemPrompt({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory });
       const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
-      result = await this.agent.run(task, this.provider.it, s.model, system, { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: 60 });
+      result = await this.agent.run(task, provider, s.model, this.brief(), this.rules(small ? 25 : 60));
     } catch (e) {
       result = { outcome: 'failed' as const, reply: e instanceof Error ? e.message : 'Something went wrong.', steps: [], ms: 0, input: 0, output: 0, cost: null, problem: e instanceof ProviderProblem ? e : undefined };
     }
     this.settleApproval = this.settleQuestion = this.settleMore = null;
     this.cursor(null);
     if (result.steps.length || result.outcome !== 'stopped') {
-      this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: s.model, input: result.input, output: result.output, cost: s.provider === 'ollama' ? 0 : result.cost });
+      this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: s.model, input: result.input, output: result.output, cost: s.provider === 'local' ? 0 : result.cost });
       this.onDone();
     }
-    const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: s.provider === 'ollama' ? 0 : result.cost };
+    const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: s.provider === 'local' ? 0 : result.cost };
     if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, s.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
   }
+  private async connect(): Promise<Provider> {
+    const s = this.store.settings, at = s.provider === 'local' ? await this.engine.use(s.model) : { key: this.store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined };
+    const c = { provider: s.provider, model: s.model, ...at }, id = JSON.stringify(c);
+    if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
+    return this.provider.it;
+  }
+  private brief(): string { const s = this.store.settings; return (s.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory }); }
+  private rules(pauseAfter: number): Rules { const s = this.store.settings; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter, small: s.provider === 'local' }; }
+  /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
+  prepare(): void {
+    const s = this.store.settings;
+    if (s.provider !== 'local' || this.agent.running || !this.engine.has(s.model)) return;
+    this.connect().then((p) => this.agent.warm(p, this.brief(), this.rules(25), pointScale(s.model)), () => { /* said when a task starts */ });
+  }
+
   /** The words and steps of the last task, for saving it as a route. */
   lastTask(): { task: string; hints: string[] } { return { task: this.task, hints: this.state.steps.map((x) => x.text) }; }
 
@@ -174,7 +193,13 @@ export class Pilot {
       scroll: async (x, y, dx, dy) => { await h.call('scroll', { x, y, dx, dy }); },
       type: async (text, element) => { await this.releaseKeyboard(); await h.call('type', { text, element }, 60_000); this.takeKeyboardBack(); },
       key: async (keys) => { await this.releaseKeyboard(); await h.call('key', { keys }); this.takeKeyboardBack(); },
-      openApp: async (name) => (await h.call<{ app: string }>('open_app', { name })).app,
+      openApp: async (name) => {
+        const folder = ({ downloads: 'downloads', documents: 'documents', desktop: 'desktop', pictures: 'pictures', music: 'music', videos: 'videos', movies: 'videos' } as const)[name.toLowerCase().replace(/^my | folder$/g, '')];
+        if (!folder) return (await h.call<{ app: string }>('open_app', { name })).app;
+        const problem = await shell.openPath(app.getPath(folder));
+        if (problem) throw new Error(problem);
+        await sleep(350); return name;
+      },
       openUrl: async (url) => { await h.call('open_url', { url }); },
     };
   }
@@ -218,8 +243,8 @@ export class Pilot {
 function advice(p: ProviderProblem | undefined, provider: string): { text: string; page: string } {
   switch (p?.kind) {
     case 'key': return { text: 'Asku needs a working key, or a model on this computer, to think.', page: 'Model' };
-    case 'offline': return { text: provider === 'ollama' ? 'Open Ollama, then try again.' : provider === 'custom' ? 'Check that it is running, then try again.' : 'Check your internet connection, then try again.', page: 'Model' };
-    case 'missing': return { text: 'Choose another model in Settings.', page: 'Model' };
+    case 'offline': return { text: provider === 'local' ? 'Try again. If it keeps happening, choose a smaller model.' : provider === 'custom' ? 'Check that it is running, then try again.' : 'Check your internet connection, then try again.', page: 'Model' };
+    case 'missing': return { text: provider === 'local' ? 'Download it in Settings, or choose another.' : 'Choose another model in Settings.', page: 'Model' };
     case 'busy': return { text: 'Try again in a moment, or use another model.', page: 'Model' };
     case 'credit': return { text: 'Add credit with your provider, or use a model on this computer.', page: 'Model' };
     case 'refused': return { text: 'This model may not work with pictures or tools. Try one of the suggested ones.', page: 'Model' };

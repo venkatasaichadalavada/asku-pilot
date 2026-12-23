@@ -48,6 +48,8 @@ export function placeBar(w: BrowserWindow, display: Display, position: Settings[
 /** The helper speaks in points on a Mac and in physical pixels on Windows; windows are always placed in points. */
 export function toDip(x: number, y: number): { x: number; y: number } { return isMac ? { x, y } : screen.screenToDipPoint({ x, y }); }
 
+export const enginePath = () => join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'engine', isMac ? 'llama-server' : 'llama-server.exe');
+
 export const helperPath = () => {
   const name = isMac ? 'asku-helper' : 'asku-helper.exe';
   return app.isPackaged ? join(process.resourcesPath, 'helper', name) : join(app.getAppPath(), 'native', isMac ? 'mac' : 'win', 'bin', name);
