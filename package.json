@@ -26,6 +26,7 @@
     "check": "npm run typecheck && npm test",
     "package": "npm run build && electron-builder --publish never",
     "test:tasks": "node scripts/tasks.mjs && node scripts/form.mjs",
+    "pictures": "electron scripts/pictures.cjs",
     "smoke": "node scripts/smoke.mjs",
     "test:local": "node scripts/local.mjs"
   },

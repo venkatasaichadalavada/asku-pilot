@@ -2,10 +2,13 @@
 <h1 align="center">Asku Pilot</h1>
 <p align="center">Say it or type it, and Asku does it on your computer.<br>Free and open source, for macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
 
-<p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku resting, working, asking before he sends, and answering"></p>
+<p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku hearing a request, working on it, asking before he sends, and answering"></p>
 
 Asku is a small head in a glass circle at the top of your screen. Tell him what you want done and he opens the apps,
-clicks, types and scrolls for you, while you watch. He answers in text, right on the screen.
+clicks, types and scrolls for you, while you watch. He answers in text, right on the screen. His buttons slide out when you
+point at him.
+
+<p align="center"><img src="docs/images/buttons.webp" width="760" alt="Asku alone, and with his buttons for typing, the microphone, settings and hiding"></p>
 
 * **Speak or type.** Press <kbd>Control</kbd> <kbd>Space</kbd> on a Mac or <kbd>Ctrl</kbd> <kbd>Space</kbd> on Windows, and he is listening.
 * **Your model.** Use your own API key, or a model that runs on your computer and needs no internet.
@@ -17,7 +20,10 @@ clicks, types and scrolls for you, while you watch. He answers in text, right on
 * **You stay in charge.** He asks before he sends, deletes, pays, installs or changes settings. Move your mouse and he
   lets go. Press <kbd>Esc</kbd> twice and he stops.
 * **Routes.** Save a task you repeat and run it again by its name.
+* **He gets to know you.** Tell him your name or how you like things, and his work fits you. You can read and delete all of it.
 * **Yours.** Pick Asku's color, what his words sit on, where he sits and how fast he moves.
+
+<p align="center"><img src="docs/images/settings.webp" width="820" alt="Settings: the model, automations, what Asku knows about you, and his look"></p>
 
 ## Install
 
