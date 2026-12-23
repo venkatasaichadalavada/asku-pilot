@@ -90,12 +90,12 @@ export function posterScript(p: Poster): string {
     gradient(ground, mix(P.background, '#ffffff', P.animated ? 0.04 : 0.1), mix(P.background, '#000000', P.style === 'elegant' ? 0.03 : P.animated ? 0.07 : 0.16), Math.PI / 3);
     var foot = P.details ? 150 : 90, big;
     // The subject: a drawing on a disc of the second color. On a wide page it stands beside the words, else above them.
-    if (P.art) {
+    if (P.art) try {
       var side = wide ? H * 0.8 : Math.min(W * 0.78, H * (P.shape === 'square' ? 0.5 : 0.47)), ax = wide ? W * 0.77 : W / 2, ay = wide ? H / 2 : H * (P.shape === 'square' ? 0.27 : 0.28);
       if (P.style !== 'elegant') { big = layer('Disc'); fill(big, round(ax, ay, side * 0.5), P.style === 'neon' ? mix(P.accent, P.background, 0.35) : P.accent, P.style === 'neon' ? 90 : 0); shapes.push([big, 0, -18]); }
       var from = app.open(new File(P.art)), pic = from.activeLayer.duplicate(doc, ElementPlacement.PLACEATBEGINNING); from.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = doc; pic.name = 'Illustration';
       var pb = box(pic), k0 = side * 0.94 / Math.max(pb[2] - pb[0], pb[3] - pb[1]); doc.activeLayer = pic; pic.resize(k0 * 100, k0 * 100, AnchorPosition.MIDDLECENTER); pb = box(pic); pic.translate(ax - (pb[0] + pb[2]) / 2, ay - (pb[1] + pb[3]) / 2); shapes.push([pic, 0, -30]);
-    }
+    } catch (e) { P.art = ''; app.activeDocument = doc; }
     if (P.style === 'elegant') {
       var frame = layer('Frame'); fill(frame, rect(44, 44, W - 88, 3), P.accent); fill(frame, rect(44, H - 47, W - 88, 3), P.accent); fill(frame, rect(44, 44, 3, H - 88), P.accent); fill(frame, rect(W - 47, 44, 3, H - 88), P.accent);
       if (!P.art) { big = layer('Moon'); fill(big, round(W * 0.68, H * 0.27, W * 0.19), P.accent); shapes.push([big, 0, 26]); }

@@ -34,7 +34,7 @@ body[data-position=right] .side{left:auto;right:64px;flex-direction:row-reverse}
 #ask{flex:1;height:40px;border:0;background:none;outline:0;font-size:15px;user-select:text}#ask::placeholder{color:var(--on2)}
 
 /* Asku's words, right on the screen */
-.say{position:relative;margin-top:9px;max-width:380px;padding:8px 14px 9px;border-radius:16px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 8px 22px #0000002e;font-size:14px;line-height:1.4;overflow-wrap:break-word;animation:drop var(--settle);user-select:text}
+.say{position:relative;margin-top:9px;max-width:380px;padding:8px 14px 9px;border-radius:16px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 8px 22px #0000002e;font-size:13.5px;line-height:1.4;overflow-wrap:break-word;animation:drop var(--settle);user-select:text}
 .say.small{padding:4px 12px 5px;border-radius:13px;font-size:13px;font-weight:500;animation:none}.say.heard{padding:5px 13px 6px;font-size:14px;font-weight:500;text-align:center;max-width:340px;animation:none}
 .say.card{width:370px;padding:12px 15px 14px;font-size:14px}.say h3{font-size:14.5px;line-height:1.3}.say .q{color:var(--on2);font-size:13px;margin-top:3px}
 .quote{margin-top:11px;padding:11px 14px;border-radius:13px;background:var(--soft);font-size:13px;white-space:pre-line;max-height:260px;overflow:auto}
@@ -46,3 +46,8 @@ body[data-position=right] .side{left:auto;right:64px;flex-direction:row-reverse}
 /* A task that is about to start: the button fills up while the time runs. */
 .count{position:relative;overflow:hidden}.count::before{content:"";position:absolute;inset:0;background:#0000001f;transform-origin:0 50%;animation:count 10s linear both}@keyframes count{from{transform:scaleX(0)}}
 @media(prefers-reduced-motion:reduce){.count::before{display:none}}
+
+/* Short words sit in one small pill, tucked under Asku's chin like a name tag. */
+.say.small,.say.heard{z-index:2;margin-top:-2px;padding:4px 13px 5px;border-radius:15px;font-size:13px;line-height:19px;font-weight:500;max-width:330px;box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 4px 12px #0000002b}
+.say.small.has{display:flex;align-items:center;gap:9px;padding-right:5px}.halt{flex:none;width:20px;height:20px;border-radius:10px;background:var(--on);display:grid;place-items:center}.halt::before{content:"";width:7px;height:7px;border-radius:1.5px;background:var(--paper)}
+.open+.say.small,.open+.say.heard{margin-top:8px}

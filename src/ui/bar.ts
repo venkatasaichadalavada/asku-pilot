@@ -15,7 +15,7 @@ const mic = () => button('mic', s.listening ? 'Stop listening' : 'Speak', I.mic,
 function words(): string {
   if (s.listening && s.heard) return `<div class="say heard">${esc(s.heard)}</div>`;
   switch (s.mode) {
-    case 'work': return `<div class="say small">${esc(s.status || 'Working')}${dots}</div>`;
+    case 'work': return `<div class="say small has"><span>${esc(s.status || 'Working')}${dots}</span><button class="halt" data-act="stop" aria-label="Stop" title="Stop"></button></div>`;
     case 'paused': return `<div class="say"><p>You have control. I’ll wait.</p><div class="row"><button class="b p" data-act="resume">Continue</button><button class="b" data-act="stop">Stop here</button></div></div>`;
     case 'approve': {
       const a = s.approval!;
