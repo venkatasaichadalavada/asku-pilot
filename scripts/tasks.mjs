@@ -46,11 +46,12 @@ try {
   };
   await say('save my name'); await sleep(350); await bar.picture('31-working'); await overlay.picture('32-pointer');
   check('fills a form and presses Save', await sees(/Saved as Maya Chen/, 9000), `${Math.round(performance.now() - took.at(-1))} ms, ${await said()}`); await bar.picture('33-reply');
-  if (!/Asku Test Bench/.test(screenText)) console.log(`note  the screen the model saw: ${screenText.slice(0, 700)}`);
+  const seen = () => { if (/did not|unsent/.test(plan.at(-1)())) console.log(`note  what the model was told: ${screenText.slice(0, 900)}`); };
+  seen();
 
   await say('send it'); check('stops before sending', await sees(/\bSend\b[\s\S]*Don’t/, 6000), await said()); await bar.picture('34-approve');
   await bar.run('document.querySelector("[data-act=no]").click()'); check('a no leaves it unsent', await sees(/Left unsent/, 6000), await said());
-  await say('send it'); await sees(/\bSend\b[\s\S]*Don’t/, 6000); await bar.run('document.querySelector("[data-act=yes]").click()'); check('a yes sends it', await sees(/^Sent\./, 6000), await said());
+  await say('send it'); await sees(/\bSend\b[\s\S]*Don’t/, 6000); await bar.run('document.querySelector("[data-act=yes]").click()'); check('a yes sends it', await sees(/^Sent\./, 6000), await said()); seen();
 
   await say('which one'); check('asks a question', await sees(/Which list/, 6000)); await bar.picture('35-ask');
   await bar.run('document.querySelector("[data-answer=Home]").click()'); check('uses the answer', await sees(/picked Home/, 6000), await said());
