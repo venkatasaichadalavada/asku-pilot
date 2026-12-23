@@ -150,14 +150,17 @@ export const cartOpen = (window: string, title: string): boolean => /\b(?:cart|b
 export const emptyCart = (elements: Seen[]): boolean => elements.some((e) => /\b(?:cart|basket|bag) is (?:currently |still )?empty\b|\b(?:no|0) items in (?:your )?(?:shopping )?(?:cart|basket|bag)\b/i.test(e.name));
 /** A shop that took the order at once, without a last question. */
 export const ordered = (window: string, elements: Seen[]): boolean => [window, ...elements.map((e) => e.name)].some((t) => /\bthank(?: you|s) for (?:your|the) (?:order|purchase)\b|\b(?:your )?order (?:has been |is |was )?(?:placed|confirmed|complete)\b|\border confirmation\b/i.test(t));
+/** Narrower than this, a button has no room for its words. */
+const wide = 80;
 const gone = /^(?:(?:this (?:item|product) is )?(?:currently |temporarily )?(?:sold out|out of stock|unavailable)|notify me(?: when.*)?)\W*$/i;
 /** The button that puts this very thing in the cart. The ones beside other products carry their names. `sold` when the shop says there is none. */
 export function toAdd<T extends Seen & { enabled?: boolean }>(title: string, elements: T[], /** The page had its time, so a small one that stands alone may be it. */ late = true): { add?: T; sold: boolean } {
   const bits = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], own = new Set(bits(title)), all = elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && addButton.test(e.name.trim()));
   const fit = all.filter((e) => { const rest = bits(e.name.replace(/^.*?\b(?:cart|basket|bag|trolley)\b/i, '')).filter((x) => /\p{L}{2}/u.test(x) && !/^(?:for|now|at|the|shipping|delivery|pickup|online|quantity|qty|price|current|usd)$/.test(x)); return !rest.length || rest.filter((x) => own.has(x)).length >= rest.length * 0.6; });
   // The same words stand under everything the shop recommends, in rows of small ones.
-  const alone = fit.filter((e) => !fit.some((x) => x !== e && Math.abs(x.rect[1] - e.rect[1]) < 12 && Math.abs(x.rect[2] - e.rect[2]) < 12)), big = alone.filter((e) => e.rect[2] >= 150 || e.rect[3] >= 40).sort((a, b) => a.rect[1] - b.rect[1])[0];
-  return { add: big ?? (late && fit.length === 1 ? fit[0] : undefined), sold: elements.some((e) => e.role === 'button' && gone.test(e.name.trim()) || e.role === 'text' && /^currently unavailable\W*$/i.test(e.name.trim())) };
+  const alone = fit.filter((e) => !fit.some((x) => x !== e && Math.abs(x.rect[1] - e.rect[1]) < 12 && Math.abs(x.rect[2] - e.rect[2]) < 12)), top = (l: T[]) => l.sort((a, b) => a.rect[1] - b.rect[1])[0], big = top(alone.filter((e) => e.rect[2] >= 150)) ?? top(alone.filter((e) => e.rect[3] >= 40 && e.rect[2] >= wide));
+  // A round one with only a picture belongs to something the shop suggests beside it, such as the bulbs for a lamp.
+  return { add: big ?? (late && fit.length === 1 && fit[0]!.rect[2] >= wide ? fit[0] : undefined), sold: elements.some((e) => e.role === 'button' && gone.test(e.name.trim()) || e.role === 'text' && /^currently unavailable\W*$/i.test(e.name.trim())) };
 }
 /** What a filtered page may be said to show: only what this shop's address really asks for. */
 export function shows(w: Pick<Wanted, 'shop' | 'store' | 'what' | 'min' | 'max' | 'stars'>): string {
@@ -183,6 +186,13 @@ export function onBadge(elements: Seen[]): number | null { for (const e of eleme
 export function inCart(elements: Seen[]): number | null { let most: number | null = null; for (const e of elements) { if (/\bsaved?\b|\blater\b|\bwish ?list\b/i.test(e.name)) continue; const m = /\((\d{1,3}) items?\)|^(?:your )?cart,? (?:has |contains |with )?(\d{1,3}) items?\b|\b(\d{1,3}) items? in (?:your )?(?:shopping )?cart\b|^items? \((\d{1,3})\)/i.exec(e.name); if (m) most = Math.max(most ?? 0, Number(m.slice(1).find(Boolean))); } return most; }
 /** Whether this very product stands there: most of the first words of its name do, in one place. */
 export function stands(title: string, elements: Seen[]): boolean { const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []), want = [...new Set(bits(title).slice(0, 8))]; return want.length > 0 && elements.some((e) => { const have = new Set(bits(e.name)); return want.filter((x) => have.has(x)).length >= Math.max(1, Math.ceil(want.length * 0.75)); }); }
+/** What is in the page itself. The names of open tabs say nothing about it: the product's own page may still be open in one. */
+export function onPage<T extends Seen>(elements: T[]): T[] {
+  const tabs = elements.filter((e) => e.role === 'tab'), field = elements.filter((e) => e.role === 'textfield' && /address|search bar|smart search|location|url/i.test(e.name)).sort((a, b) => a.rect[1] - b.rect[1])[0], end = field ? field.rect[1] + field.rect[3] + 48 : -Infinity;
+  return elements.filter((e) => { const y = e.rect[1] + e.rect[3] / 2; return e.role !== 'tab' && y > end && !tabs.some((t) => t.rect[3] < 60 && y >= t.rect[1] && y <= t.rect[1] + t.rect[3]); });
+}
+/** Whether a cart really holds this product. Its name may stand there in two lines, one under the other. */
+export const inBag = (title: string, elements: Seen[]): boolean => { const l = onPage(elements); return stands(title, l) || stands(title, l.map((e) => ({ ...e, name: l.filter((x) => Math.abs(x.rect[0] - e.rect[0]) <= 12 && x.rect[1] >= e.rect[1] && x.rect[1] - e.rect[1] <= 60).map((x) => x.name).join(' ') }))); };
 /** Whether an offer keeps to what they said about price and stars. The shop's own filter lets some through. */
 export const within = (w: Pick<Wanted, 'min' | 'max' | 'stars' | 'must'>, o: Offer): boolean => (!w.must || o.said || o.title.toLowerCase().replace(/-/g, ' ').includes(w.must)) && (w.max === undefined || o.price !== null && o.price <= w.max) && (w.min === undefined || o.price !== null && o.price >= w.min) && (w.stars === undefined || o.rating !== null && o.rating >= w.stars);
 

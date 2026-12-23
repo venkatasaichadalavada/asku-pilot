@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addButton, alike, best, checkoutButton, inCart, toAdd, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
+import { addButton, alike, best, checkoutButton, inBag, inCart, toAdd, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
 
 const brief = (t: string) => { const w = wanted(t); return w && [w.shop, w.what.toLowerCase(), w.by].join('|'); };
 test('which shop, what, and what decides', () => {
@@ -87,6 +87,16 @@ test('the cart button of the page itself, not one under what is recommended', ()
   const b = (id: number, x: number, y: number, w: number, h = 32) => ({ ...el(id, 'button', 'Add to cart', x, y, w, h), enabled: true }), row = [0, 1, 2, 3].map((i) => b(10 + i, 60 + i * 134, 900, 82));
   assert.equal(toAdd('Orbit Watch', [...row, b(1, 780, 420, 330, 48)]).add?.id, 1); assert.equal(toAdd('Orbit Watch', row).add?.id, undefined); assert.equal(toAdd('Orbit Watch', [b(2, 500, 400, 110)]).add?.id, 2); assert.equal(toAdd('Orbit Watch', [] as typeof row).add?.id, undefined);
   assert.match(decodeURIComponent(wanted('find headphones between 50 and 100 on best buy')!.url), /qp=currentprice_facet=Price~50 to 100/); assert.match(decodeURIComponent(wanted('find an open box macbook on best buy')!.url), /condition_facet=Condition~Open-Box/);
+});
+
+test('bulbs beside a lamp are not the lamp, and an open tab is not the cart', () => {
+  // As on the page of a lamp: a round button for the bulbs stands above the real one, and both say "Add to bag".
+  const bulbs = { ...el(1, 'button', 'Add to bag', 919, 630, 40, 40), enabled: true }, real = { ...el(2, 'button', 'Add to bag', 775, 836, 201, 56), enabled: true };
+  assert.equal(toAdd('Vela Desk lamp, gray-green', [bulbs, real]).add?.id, 2); assert.equal(toAdd('Vela Desk lamp, gray-green', [bulbs]).add, undefined);
+  const top = [{ ...el(3, 'textfield', 'smart search field', 500, 40, 700, 28), value: 'shop.example' }, el(4, 'tab', 'Vela Desk lamp, gray-green - Shop', 600, 88, 300, 28), el(5, 'button', 'Vela Desk lamp, gray-green - Shop', 600, 88, 300, 28)], bag = (a: string, b: string) => [...top, el(6, 'text', a, 240, 520, 100, 20), el(7, 'text', b, 240, 542, 260, 20)];
+  assert.ok(!inBag('Vela Desk lamp, gray-green', bag('SOLA', 'LED bulb E12 450 lumen, 2 pack'))); assert.ok(inBag('Vela Desk lamp, gray-green', bag('VELA', 'Desk lamp, gray-green')));
+  // Two different things side by side don't add up to one.
+  assert.ok(!inBag('Vela Desk lamp, gray-green', [...top, el(6, 'text', 'Vela', 240, 520, 100, 20), el(7, 'text', 'Desk lamp', 240, 900, 260, 20)]));
 });
 
 test('a watch is no case, and Best Buy has a search of its own', () => {
