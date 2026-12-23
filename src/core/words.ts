@@ -126,3 +126,16 @@ export function respell(text: string): { text: string; learned: Word[] } {
   }
   return { text: out.join(''), learned: learned.filter((w) => low(w.heard) !== low(w.means)) };
 }
+
+/** What dictation and quick fingers make of the words of a command. */
+const slips: [RegExp, string][] = [
+  [/\b(?:skreen|screan|scren|sceen)\b/gi, 'screen'], [/\bscrol\b/gi, 'scroll'], [/^(\W*)(?:opan|opn|oepn|opne)\b/i, '$1open'], [/^(\W*)(?:serch|seach|sarch)\b/i, '$1search'], [/\b(go|switch|move|skip|jump|scroll) too (?=(?:the|my|tab)\b)/gi, '$1 to '],
+  [/\ban other\b/gi, 'another'], [/\bgimme\b/gi, 'give me'], [/\bflip kart\b/gi, 'flipkart'], [/\b(?:g|gee) mail\b/gi, 'gmail'], [/\bface book\b/gi, 'facebook'], [/\binsta gram\b/gi, 'instagram'], [/\byou tube\b/gi, 'youtube'], [/\bwhat['’]s ?app\b(?! store)/gi, 'whatsapp'], [/\btask manger\b/gi, 'task manager'], [/\bchat g p t\b/gi, 'chatgpt'],
+];
+export const repaired = (s: string): string => slips.reduce((t, [r, to]) => t.replace(r, to), s);
+
+const unsay = '(?:no|nope|nah|wait|sorry|oops|actually|rather|hang on|hold on|scratch that|i mean|i meant)', back = new RegExp(`^(.*?\\S)[,. ]+(${unsay}(?:[,. ]+${unsay})*)[,. ]+(\\S.*)$`, 'i');
+/** "Open Chrome, no sorry, Safari": what came before the change of mind, how sure that is, and what is meant instead. */
+export function takenBack(s: string): { before: string; sure: boolean; after: string } | null {
+  const m = back.exec(s.trim()); return m && m[1]!.trim().includes(' ') || m && /^(?:minimi[sz]e|maximi[sz]e|mute|pause|play|undo|refresh)$/i.test(m[1]!) ? { before: m![1]!, sure: /\s/.test(m![2]!), after: m![3]! } : null;
+}

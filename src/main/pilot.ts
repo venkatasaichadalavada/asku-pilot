@@ -986,7 +986,7 @@ export class Pilot {
   }
   /** "Sort by price" and "only under $50" on a shop's results that are open: the shop's own sorting, by its address. */
   private async refine(words: string, mine: string): Promise<boolean> {
-    if (words.length > 90 || !/^\W*(?:\w+ ){0,3}?(?:sort|order|arrange|filter|show|put|find|give|keep|see|set|only|just)\b/i.test(words) || !/\d|price|cheap|expensive|rat(?:ed|ing)|review|popular|sell|new|cost/i.test(words)) return false;
+    if (words.length > 90 || !/^\W*(?:\w+ ){0,3}?(?:sort|order|arrange|filter|show|put|find|give|keep|see|set|only|just|cheapest|lowest|highest|newest|between|under|below|over|above|less|more|up to|at (?:most|least))\b/i.test(words) || !/\d|price|cheap|expensive|rat(?:ed|ing)|review|popular|sell|new|cost/i.test(words)) return false;
     try {
       const site = siteInFront(await this.stillInFront()); if (!site || !Object.hasOwn(shopName, site)) return false; const shop = site as Shop, started = Date.now();
       const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), bar = addressOf(shot.elements);

@@ -57,15 +57,15 @@ const sum = (n: string, unit = '') => Math.round(Number(n.replace(/,/g, '')) * (
 /** Takes "under $50" and "with 4 stars and up" out of a sentence. */
 function bounds(s: string): { left: string; min?: number; max?: number; stars?: number } {
   const b: { left: string; min?: number; max?: number; stars?: number } = { left: s }; let m: RegExpExecArray | null;
-  if ((m = between.exec(b.left))) { b.min = sum(m[1]!, m[2]); b.max = sum(m[3]!, m[4]); b.left = b.left.replace(m[0], ''); }
-  if ((m = under.exec(b.left))) { b.max = sum(m[1]!, m[2]); b.left = b.left.replace(m[0], ''); }
-  if ((m = starry.exec(b.left)) && /stars?|rat(?:ed|ing)|reviews?/i.test(m[0])) { b.stars = Number(m[1]); b.left = b.left.replace(m[0], ''); }
-  if ((m = over.exec(b.left))) { b.min = sum(m[1]!, m[2]); b.left = b.left.replace(m[0], ''); }
+  if ((m = between.exec(b.left))) { b.min = sum(m[1]!, m[2]); b.max = sum(m[3]!, m[4]); b.left = b.left.replace(m[0], ' '); }
+  if ((m = under.exec(b.left))) { b.max = sum(m[1]!, m[2]); b.left = b.left.replace(m[0], ' '); }
+  if ((m = starry.exec(b.left)) && /stars?|rat(?:ed|ing)|reviews?/i.test(m[0])) { b.stars = Number(m[1]); b.left = b.left.replace(m[0], ' '); }
+  if ((m = over.exec(b.left))) { b.min = sum(m[1]!, m[2]); b.left = b.left.replace(m[0], ' '); }
   b.left = b.left.replace(/\s+/g, ' ').trim(); return b;
 }
 const unread = /\b(?:under|below|less than|within|over|above|more than|between|cheaper than) (?:a |the )?(?:rs\.? ?|[$₹£] ?)?(?:\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)\b)/i;
 /** "My order", "order history": not something to buy. A number in front would be a wrong amount in the cart. */
-const notGoods = /^(?:(?:my|the|our)? ?(?:last|previous|past|recent|same|old|usual|status|history|number|details|tracking|orders?|again|back|now)\b|my\b|\d+ (?!inch|gb|tb|mm|cm|in\b|ft|w\b|watt|pack|piece|k\b|port)|(?:two|three|four|five|six|seven|eight|nine|ten|some more|more|first|second|third)\b)/i;
+const notGoods = /^(?:(?:these|those|this|that|her|him|them|us|mom|dad|someone|somebody|something|everyone|everything|time)\b|(?:my|the|our)? ?(?:last|previous|past|recent|same|old|usual|status|history|number|details|tracking|orders?|again|back|now)\b|my\b|\d+ (?!inch|gb|tb|mm|cm|in\b|ft|w\b|watt|pack|piece|k\b|port)|(?:two|three|four|five|six|seven|eight|nine|ten|some more|more|first|second|third)\b)/i;
 const vague = /^(?:it|this|that|these|those|them|one|ones|thing|things|items?|products?|something|anything|stuff|deals?|options?)\b(?: (?:here|there))?$/i;
 
 /** "…on Target", "…from nike.com": a shop beside the six. A name nobody knows counts only when something is to be bought there. */
@@ -128,12 +128,12 @@ export function refined(words: string, shop: Shop, address: string): { url: stri
   let url: URL; try { url = new URL(/^https?:/i.test(address) ? address : `https://${address}`); } catch { return null; }
   if (![...url.searchParams.keys()].some((k) => ['k', 'q', '_nkw', 'st'].includes(k))) return null;
   const s = words.trim().toLowerCase().replace(/[.!?…]+$/, '').replace(/^(?:(?:hey|ok|okay|asku|also|now|please|can you|could you|just)[, ]+)+/, '').replace(/ (?:please|now|for me)$/, '');
-  const order = /^(?:sort|order|arrange|filter)(?: (?:it|them|this|these|the results?))?(?: by| from| with| to)?(?: the)? (.+)$/.exec(s)?.[1] ?? /^(?:show|put)(?: me)?(?: the)? (.+?)(?: ones?)? first$/.exec(s)?.[1];
+  const order = /^(?:sort|order|arrange|filter)(?: (?:it|them|this|these|the results?))?(?: by| from| with| to)?(?: the)? (.+)$/.exec(s)?.[1] ?? /^(?:(?:show|put)(?: me)? )?(?:the )?(.+?)(?: ones?)? first$/.exec(s)?.[1];
   if (order) {
     const by = /high(?:est)?(?: price)? to low|expensive|price.*(?:high(?:est)? (?:first|to)|descending)|highest price/.test(order) ? 'dear' : /price|cheap|low(?:est)? to high|cost/.test(order) ? 'price' : /rating|rated|reviews?\b.*(?:best|average|customer)|(?:best|average|customer|top) reviews?|stars?/.test(order) ? 'rating' : /review|popular|best ?sell/.test(order) ? 'reviews' : /new/.test(order) ? 'new' : null;
     if (by && !/\d/.test(order)) return { url: sorted(shop, url.href, { by }), said: by === 'price' ? 'Lowest price first' : by === 'dear' ? 'Highest price first' : by === 'rating' ? shop === 'flipkart' || shop === 'ebay' ? 'Best matches first' : 'Best rated first' : by === 'reviews' ? 'Most popular first' : 'Newest first' };
   }
-  const only = /^(?:(?:show|filter|find|give|keep|see|set)(?: me)?(?: (?:it|them|the results?|the price|results|by price|only|just|the ones|ones|items|products|to|by))*|only|just) (.+)$/.exec(s)?.[1]; if (!only) return null;
+  const only = /^(?:(?:show|filter|find|give|keep|see|set)(?: me)?(?: (?:it|them|the results?|the price|results|by price|only|just|the ones|ones|items|products|to|by))*|only|just) (.+)$/.exec(s)?.[1] ?? /^(?:(?:priced? )?(?:between|under|below|over|above|less than|more than|up to|at most|at least|cheaper than) [$₹£]?\d.*)$/.exec(s)?.[0]; if (!only) return null;
   const b = bounds(` ${only.replace(/^(?=[$₹£]?\d[\d,.]*k? ?(?:to|-) ?[$₹£]?\d)/, 'between ')}`); if (b.left.replace(/^(?:the )?(?:ones?|items?|products?|things?)$/, '') || b.min === undefined && b.max === undefined) return null;
   const coin = shop === 'flipkart' || shop === 'amazon.in' ? '₹' : '$', n = (v: number) => coin + v.toLocaleString('en-US');
   return { url: sorted(shop, url.href, b), said: b.min !== undefined && b.max !== undefined ? `Only ${n(b.min)} to ${n(b.max)}` : b.max !== undefined ? `Only up to ${n(b.max)}` : `Only from ${n(b.min!)}` };

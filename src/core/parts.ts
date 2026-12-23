@@ -5,6 +5,7 @@
  */
 import { at, moment } from './moments.ts';
 import { windowWish } from './windows.ts';
+import { takenBack } from './words.ts';
 import type { LogEntry } from './types.ts';
 
 const polite = /^(?:(?:hey|hi|ok|okay|alright|so|well|yes|asku|and|then|also|now|next|after that|please|pls|kindly|just|simply|again|do one thing|one thing|(?:can|could|will|would) (?:you|u|i)|you can|i (?:want|need|would like)(?: you)? to|i said|go ahead and|let['’]?s|in (?:that|there|it)|from there|there)[, ]+)+/i;
@@ -44,6 +45,7 @@ const inside = (s: string) => polished(s.replace(re(`^(?:open|launch|start|go to
 function meets(left: string, right: string): boolean {
   const l = polished(left), r = polished(right);
   if (!begins.test(l) || !begins.test(r) || leans.test(r)) return false;
+  if (/^quit \w+ing$/i.test(l)) return false;
   // "Copy and paste", "open and close": two verbs without anything between them are one expression.
   if (/^\S+$/.test(l) && !/^(?:minimi[sz]e|maximi[sz]e|mute|unmute|pause|play|stop|save|undo|redo|refresh|reload|fullscreen)$/i.test(l)) return false;
   // An app and what is made in it are one job: the page has to be there before the first word.
@@ -100,6 +102,8 @@ export function parts(words: string): string[] {
 function split(words: string): string[] {
   const text = words.trim().replace(/\s+/g, ' ').replace(/[.!?…]+$/, ''), whole = [words.trim()];
   if (!text || text.length > 300 || /\n/.test(words.trim())) return whole;
+  // "Open Chrome, no wait, close it": taken apart, the half they took back would be done.
+  const back = takenBack(text); if (back && begins.test(polished(back.before)) && (back.sure || begins.test(polished(back.after)))) return whole;
   const there = scene(text); if (there) { const list = [there[0] && split(there[0]), polished(there[1]), there[2] && split(there[2])].flat().filter(Boolean); return list.length > 8 ? whole : list; }
   if (depends.test(text) || /^(?:how|why|what|where|who|which|is|are|do|does|did|should|show me how|teach|tell me)\b/i.test(polished(text))) return whole;
   return pieces(text, whole);

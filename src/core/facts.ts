@@ -57,15 +57,17 @@ function dates(s: string, now: Date): string | null {
   return null;
 }
 
+/** "Twenty five" as 25, for sums that were said and not typed. */
+const digits = (s: string) => s.replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\b/g, (_, t: string, o?: string) => String((['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'].indexOf(t) + 2) * 10 + (o ? counts.indexOf(o) : 0))).replace(/\b(?:a |one )?hundred\b(?! (?:and|\d))/g, '100').replace(new RegExp(`\\b(${counts.slice(2).join('|')})\\b(?= percent)`, 'g'), (w) => String(counts.indexOf(w)));
 function sums(raw: string): string | null {
   // "85 dollars" and "$85" are 85 here. The currency was theirs, so it is not said again.
-  const s = raw.replace(/[$₹€£](?=\d)/g, '').replace(/(\d) ?(?:dollars?|bucks|rupees|rs|euros?)\b/g, '$1'), pc = '(\\d+(?:\\.\\d+)?) percent', D = '(\\d[\\d,]*(?:\\.\\d+)?)', v = (x: string | undefined) => amount(x ?? '');
+  const s = digits(raw).replace(/[$₹€£](?=\d)/g, '').replace(/(\d) ?(?:dollars?|bucks|rupees|rs|euros?)\b/g, '$1'), pc = '(\\d+(?:\\.\\d+)?) percent', D = '(\\d[\\d,]*(?:\\.\\d+)?)', v = (x: string | undefined) => amount(x ?? '');
   let m: RegExpExecArray | null;
   if ((m = new RegExp(`^(?:can you )?(?:split|divide|share) (?:(?:a|the|my|our) )?(?:(?:bill|check|cost|total|amount)(?: of)? )?${D} (?:equally |evenly )?(?:(?:between|among|amongst|by|for|into) )?${N}(?: of us| people| persons| friends| ways| guys| roommates| kids)?(?: equally| evenly)?(?: (?:with|plus|and)(?: an?)? ${pc} tip)?$`).exec(s)) && /between|among| ways| people| friends|bill|check|roommates|of us/.test(s)) {
     const total = v(m[1]), n = v(m[2]), tip = Number(m[3] ?? 0), all = total * (1 + tip / 100); if (n < 2 || !Number.isInteger(n)) return null;
     return `**${money(all / n)} each**, for ${show(n)} people.${tip ? ` With the ${show(tip)}% tip the total is ${money(all)}.` : ''}`;
   }
-  if ((m = new RegExp(`^(?:what is |whats |calculate |how much is )?(?:an? |the )?${pc} (tip|gst|tax|vat|discount|off) (?:on |of |off |for |from )?(?:an? |the )?(?:bill of )?${D}$`).exec(s)) || (m = new RegExp(`^(?:how much is |whats |what is )?(?:an? |the )?(tip) on ${D} at ${pc}$`).exec(s))) {
+  if ((m = new RegExp(`^(?:what is |whats |calculate |how much is |add )?(?:an? |the )?${pc} (tip|gst|tax|vat|discount|off) (?:on |of |off |for |from |to )?(?:an? |the )?(?:bill of )?${D}$`).exec(s)) || (m = new RegExp(`^(?:how much is |whats |what is )?(?:an? |the )?(tip) on ${D} at ${pc}$`).exec(s))) {
     const turned = m[1] === 'tip', rate = v(turned ? m[3] : m[1]), base = v(turned ? m[2] : m[3]), part = base * rate / 100, less = /off|discount/.test(m[2]!); return `${show(rate)}% of ${show(base)} is ${money(part)}. ${less ? 'You pay' : 'Together that is'} **${money(less ? base - part : base + part)}**.`;
   }
   if ((m = new RegExp(`^(?:how much (?:should i |do i |to )?tip|whats a (?:good|normal) tip|what is a (?:good|normal) tip) (?:on|for) (?:an? )?(?:bill of )?${D}$`).exec(s))) { const b = v(m[1]); return `On ${show(b)}: 15% is ${money(b * 0.15)}, 18% is ${money(b * 0.18)} and **20% is ${money(b * 0.2)}**.`; }
@@ -73,6 +75,8 @@ function sums(raw: string): string | null {
   if ((m = new RegExp(`^(?:what|which) (?:percent|percentage) of ${D} is ${D}$`).exec(s))) return v(m[1]) ? `**${show(v(m[2]) / v(m[1]) * 100)}%**` : null;
   if ((m = new RegExp(`^(increase|decrease|reduce) ${D} by ${pc}$`).exec(s))) return `**${show(v(m[2]) * (1 + (m[1] === 'increase' ? 1 : -1) * v(m[3]) / 100))}**`;
   const ask = '(?:what is |whats |calculate |find )?(?:the )?';
+  if ((m = new RegExp(`^${ask}${D} (plus|minus) ${pc}$`).exec(s))) return `**${show(v(m[1]) * (1 + (m[2] === 'plus' ? 1 : -1) * Number(m[3]) / 100))}**`;
+  if ((m = new RegExp(`^${ask}${pc} of ${D}$`).exec(s)) && digits(raw) !== raw) return `**${show(Number(m[1]) * v(m[2]) / 100)}**`;
   if ((m = new RegExp(`^${ask}(square|cube) root of ${D}$`).exec(s))) return `**${show(m[1] === 'square' ? Math.sqrt(v(m[2])) : Math.cbrt(v(m[2])), 4)}**`;
   if ((m = new RegExp(`^${ask}${D} (squared|cubed)$`).exec(s))) return `**${show(v(m[1]) ** (m[2] === 'squared' ? 2 : 3))}**`;
   if ((m = new RegExp(`^${ask}(half|double|a third|a quarter) (?:of )?${D}$`).exec(s))) return `**${show(v(m[2]) * ({ half: 1 / 2, double: 2, 'a third': 1 / 3, 'a quarter': 1 / 4 }[m[1]!]!))}**`;

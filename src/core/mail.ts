@@ -39,7 +39,7 @@ export function mailSearch(words: string, now: Date): string | null {
   const to = /\bto (.+?)$/.exec(rest.trim()); if (to) rest = rest.trim().slice(0, -to[0].length);
   // "Amazon emails", "the invoice mail": what stands before the word is what to look for.
   const left = rest.replace(new RegExp(`\\b${mails}\\b`, 'g'), ' ').replace(/\b(?:all|any|the|my|that|which|i|got|received|have|latest|recent|new|of|with|and|a|an|me|are|is|were|was|there)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  const say = (t: string) => t.trim().replace(/^(?:the|my|a|an) /, ''), quote = (t: string) => (/\s/.test(say(t)) ? `(${say(t)})` : say(t));
+  const say = (t: string) => t.trim().replace(/^(?:the|my|a|an) /, '').replace(/^(?:words?|phrase) (?=\S)/, ''), quote = (t: string) => (/\s/.test(say(t)) ? `(${say(t)})` : say(t));
   if (from && /\b(?:it|this|that|him|her|them|someone|anyone)\b/.test(from[1]!) || left.split(' ').length > 5) return null;
   if (from) parts.unshift(`from:${quote(from[1]!)}`); if (to) parts.push(`to:${quote(to[1]!)}`); if (about) parts.push(say(about[1]!)); if (left) parts.push(left);
   return parts.length ? parts.join(' ') : null;

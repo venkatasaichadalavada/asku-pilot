@@ -9,6 +9,11 @@ export const canKeep = (fact: string) => !!fact.trim() && fact.length <= 200 && 
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const name = (s: string) => s.trim().split(/\s+/).map(cap).join(' ');
 
+/** A question or a wish behind the statement: "I use Excel a lot, teach me pivot tables". */
+const asks = /\b(?:(?:is|are) (?:this|that|there|it|these|those)|how (?:do|can|to|should|much|many)|what (?:do|can|should|is|are)|why|where (?:do|can|is)|(?:can|could|should|would|do) (?:i|you|we)|help|(?:show|teach|make|give|tell|find|get|send|write|book|suggest|recommend|explain|draft|remind|reply(?: to)?|open|play|order|fix|change|delete|remove|stop|cancel|call|text|email|plan) (?:me|him|her|them|us|it|an?|the|my|this|that|some|something))\b/i;
+/** Said about what is on the screen, to somebody else, or only about now. "I love this song" is nothing to keep. */
+const passing = /^i (?:\w+ |do not |don't )?(?:like|love|hate|prefer|use|work with|live|want) (?:how|this|that|it|these|those|them|you|him|her|the)\b|\b(?:me|you|it)$|\btoo (?:much|many)\b|\b(?:can'?t|cannot|won'?t|anymore|right now|today|tonight|tomorrow|at the moment|sick|broken|missing|lost|late)\b|^my (?!favou?rite)[\w ]+? (?:is|are) (?!called|named)\w+ing (?:me|us|for|in|out|up|to|at|the|a)\b/i;
+
 /**
  * A plain statement about themselves, kept without a model: "my name is Maya", "I prefer short emails", "remember that
  * I work from home". Anything with a task in it is left to the model, which has a tool for the same thing.
@@ -19,7 +24,8 @@ export function readFact(words: string): { fact: string; reply: string } | null 
   let m = /^(?:my name is|my name's|call me|i am called)\s+([\p{L}][\p{L}'-]*(?: [\p{L}][\p{L}'-]*)?)$/iu.exec(t);
   if (m) return { fact: `Their name is ${name(m[1]!)}`, reply: `Nice to meet you, ${name(m[1]!)}.` };
   m = /^(?:remember|don't forget|keep in mind)(?: that)?\s+(.{4,})$/i.exec(t);
-  if (m && !/^(?:to|this|it|me)\b/i.test(m[1]!)) return { fact: about(m[1]!), reply: 'Got it. I’ll remember that.' };
+  if (m && !/^(?:to|this|it|me)\b/i.test(m[1]!) && !asks.test(m[1]!) && (/\bthat\s/i.test(t) || /\b(?:is|are|am|was|i'm|has|have|(?:i|we|he|she|they|my \w+) \w+)\b/i.test(m[1]!))) return { fact: about(m[1]!), reply: 'Got it. I’ll remember that.' };
+  if (asks.test(t) || passing.test(t)) return null;
   if (/^i (?:always |usually |really |mostly |don't |do not |never )?(?:like|love|prefer|hate|use|live|work|study|speak|eat|drink|am a|am an)\b/i.test(t) || /^my (?:favou?rite|job|work|wife|husband|son|daughter|dog|cat|birthday|city|home|company|team|boss|school|college|university)\b.* (?:is|are) /i.test(t)) return { fact: about(t), reply: 'Got it. I’ll keep that in mind.' };
   return null;
 }

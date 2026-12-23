@@ -1,5 +1,6 @@
 import type { Known, Quick } from './instant.ts';
 import { browsers } from './sites.ts';
+import { repaired } from './words.ts';
 
 /**
  * Everyday commands, understood from what is meant and not from one exact phrase: tabs, pages, videos, volume.
@@ -13,7 +14,7 @@ const after = / (?:please|pls|now|right now|for me|quickly|fast|asap|immediately
 
 /** The command itself, without greetings, politeness and fillers, in small letters and American spelling. */
 export function core(words: string): string {
-  let s = words.toLowerCase().replace(/[’‘]/g, "'").replace(/%/g, ' percent').replace(/[.,!?…;:"“”]+(?=\s|$)/g, ' ').replace(/(m(?:in|ax)im)ise/g, '$1ize').replace(/\bcentre\b/g, 'center').replace(/\s+/g, ' ').trim();
+  let s = repaired(words).toLowerCase().replace(/[’‘]/g, "'").replace(/%/g, ' percent').replace(/[.,!?…;:"“”]+(?=\s|$)/g, ' ').replace(/(m(?:in|ax)im)ise/g, '$1ize').replace(/\bcentre\b/g, 'center').replace(/\s+/g, ' ').trim();
   for (let was = ''; was !== s; ) { was = s; s = s.replace(before, '').replace(after, '').trim(); }
   return s;
 }
@@ -32,7 +33,7 @@ const names: [RegExp, RegExp][] = [
 ];
 const named = '(?:brave?|breve|rave|bre?a?k ?out|brake ?out|google chrome|chrome|crome|krome|safari|firefox|microsoft edge|edge|arc)';
 const count: Record<string, number> = { one: 1, first: 1, '1st': 1, two: 2, second: 2, '2nd': 2, to: 2, too: 2, three: 3, third: 3, '3rd': 3, four: 4, fourth: 4, '4th': 4, for: 4, five: 5, fifth: 5, '5th': 5, six: 6, sixth: 6, '6th': 6, seven: 7, seventh: 7, '7th': 7, eight: 8, eighth: 8, '8th': 8 };
-const tens: Record<string, number> = { ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60 };
+const tens: Record<string, number> = { ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100 };
 const num = (w: string) => (/^\d+$/.test(w) ? Number(w) : count[w] ?? tens[w] ?? NaN);
 const tubeOf = (k: Known) => k.site === 'youtube';
 const film = '(?:video|trailer|movie|film|clip|song|episode|teaser|short)';
@@ -72,13 +73,13 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (/^(?:go|move|take me) (?:one page )?forward(?: one page)?$/.test(t)) return key(k.mac ? 'cmd+]' : 'alt+right', 'Went forward');
   if (/^(?:refresh|reload)(?: (?:it|page|tab|website|web page|webpage|site|browser))?(?: again)?$/.test(t)) return key(`${c}+r`, 'Refreshed');
   if ((m = /^(?:(?:go|scroll|jump|move|take me|get)(?: all way)?(?: back)?(?: (?:up|down))? to (?:very )?)?(top|bottom|end)(?: of (?:page|screen|website|site|article|document))?$/.exec(t)) && t.includes(' ')) { const up = m[1] === 'top'; return key(k.mac ? (up ? 'cmd+up' : 'cmd+down') : up ? 'ctrl+home' : 'ctrl+end', up ? 'At the top' : 'At the bottom'); }
-  if ((m = /^scroll all way (up|down)$/.exec(t))) return key(k.mac ? `cmd+${m[1]}` : m[1] === 'up' ? 'ctrl+home' : 'ctrl+end', m[1] === 'up' ? 'At the top' : 'At the bottom');
-  if ((m = /^(?:scroll|move|go) (?:page )?(up|down)(?: page)?(?: (?:little|bit|little bit|some|more|further))*$/.exec(t))) return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/\b(?:little|bit)\b/.test(t) ? 5 : 12) }];
+  if ((m = /^(?:scroll|go) all way (up|down)$/.exec(t))) return key(k.mac ? `cmd+${m[1]}` : m[1] === 'up' ? 'ctrl+home' : 'ctrl+end', m[1] === 'up' ? 'At the top' : 'At the bottom');
+  if ((m = /^page (up|down)$/.exec(t)) || (m = /^(?:scroll|move|go) (?:(?:page|little|bit|little bit|further) )?(up|down)(?: page)?(?: (?:little|bit|little bit|some|more|further))*$/.exec(t))) return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/\b(?:little|bit)\b/.test(t) ? 5 : 12) }];
   if ((m = /^zoom (?:(?:page|screen|it) )?(in|out)(?: (?:on )?(?:page|screen|it))?(?: (?:little|bit|little bit|more|again))*$/.exec(t))) return key(m[1] === 'in' ? `${c}+=` : `${c}+-`, m[1] === 'in' ? 'Zoomed in' : 'Zoomed out');
   if (/^(?:make|do) (?:it|text|letters|page|font|words) (?:bit |little |little bit )?(?:bigger|larger)$/.test(t) && inBrowser && !/ it /.test(t)) return key(`${c}+=`, 'Zoomed in');
   if (/^(?:make|do) (?:text|letters|page|font|words) (?:bit |little |little bit )?smaller$/.test(t) && inBrowser) return key(`${c}+-`, 'Zoomed out');
-  if (/^(?:reset (?:zoom|page zoom|zoom level)|(?:go back to |set |make )?(?:normal|default|actual|original) (?:zoom|page size)|zoom (?:back )?to (?:normal|100 percent|100|default)|(?:set )?zoom 100(?: percent)?|undo zoom)$/.test(t)) return key(`${c}+0`, 'Normal size');
-  if ((m = /^(?:find|search for|search|look for) (.{1,60}?) (?:on|in) (?:this|the|that|current) (?:page|web ?page|article)$/.exec(s)) && !/^(?:it|this|that|them|something|anything|the best .*|out .*)$/.test(m[1]!) && !/ (?:and|then) /.test(m[1]!)) {
+  if (/^(?:reset (?:zoom|page zoom|zoom level)|(?:go back to |set |make )?(?:normal|default|actual|original) (?:zoom|page size)|zoom (?:back )?to (?:normal|100 percent|100|default)|(?:set )?zoom (?:to |at )?100(?: percent)?|undo zoom)$/.test(t)) return key(`${c}+0`, 'Normal size');
+  if ((m = /^(?:find|search for|search|look for) (.{1,60}?) (?:on|in) (?:this|the|that|current) (?:page|web ?page|article)$/.exec(s)) && !/^(?:it|this|that|them|something|anything|(?:out|where|when|how|what|who|if|whether) .*)$|\b(?:ones?|cheapest|best|biggest|smallest|highest|lowest|mistakes?|errors?|typos?|answers?|difference|main|important)\b/.test(m[1]!) && !/ (?:and|then) /.test(m[1]!)) {
     const at = words.toLowerCase().lastIndexOf(m[1]!), what = at < 0 ? m[1]! : words.slice(at, at + m[1]!.length); return [...key(`${c}+f`, ''), { do: 'type', text: what.replace(/^(?:the )?word (?=\S)/i, '').replace(/^["“]|["”]$/g, ''), enter: false }];
   }
 
@@ -117,22 +118,22 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (/^(?:(?:play|go to|go back to) )?(?:previous|last) (?:song|track)(?: again)?$/.test(t)) return key('prevtrack', 'Previous');
 
   // Sound and light
-  const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|little|little bit|some|more|slightly))*';
+  const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|touch|notch|little|little bit|some|more|slightly))*';
   // A video may have its own switch, so the page in front is looked at first.
-  if (new RegExp(`^(?:mute(?: (?:it|${snd}|computer|laptop|mac|pc|system))?|turn off ${snd}|turn ${snd} off|(?:make it )?silent|silence)$`).test(t) || seen && new RegExp(`^mute ${film}$`).test(t)) return key('mute', 'Muted');
-  if (new RegExp(`^(?:unmute(?: (?:it|${snd}|computer|laptop|mac|pc))?|un mute|turn on (?:volume|sound|audio)|turn (?:volume|sound|audio) (?:back )?on)$`).test(t)) return key('volumeup', 'Sound on');
-  const lot = /\blot\b/.test(t) ? 6 : 2;
-  if (new RegExp(`^(?:(?:turn|crank|put) up ${snd}${bit}|(?:turn|crank|bring|put) (?:it|${snd}) up${bit}|(?:increase|raise|boost|up) ${snd}${bit}|${snd} (?:up|increase|high|higher)${bit}|(?:make it |(?:play )?it |bit |little |little bit |more )*(?:louder)${bit}|(?:more|bit more|little more) volume)$`).test(t)) return key('volumeup', 'Louder', lot);
-  if (new RegExp(`^(?:turn down ${snd}${bit}|(?:turn|bring|put) (?:it|${snd}) down${bit}|(?:decrease|lower|reduce|down|less) ${snd}${bit}|${snd} (?:down|decrease|low|lower|less)${bit}|(?:make it |bit |little |little bit |more )*(?:quieter|softer)${bit}|(?:it's|it is|its|${snd} is) too loud)$`).test(t)) return key('volumedown', 'Quieter', lot);
+  if (new RegExp(`^(?:mute(?: (?:it|${snd}|computer|laptop|mac|pc|system))?|turn off ${snd}|turn ${snd} off|(?:sound|volume) off|(?:make it )?silent|silence)$`).test(t) || seen && new RegExp(`^mute ${film}$`).test(t)) return key('mute', 'Muted');
+  if (new RegExp(`^(?:unmute(?: (?:it|${snd}|computer|laptop|mac|pc))?|un mute|turn on (?:volume|sound|audio)|turn (?:volume|sound|audio) (?:back )?on|(?:sound|volume) (?:back )?on)$`).test(t)) return key('volumeup', 'Sound on');
+  const lot = /\b(?:lot|way)\b/.test(t) ? 6 : 2;
+  if (new RegExp(`^(?:(?:turn|crank|put) up ${snd}${bit}|(?:turn|crank|bring|put|bump|nudge|push) (?:it|${snd}) (?:way |right )?up${bit}|(?:it's|it is|its|${snd} is) too (?:quiet|low)|(?:increase|raise|boost|up) ${snd}${bit}|${snd} (?:up|increase|high|higher)${bit}|(?:make it |(?:play )?it |bit |little |little bit |more )*(?:louder)${bit}|(?:more|bit more|little more) volume)$`).test(t)) return key('volumeup', 'Louder', lot);
+  if (new RegExp(`^(?:turn down ${snd}${bit}|(?:turn|bring|put|knock|nudge) (?:it|${snd}) (?:way |right )?down${bit}|(?:decrease|lower|reduce|down|less) ${snd}${bit}|${snd} (?:down|decrease|low|lower|less)${bit}|(?:make it |bit |little |little bit |more )*(?:quieter|softer)${bit}|(?:it's|it is|its|${snd} is) too loud)$`).test(t)) return key('volumedown', 'Quieter', lot);
   // Sixteen presses go all the way on a Mac, so any level can be reached by going down first and then up.
-  if (k.mac && (m = /^(?:(?:set|put|make|turn|change|keep|increase|decrease|reduce|raise|lower|bring)(?: up| down)? (?=.* (?:to|at) |.*(?:full|max|half))|(?:set|put|make|keep) )?(?:volume|sound)(?: up| down)?(?: level)? (?:to |at )?(?:(\d{1,3}|ten|twenty|thirty|forty|fifty|sixty)(?: percent)|(half|full|max|maximum))$/.exec(t) ?? /^(full|max|maximum) volume$/.exec(t))) {
-    const w = m[1] && /^\d|t/.test(m[1]) && !/^(?:max|full)/.test(m[1]) ? num(m[1]) : (m[2] ?? m[1]) === 'half' ? 50 : 100, ups = Math.round(w * 16 / 100); if (w > 100) return null;
+  if (k.mac && (m = /^(?:(?:set|put|make|turn|change|keep|increase|decrease|reduce|raise|lower|bring)(?: up| down)? (?=.* (?:to|at) |.*(?:full|max|half))|(?:set|put|make|keep) )?(?:volume|sound)(?: up| down)?(?: level)? (?:to |at )?(?:(\d{1,3}|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?: percent)|(half|full|max|maximum))$/.exec(t) ?? /^(full|max|maximum|half) volume$/.exec(t) ?? /^(?:set|put|turn|change|keep|bring) (?:volume|sound)(?: up| down)? (?:to|at) ([1-9]\d|100)$/.exec(t))) {
+    const w = m[1] && !/^(?:max|full|half)/.test(m[1]) ? num(m[1]) : (m[2] ?? m[1]) === 'half' ? 50 : 100, ups = Math.round(w * 16 / 100); if (w > 100) return null;
     return w === 100 ? key('volumeup', 'As loud as it goes', 16) : [...key('volumedown', 'Volume at the lowest', 16), ...key('volumeup', `Volume at about ${w} percent`, ups)];
   }
   if (k.mac) {
     const lit = '(?:brightness|screen brightness|display brightness)', shown = '(?:it|screen|display)', by = /\blot\b/.test(t) ? 6 : 3;
     if (new RegExp(`^(?:turn up ${lit}${bit}|turn ${lit} up${bit}|(?:increase|raise|up) ${lit}${bit}|${lit} (?:up|increase|higher|high)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?brighter${bit}|${shown} is too (?:dark|dim))$`).test(t)) return key('brightnessup', 'Brighter', by);
-    if (new RegExp(`^(?:turn down ${lit}${bit}|turn ${lit} down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
+    if (new RegExp(`^(?:turn down ${lit}${bit}|turn ${lit} (?:right |way )?down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
   }
 
   // The computer
@@ -148,7 +149,7 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (/^(?:select|highlight|mark) (?:all|everything|all (?:of )?(?:it|text)|whole (?:text|page|thing)|entire (?:text|page))(?: (?:here|on page))?$/.test(t)) return key(`${c}+a`, 'Selected everything');
   if (/^(?:save(?: (?:it|file|document|changes|work))?)$/.test(t)) return key(`${c}+s`, 'Saved');
   if (/^(?:print(?: (?:it|page|document|file|out|it out))?|take print ?out(?: of(?: (?:it|page|document))?)?)$/.test(t)) return key(`${c}+p`, 'Ready to print');
-  if (/^lock(?: up)? (?:it|screen|computer|laptop|mac|macbook|pc|system|desktop)$/.test(t)) return key(k.mac ? 'ctrl+cmd+q' : 'lock', 'Locked');
+  if (/^lock(?: up)? (?:it|screen|computer|laptop|mac|mac ?book|pc|system|desktop)$/.test(t)) return key(k.mac ? 'ctrl+cmd+q' : 'lock', 'Locked');
   // A Mac has no sure key for these two.
   if (!k.mac && /^(?:show(?: me)? desktop|go to desktop|minimize (?:everything|all windows|all))$/.test(t)) return key('win+d', 'The desktop');
   if (!k.mac && /^(?:(?:go|switch|move)(?: back)? to (?:last|previous|other) (?:app|application|window|program)|switch (?:apps?|windows?|applications?))$/.test(t)) return key('alt+tab', 'Switched');

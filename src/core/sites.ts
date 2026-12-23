@@ -37,8 +37,9 @@ const more = /\b(?:and|then) (?:then |also )?(?:like|subscribe|pause|stop|play|o
 /** What to search for, without the words people only say around it: "latest songs right now which is trending". */
 export function query(s: string): string {
   // "... and keep" is a sentence that was cut off, not a part of the name.
-  const asked = s.trim().replace(/[.!?…]+$/, '').replace(/(\S+ \S+) (?:and then|and|then)(?: (?:keep|put|open|show|make|set|start|click|the|it|that|also|please))*(?: (?:it|on|the))?$/i, '$1').replace(/ (?:which|that) (?:is|are) (?=(?:now |currently )?(?:trending|popular|latest|new|hot|viral|famous|best|good|recent)\b)/gi, ' ').replace(/[, ]+(?:please|for me)$/i, '').trim();
+  let asked = s.trim().replace(/[.!?…]+$/, '').replace(/(\S+ \S+) (?:and then|and|then)(?: (?:keep|put|open|show|make|set|start|click|the|it|that|also|please))*(?: (?:it|on|the))?$/i, '$1').replace(/ (?:which|that) (?:is|are) (?=(?:now |currently )?(?:trending|popular|latest|new|hot|viral|famous|best|good|recent)\b)/gi, ' ').replace(/[, ]+(?:please|for me)$/i, '').trim();
   // "Restaurants open right now" needs its "right now". "Latest songs right now" says it twice.
+  asked = asked.replace(/(\S) instead$/i, '$1');
   return /\b(?:latest|newest|new|trending|popular|viral|recent)\b/i.test(asked) ? asked.replace(/ (?:right now|currently|at the moment|these days)\b/gi, '') : asked;
 }
 /** A second request inside the words, as in "cats and send it to mom". It must never end up in a search box. */
@@ -49,6 +50,7 @@ const tidy = (s: string) => s.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:h
 export function searchHere(words: string, site: Site | null): string | null {
   if (!site || site === 'new tab') return null;
   const m = /^(?:search for|search|look up|look for) (.+)$/i.exec(tidy(words)), what = m && query(m[1]!);
+  if (/^look for/i.test(tidy(words)) && /\b(?:buttons?|links?|typos?|mistakes?|errors?|fields?|forms?|icons?|word \S+)$/i.test(what || '')) return null;
   return what && !twoThings(what) && !pointing.test(what) && !more.test(what) && !(site === 'web' ? / (?:on|from|inside) \S+(?: \S+)?$| in (?:my |the |this )?(?:youtube|amazon|flipkart|e?bay|walmart|wikipedia|gmail|mail|inbox|notes?|finder|files?|folders?|documents?|downloads|page|app|excel|word|sheet|chat|messages?|settings|spotify|netflix|maps)\b/i : / (?:on|in|from|inside) \S+(?: \S+)?$/i).test(what) ? what : null;
 }
 
@@ -196,7 +198,7 @@ export interface Clip { what: string; loose?: boolean; last?: boolean }
 export function clipAsk(words: string, site: Site | null): Clip | null {
   const s = tidy(words).replace(/ (?:on|in|from) you ?tube$/i, ''); if (notYouTube.test(s) || elsewhere.test(s) || twoThings(s)) return null;
   const here = site === 'youtube', m = /^(play|open|watch|put on|put|show me|start playing|start|see|listen to|click(?: on)?|choose|select|pick)(?: up| me)? (.+)$/i.exec(s);
-  const bare = here && !m && !/^(?:how|what|why|where|who|which|when|is|are|was|do|does|did|can|should|i|you|we|he|she|they|no|not|yes|close|stop|pause|next|skip|full|make|go|turn|like|save|share|delete|remove|add|search|find)\b/i.test(s) && new RegExp(`^(?:the )?(?:[\\p{L}\\p{N}'’-]+ ){1,6}(?:one|${video})$`, 'iu').test(s) ? s : null, body = m?.[2] ?? bare;
+  const bare = here && !m && !/^(?:how|what|why|where|who|which|when|(?:how|what|where|who|when)['’]?s|is|are|was|do|does|did|can|should|i|you|we|he|she|they|no|not|yes|close|stop|pause|next|skip|full|make|go|turn|like|save|share|delete|remove|add|search|find|download|write|edit|record|report|rate|comment|translate|summari[sz]e|explain)\b/i.test(s) && new RegExp(`^(?:the )?(?:[\\p{L}\\p{N}'’-]+ ){1,6}(?:one|${video})$`, 'iu').test(s) ? s : null, body = m?.[2] ?? bare;
   if (!body) return null;
   // "Play the trailer", right after a search for the film.
   const only = /^(?:(?:the|its|that|this|a) )?((?:(?:official|full|latest|new|first) )*(?:trailer|teaser|clip|interview|highlights|official video|video song))$/i.exec(body); if (only) return { what: only[1]!.toLowerCase(), last: true };
@@ -204,9 +206,11 @@ export function clipAsk(words: string, site: Site | null): Clip | null {
   // Things of the computer and of the page, their own files, and what only they can know.
   if (/^(?:my|how|where|what|why|a new)\b|\b(?:editors?|players?|calls?|games?|files?|folders?|settings|apps?|tabs?|windows?|channels?|playlists?|websites?|site|page|history|library|subscriptions?|notifications?|shorts|home|menu|profile|account|description|captions?|subtitles?|comments?|i|we|he|she|yesterday)\b|\.\w{2,4}$/i.test(body)) return null;
   if (/^put$/i.test(m?.[1] ?? '') && /\b(?:in|into|on|to|under|at|next to) (?:the|my|an?|row|column|left|right|full)\b/i.test(body)) return null;
+  // "Open ended questions for my interview": away from YouTube, something of theirs is no video.
+  if (!here && /\bmy\b|\bquestions?\b/i.test(body)) return null;
   const said = new RegExp(`\\b${video}\\b`, 'i').test(body) || / one$/i.test(body); if (!here && !new RegExp(`\\b${video}\\b`, 'i').test(body)) return null;
   if (!said && /^(?:click|choose|select|pick|start$|see)/i.test(m?.[1] ?? '')) return null;
-  const what = query(body.replace(/^(?:the|an?) /i, '').replace(/^(?:video|song|trailer|clip) (?:of|called|named) /i, '').replace(/ one$/i, '')); if (!what) return null;
+  const what = query(body.replace(/^(?:the|an?|some|any) /i, '').replace(/^(?:video|song|trailer|clip) (?:of|called|named) /i, '').replace(/ one$/i, '')); if (!what) return null;
   // "The Hindi one" names only what is different from the search before it.
   return { what, ...(said ? {} : { loose: true }), ...(names(what).length < 2 && (/ one$/i.test(body) || tongues.test(names(what)[0]!)) ? { last: true } : {}) };
 }
