@@ -442,6 +442,41 @@ final class Live: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
     }
 }
 
+/// The keys that open Asku. An ordinary global shortcut goes to whichever app asked for it first; the person chose these keys
+/// for Asku, so they are taken before other apps see them. It runs on a thread of its own, so typing never waits for other work.
+final class Shortcut: @unchecked Sendable {
+    static let shared = Shortcut()
+    private var tap: CFMachPort?, code: CGKeyCode = 0, flags: CGEventFlags = [], on = false
+    private static let all: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
+
+    /// False when the keys are not known here or the permission is missing; the app then uses an ordinary shortcut.
+    func set(_ keys: String) -> Bool {
+        on = false
+        var parts = keys.lowercased().split(separator: "+").map(String.init), want: CGEventFlags = []
+        guard let last = parts.popLast(), let key = Hands.codes[last], AXIsProcessTrusted() else { return false }
+        for p in parts { guard let f = p == "commandorcontrol" ? .maskCommand : Hands.modifiers[p] else { return false }; want.insert(f) }
+        guard !want.isEmpty else { return false }
+        code = key; flags = want
+        if tap == nil {
+            let mask = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+            tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: { _, type, event, me in
+                Unmanaged<Shortcut>.fromOpaque(me!).takeUnretainedValue().saw(type, event) ? nil : Unmanaged.passUnretained(event)
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+            guard let tap else { return false }
+            let thread = Thread { CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes); CGEvent.tapEnable(tap: tap, enable: true); CFRunLoopRun() }
+            thread.qualityOfService = .userInteractive; thread.start()
+        }
+        on = true
+        return true
+    }
+    private func saw(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let tap { CGEvent.tapEnable(tap: tap, enable: true) }; return false }
+        guard on, event.getIntegerValueField(.keyboardEventKeycode) == Int64(code), event.flags.intersection(Shortcut.all) == flags else { return false }
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { Out.event("shortcut") }
+        return true
+    }
+}
+
 func rect(_ r: CGRect) -> [Int] { [r.minX, r.minY, r.width, r.height].map { Int($0.rounded()) } }
 func display(holding r: CGRect) -> CGRect {
     var ids = [CGDirectDisplayID](repeating: 0, count: 16), n: UInt32 = 0
@@ -853,6 +888,7 @@ final class Server {
             if let id = p["id"] as? Int, let pid = Windows.list().first(where: { $0[kCGWindowNumber as String] as? Int == id })?[kCGWindowOwnerPID as String] as? pid_t { NSRunningApplication(processIdentifier: pid)?.terminate() }
             return [:]
         case "wake": if AXIsProcessTrusted(), let app = try? Front.shared.current() { Front.shared.wake(app, AXUIElementCreateApplication(app.processIdentifier)) }; return [:]
+        case "shortcut": return ["on": Shortcut.shared.set(p["keys"] as? String ?? "")]
         case "watch": Live.shared.watch(p["on"] as? Bool ?? false); return [:]
         case "snapshot": return try eyes.snapshot(p)
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)

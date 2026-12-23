@@ -1,6 +1,7 @@
 import type { BarState } from '../core/state.ts';
 import { restingBar } from '../core/state.ts';
 import { bold } from '../core/personal.ts';
+import { glass, type Piece } from './glass.ts';
 import { Life } from './life.ts';
 import { $, I, applyLook, dots, esc, money, pilot, seconds, type Look, type Mood } from './shared.ts';
 
@@ -11,6 +12,14 @@ import { $, I, applyLook, dots, esc, money, pilot, seconds, type Look, type Mood
 let s: BarState = restingBar, look: Look | null = null, draft = '', sent: string[] = [], back = -1, naming = false, showSteps = false;
 
 const life = new Life();
+/** Clear glass for him and his buttons, and more milky glass under words, so they stay easy to read on any background. */
+const flow = glass('bar:glass', () => {
+  if (!look?.glass || look.surface !== 'glass') return [];
+  const clear = look.dark ? '#1c1c1e40' : '#ffffff40', milky = look.dark ? '#1c1c1ecc' : '#ffffffcc', list: Piece[] = [];
+  const top = document.querySelector('.top.open'); if (top) list.push(['field', top, milky]); else for (const h of document.querySelectorAll('.head')) list.push(['asku', h, clear]);
+  document.querySelectorAll<HTMLElement>('.side .rb').forEach((b, i) => list.push([`b${i}`, b, clear]));
+  const say = document.querySelector('.say'); if (say) list.push(['say', say, milky]); return list;
+});
 const mood = (): Mood => (s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
 const button = (act: string, label: string, icon: string, c = '') => `<button class="rb ${c}" data-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
 const mic = () => button('mic', s.listening ? 'Stop listening' : 'Speak', I.mic, s.listening ? 'live' : '');
@@ -45,7 +54,7 @@ function draw(): void {
   const html = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>`, say = words(), root = $('#root');
   // What has not changed stays as it is, so a button never disappears from under the mouse while words come in.
   if (html !== shown || !root.firstElementChild) { root.innerHTML = html + say; shown = html; } else { root.querySelector(':scope > .say')?.remove(); root.insertAdjacentHTML('beforeend', say); }
-  document.querySelector('.head')!.append(life.el); life.be(mood());
+  flow(); document.querySelector('.head')!.append(life.el); life.be(mood());
   if (typing) {
     const i = $<HTMLInputElement>('#ask'); i.value = draft;
     if (had || fresh) { i.focus(); i.setSelectionRange(fresh ? draft.length : at, fresh ? draft.length : at); }
@@ -70,7 +79,7 @@ pilot.on('bar:state', (n: BarState) => {
   if (n.mode === 'type' && was.mode !== 'type') fresh = true;
   if (n.mode !== was.mode && (n.mode === 'reply' || n.mode === 'rest' || n.mode === 'problem')) { open = false; naming = false; showSteps = false; }
   // Only the words change while Asku works, so the head and field are left alone and nothing flickers.
-  if (was.mode === n.mode && was.listening === n.listening && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (old.outerHTML !== html) old.outerHTML = html; } else draw(); } else draw();
+  if (was.mode === n.mode && was.listening === n.listening && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (old.outerHTML !== html) { old.outerHTML = html; flow(); } } else draw(); } else draw();
 });
 pilot.on('bar:level', (v: number) => document.documentElement.style.setProperty('--level', String(v)));
 
@@ -124,8 +133,8 @@ document.addEventListener('keydown', (e) => {
 let over = false, leaving: ReturnType<typeof setTimeout> | null = null;
 const reach = (e: MouseEvent, sel: string, by: number) => [...document.querySelectorAll(sel)].some((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && e.clientX > b.left - by && e.clientX < b.right + by && e.clientY > b.top - by && e.clientY < b.bottom + by; });
 const near = (yes: boolean) => {
-  if (yes) { if (leaving) clearTimeout(leaving); leaving = null; document.body.classList.add('near'); }
-  else if (!leaving && document.body.classList.contains('near')) leaving = setTimeout(() => { leaving = null; document.body.classList.remove('near'); }, 600);
+  flow(); if (yes) { if (leaving) clearTimeout(leaving); leaving = null; document.body.classList.add('near'); }
+  else if (!leaving && document.body.classList.contains('near')) leaving = setTimeout(() => { leaving = null; document.body.classList.remove('near'); flow(); }, 600);
 };
 const under = (e: MouseEvent) => {
   const out = document.body.classList.contains('near'), by = reach(e, '.top', 4) || (out && reach(e, '.side', 16)), now = by || !!(e.target as HTMLElement).closest?.('.say') || drag !== null;

@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const now = Date.now(), days = [1, 2, 3, 4, 5];
 const settings = {
   ready: true, provider: 'anthropic', model: 'claude-haiku-5-5', customBase: '', short: 'key', opens: 'listen', shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: true,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: true, learn: true, askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: ['Bank'],
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: true, learn: true, keysFirst: true, askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: ['Bank'],
   instructions: 'Keep answers short. Put new files on the desktop.', memory: ['Their name is Ana', 'They prefer short emails', 'Their favorite music is jazz'],
   routes: [{ id: 'r', name: 'Morning tabs', task: 'Open my email, calendar and the news', hints: [] }],
   automations: [{ id: 'a', task: 'Open my email and calendar', time: '09:00', days, on: true, last: now, reminder: false }, { id: 'b', task: 'Play a jazz playlist', time: '17:30', days: [5], on: true, last: now, reminder: false }, { id: 'c', task: 'Remind me to stretch', time: '15:00', days, on: false, last: now, reminder: true }],

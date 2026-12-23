@@ -33,10 +33,10 @@ export const colors: [name: string, hex: string][] = [['Apricot', '#fb9d4a'], ['
 /** The coat keeps its light and shade: only its brightness is read, then mapped onto the new color. */
 export function tint(hex: string): [number, number, number] { return [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) * 0.95 / 0.647) as [number, number, number]; }
 
-export interface Look { color: string; surface: 'glass' | 'white' | 'dark'; dark: boolean; position: 'left' | 'center' | 'right'; platform: 'mac' | 'win'; shortcut: string }
+export interface Look { color: string; surface: 'glass' | 'white' | 'dark'; dark: boolean; position: 'left' | 'center' | 'right'; platform: 'mac' | 'win'; shortcut: string; glass?: boolean }
 export function applyLook(l: Look): void {
   const b = document.body;
-  b.dataset.mode = l.dark ? 'dark' : 'light'; b.dataset.surface = l.surface; b.dataset.position = l.position; b.dataset.platform = l.platform;
+  b.dataset.mode = l.dark ? 'dark' : 'light'; b.dataset.surface = l.surface; b.dataset.position = l.position; b.dataset.platform = l.platform; b.toggleAttribute('data-glass', !!l.glass);
   b.toggleAttribute('data-tinted', l.color.toLowerCase() !== colors[0]![1]);
   $('#tint').setAttribute('values', `${tint(l.color).map((v) => `${0.299 * v} ${0.587 * v} ${0.114 * v} 0 0`).join(' ')} 0 0 0 1 0`);
 }

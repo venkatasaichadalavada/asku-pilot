@@ -46,6 +46,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | (snapshot) `hideApps` | `string[]` | apps whose name contains one of these words are left out of the picture |
 | `wake` | | `{}` asks the app in front to get its list of controls ready, so the first look is not empty (macOS browsers) |
 | `watch` | `{on}` | `{}` keeps a live view of the screen while a task runs, so `snapshot` has its picture at once. The event `watch_ended` says that the person ended it from the macOS menu bar (macOS) |
+| `shortcut` | `{keys}` such as `Control+Space`, or empty to stop | `{on}` takes these keys before other apps see them and sends the event `shortcut` when they are pressed (macOS) |
 | `speech_next` | | `{}` the app has used the words so far; the next ones start a new phrase |
 | `speech_stop` | | `{}` |
 

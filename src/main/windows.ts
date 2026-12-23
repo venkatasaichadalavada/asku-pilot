@@ -28,9 +28,9 @@ function float(w: BrowserWindow, level: number): void {
 export function makeBar(): BrowserWindow { const w = make('bar', { ...floating, width: barSize.w, height: barSize.h, title: 'Asku Pilot' }); float(w, 2); return w; }
 export function makeOverlay(): BrowserWindow { const w = make('overlay', { ...floating, width: 800, height: 600, focusable: false, title: 'Asku Pilot pointer' }); float(w, 1); return w; }
 
-export function makeHome(page: string): BrowserWindow {
+export function makeHome(page: string, glass: boolean): BrowserWindow {
   const w = make('home', {
-    width: 940, height: 660, minWidth: 720, minHeight: 540, title: 'Asku Pilot', backgroundColor: '#00000000',
+    width: 940, height: 660, minWidth: 720, minHeight: 540, title: 'Asku Pilot', backgroundColor: '#00000000', ...(glass ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const } : {}),
     ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 17 } } : { autoHideMenuBar: true, icon: join(__dirname, 'icon.png') }),
   });
   if (!isMac) w.setContentProtection(true);

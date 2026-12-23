@@ -38,6 +38,10 @@
         "to": "helper/asku-helper"
       },
       {
+        "from": "native/mac/bin/glass.node",
+        "to": "helper/glass.node"
+      },
+      {
         "from": "engine",
         "to": "engine"
       }

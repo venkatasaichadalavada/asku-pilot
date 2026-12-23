@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
 if (process.platform === 'darwin') {
+  mkdirSync('native/mac/bin', { recursive: true });
+  run('clang++', ['-fobjc-arc', '-std=c++17', '-O2', '-fvisibility=hidden', '-bundle', '-undefined', 'dynamic_lookup', '-mmacosx-version-min=14.0', '-arch', 'arm64', '-arch', 'x86_64', '-framework', 'AppKit', '-framework', 'QuartzCore', 'native/mac/Glass.mm', '-o', 'native/mac/bin/glass.node']);
   const src = 'native/mac/AskuHelper.swift', out = 'native/mac/bin/asku-helper';
   if (!process.argv.includes('--force') && existsSync(out) && statSync(out).mtimeMs > statSync(src).mtimeMs) process.exit(0);
   mkdirSync('native/mac/bin', { recursive: true });
