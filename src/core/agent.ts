@@ -489,12 +489,13 @@ export class Agent {
     await this.gate(c.signal);
     await pc.key('esc'); await pc.key(sheets ? 'cmd+j' : 'ctrl+g'); 
     // Excel's little Go To window can take a moment. Typed too early, the place would land in a cell.
-    const asks = async (open: boolean, ms: number) => { for (const end = Date.now() + ms; ;) { if (/^go to\b/i.test((await pc.look({ image: false })).window.trim()) === open) return true; if (Date.now() > end) return false; await sleep(80, c.signal); } };
-    if (sheets) await sleep(260, c.signal); else if (!(await asks(true, 1200))) await sleep(200, c.signal);
+    const until = async (ok: (window: string) => boolean, ms: number) => { for (const end = Date.now() + ms; ;) { if (ok((await pc.look({ image: false })).window.trim())) return true; if (Date.now() > end) return false; await sleep(60, c.signal); } };
+    if (sheets) await sleep(260, c.signal); else if (!(await until((w) => /^go to\b/i.test(w), 1200))) await sleep(200, c.signal);
     // Letters sent to the window alone can miss its box, so they go to the box itself.
     const box = sheets ? undefined : (await pc.look({ image: false })).elements.find((e) => e.role === 'textfield' && /^reference/i.test(e.name.trim()));
-    await pc.type(step.name!.split(':')[0]!.toUpperCase(), box?.id); await pc.key('enter'); await sleep(220, c.signal);
-    if (!sheets && !(await asks(false, 1200))) { await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
+    await pc.type(step.name!.split(':')[0]!.toUpperCase(), box?.id); await pc.key('enter');
+    // Back in the same sheet, or Excel is showing a message about the place. Nothing may be typed into that.
+    if (sheets) await sleep(220, c.signal); else if (!(await until((w) => w === c.shot.window.trim(), 1500))) { await pc.key('enter'); await sleep(250, c.signal); await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
     for (const row of rows) {
       for (const [i, value] of row.entries()) {
         await this.gate(c.signal);
@@ -506,7 +507,7 @@ export class Agent {
       await pc.key('enter'); await sleep(40, c.signal);
     }
     this.drafting = false;
-    await sleep(150, c.signal);
+    await sleep(80, c.signal);
     // "Done" has to be true: where the sheet can be read, the first value has to be in it.
     const first = rows.flat().find((v) => /^[\p{L} ]{2,}$/u.test(v.trim()))?.trim(); if (!first || sheets) return;
     let seen: Snapshot['elements'] = []; const there = () => seen.some((e) => e.role === 'cell' && e.value?.trim().toLowerCase().includes(first.toLowerCase()));

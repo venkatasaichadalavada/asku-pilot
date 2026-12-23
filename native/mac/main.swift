@@ -119,6 +119,11 @@ enum Tree {
 
             var descend = depth < 60
             if let role, rect.width > 1, rect.height > 1, !visible.isNull {
+                // Excel wraps a filled cell: the words are on a group inside, and only its row and column say which cell it is.
+                if role == "cell", name.isEmpty, held.isEmpty, children.count == 1, children[0].string(kAXRoleAttribute) == "AXGroup" {
+                    let inside = children[0].string(kAXValueAttribute)
+                    if !inside.isEmpty, let place = Tree.place(ax) { name = place; held = inside; descend = false }
+                }
                 if name.isEmpty, ["button", "link", "menuitem", "row", "cell", "popup"].contains(role) {
                     name = words(under: children, deadline: deadline)
                     // The words now stand for the whole control. Rows and cells may still hold controls of their own.
@@ -142,6 +147,18 @@ enum Tree {
         }
     }
 
+    /// "B3" for the second column of the third row.
+    static func place(_ cell: AXUIElement) -> String? {
+        func at(_ name: String) -> Int? {
+            var v: CFTypeRef?, r = CFRange()
+            guard AXUIElementCopyAttributeValue(cell, name as CFString, &v) == .success, let v, CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cfRange, &r), r.location > 0 else { return nil }
+            return r.location
+        }
+        guard let row = at("AXRowIndexRange"), var column = at("AXColumnIndexRange") else { return nil }
+        var letters = ""
+        while column > 0 { column -= 1; letters = String(UnicodeScalar(UInt8(65 + column % 26))) + letters; column /= 26 }
+        return letters + String(row)
+    }
     static func text(_ v: Any?) -> String {
         if let s = v as? String { return s }
         if let n = v as? NSNumber { return n.stringValue }
