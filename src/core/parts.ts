@@ -67,6 +67,7 @@ function afterSearch(l: string, r: string): boolean {
   if (!sought || (superlative.test(sought) && !clip.test(sought)) || /^(?:how|why|what|where|who)\b/i.test(sought)) return housework(r) && !!sought && !superlative.test(sought);
   if (begins.test(last) || /^(?:plug|hide|drag|cut|read|rent|grab|learn|stop|drop|copy)$/i.test(last)) return false;
   if (housework(r) || itself.test(r) || seeks.test(r) && /^(?:search for|look for|google|search (?:on|in)) \S/i.test(r)) return true;
+  if (/^(?:show|play|find|open|go to)\b/i.test(r) && moment(r)) return true;
   const what = /^(?:open|play|watch|click(?: on)?|choose|select|pick|start|put on|go to)(?: me)? (.+)$/i.exec(r)?.[1];
   return !!what && (/^(?:the|a|an|any|it|that|this|one|first|second|third)\b/i.test(what) || clip.test(what) || re(`^${place}$`).test(what));
 }
@@ -89,9 +90,11 @@ function scene(text: string): [string, string, string] | null {
 }
 const wide = /^((?:open|play|watch|start|put on|show me) .*\b(?:trailers?|teasers?|videos?|movies?|films?|songs?|clips?|episodes?)\b.*?) (?:in|on|with|into) (?:the )?(full ?screen)(?: mode)?$/i;
 
+/** "Show me the Thor scene and the Hulk scene" asks for two. */
+const twice = /^((?:show me|show|play|find|open|see|watch|go to) (?:the |a )?)((?:(?! and ).)+? (?:scenes?|fights?|moments?|parts?|battles?)),? and (?:(?:show me|show|play|find|open|go to|also) )*(?:the |a )?((?:(?! and ).)+? (?:scenes?|fights?|moments?|parts?|battles?))$/i;
 /** The commands in a request, in order. One part when there is one, or when it isn't clear. */
 export function parts(words: string): string[] {
-  const found = split(words), out = found.flatMap((p) => { const m = wide.exec(polished(p.trim().replace(/[.!?]+$/, ''))); return m && !depends.test(p) && !dictated.test(m[1]!) ? [m[1]!, 'full screen'] : [p]; });
+  const found = split(words), out = found.flatMap((p) => { const m = wide.exec(polished(p.trim().replace(/[.!?]+$/, ''))); return m && !depends.test(p) && !dictated.test(m[1]!) ? [m[1]!, 'full screen'] : [p]; }).flatMap((p) => { const m = twice.exec(polished(p.trim().replace(/[.!?]+$/, ''))); return m && !depends.test(p) ? [m[1]! + m[2]!, m[1]! + m[3]!] : [p]; });
   return out.length > 8 ? [words.trim()] : out;
 }
 function split(words: string): string[] {

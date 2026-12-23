@@ -95,3 +95,9 @@ test('it stops at the first part that is not done, and says which', async () => 
   assert.equal(summary(await run('two', 'stopped')), 'Stopped. Done before that: “one”. Not done: “two”, “three”.');
   assert.equal(summary(await run('one')), '**I couldn’t finish this part: “one”.** It is not there. Not started: “two”, “three”.');
 });
+
+test('a search and the scenes of it are parts of their own', () => {
+  assert.deepEqual(parts('Open YouTube and search for Avengers And show me the Thor fighting scene and Captain America fighting scene').map((p) => p.toLowerCase()), ['open youtube', 'search for avengers', 'show me the thor fighting scene', 'show me the captain america fighting scene']);
+  assert.equal(parts('search for avengers and show me the thor fighting scene').length, 2);
+  for (const t of ['search for salt and pepper scene decorations', 'write a scene about Thor and Captain America', 'search for how to edit a video and show me the settings']) assert.equal(parts(t).length, 1, t);
+});
