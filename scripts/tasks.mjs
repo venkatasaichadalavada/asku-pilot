@@ -63,7 +63,7 @@ try {
   await say('which one'); check('asks a question', await sees(/Which list/, 6000)); await sleep(400); await bar.picture('35-ask');
   await bar.run('document.querySelector("[data-answer=Home]").click()'); check('uses the answer', await sees(/picked Home/, 6000), await said());
 
-  await say('show me how to save'); check('draws on the screen', await until(() => overlay.run('document.querySelectorAll(".note,.ring").length'), 6000) === 2); await sleep(1300); await overlay.picture('36-drawing');
+  await say('show me how to save'); check('draws on the screen', await until(() => overlay.run('document.querySelectorAll(".note,.ring").length === 2'), 6000)); await sleep(1300); await overlay.picture('36-drawing');
 
   await say('take your time'); await sees(/Waiting/, 5000); await sleep(900); spawnSync(bin, ['--nudge']);
   check('lets go when the person moves the mouse', await sees(/You have control/, 2500), await said()); await sleep(400); await bar.picture('37-paused');
