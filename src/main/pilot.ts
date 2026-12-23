@@ -453,8 +453,8 @@ export class Pilot {
       let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(150)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
       if (!there || this.starting?.stopped) return false;
       const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
-      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost: costOf(who.model, input, output) }); this.onDone();
-      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: costOf(who.model, input, output), canSave: false });
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost: input ? costOf(who.model, input, output) : 0 }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: input ? costOf(who.model, input, output) : 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000);
       return true;
     } catch { return false; }
