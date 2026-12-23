@@ -230,7 +230,7 @@ export function judge(task: string, o: { start: Look; before: Look; now: Look; t
     // On its page already: "play Avengers" is the play button then.
     if (shared(want, title(before)) > 0 && any && /^(?:play|pause|resume|replay|watch)\b/i.test(last.label ?? last.keys ?? '')) return yes(sentence(acts));
     const page = shared(want, now.elements.map((e) => e.name).join(' '));
-    if (retitled(before, now)) return fits > 0 || page === 1 || !readable(title(now)) ? maybe(title(now) ? `**${is}.**` : sentence(acts)) : no(`“${clip(title(now) || now.app)}” opened`, 'wrong');
+    if (retitled(before, now)) return fits > 0 || page === 1 || !readable(title(now)) ? maybe(title(now) ? `**${is}.**` : sentence(acts), fits > 0 && !!title(now)) : no(`“${clip(title(now) || now.app)}” opened`, 'wrong');
     if (fits > 0 && (diff.turned || diff.came.some((e) => e.role !== 'text' && e.name))) return maybe(sentence(acts));
     if (page === 1 && shared(want, before.elements.map((e) => e.name).join(' ')) < 1) return maybe(sentence(acts));
     return no(any && !fits ? `that didn’t open “${clip(want.join(' '))}”` : 'nothing changed', any && !fits ? 'wrong' : 'nothing');

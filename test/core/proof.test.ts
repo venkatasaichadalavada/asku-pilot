@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { Agent, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
 import { about, changes, claimsSent, dodges, holds, sameWord, strayWords, suspect, underway } from '../../src/core/proof.ts';
 import { parseArgs } from '../../src/core/providers/http.ts';
@@ -38,6 +38,8 @@ async function go(s: ReturnType<typeof setup>, task: string, ...replies: (Partia
 const home = (...more: ScreenElement[]) => [...['Home', 'Shorts', 'Subscriptions', 'You', 'Guide', 'Create', 'Notifications'].map((n, i) => el(i + 1, 'button', n)), el(8, 'textfield', 'Search'), ...['Cooking pasta at home with Ana', 'Ten minute yoga for beginners', 'Building a boat from scratch', 'City walk in the rain', 'Best phones this winter', 'Cricket highlights day two'].map((n, i) => el(i + 9, 'link', n)), ...more];
 const tube = 'YouTube', failed = /^\*\*That didn’t work\.\*\* /;
 
+// Side by side, because every step that fails is waited for.
+describe('what a small model says is checked', { concurrency: 12 }, () => {
 // The owner's own cases.
 test('"Open Avengers": pressing something else on YouTube is stopped, and the search counts', async () => {
   const s = setup({ window: tube, elements: home() }, (d, x) => { if (d.startsWith('url')) x.window = 'avengers - YouTube'; });
@@ -239,3 +241,4 @@ test('a plain question that was dodged is asked once more, without tools and wit
   for (const t of ['Canberra.', 'The page doesn’t say.', 'I don’t see a price here.']) assert.ok(!dodges(t), t);
 });
 test('waiting alone is not work, also with "done"', async () => { const w = act('x', true, { do: 'wait', seconds: 0.01 }); assert.match((await go(setup({ elements: home() }), 'open avengers', w, { text: 'Opened it.' }, { text: 'Opened it.' })).reply, /couldn’t do that/); });
+});
