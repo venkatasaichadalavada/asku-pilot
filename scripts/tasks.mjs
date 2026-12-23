@@ -34,7 +34,12 @@ else execFileSync(`${process.env.WINDIR}\\Microsoft.NET\\Framework64\\v4.0.30319
 const bench = spawn(bin, [], { env: { ...process.env, BENCH_SECONDS: '55' }, stdio: 'ignore' });
 await sleep(900);
 // Windows keeps a program started from a script behind the others, so the helper brings the test window forward.
-if (!mac) { spawnSync('native\\win\\bin\\asku-helper.exe', { input: `${JSON.stringify({ id: 1, method: 'focus', params: { pid: bench.pid } })}\n`, timeout: 8000 }); await sleep(200); }
+if (!mac) {
+  const h = spawn('native\\win\\bin\\asku-helper.exe', { stdio: ['pipe', 'pipe', 'inherit'] });
+  h.stdin.write(`${JSON.stringify({ id: 1, method: 'focus', params: { pid: bench.pid } })}\n`);
+  await Promise.race([new Promise((r) => h.stdout.on('data', (d) => { if (String(d).includes('"id":1')) { console.log(`note  ${String(d).trim()}`); r(); } })), sleep(6000)]);
+  h.stdin.end(); await sleep(200);
+}
 const app = startApp({ ready: true, provider: 'custom', model: 'scripted', customBase: `http://127.0.0.1:${server.address().port}/v1`, speed: process.argv[2] ?? 'balanced' });
 try {
   const bar = await app.open('bar'), overlay = await app.open('overlay'); await sleep(900);
