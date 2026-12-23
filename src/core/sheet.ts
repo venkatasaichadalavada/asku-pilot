@@ -9,7 +9,8 @@ const count = ['zeroth', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth',
 
 /** "Keep Maya in row 1 and Ravi in row 2", as cells to write. Null when it is not clearly that. */
 export function rowPlan(task: string, elements: Cell[]): { steps: Step[]; reply: string } | null {
-  const cells = at(elements); if (!cells.length) return null;
+  const cells = at(elements), heads = headPlan(task, cells); if (heads) return heads;
+  if (!cells.length && !elements.some((e) => e.role === 'cell')) return null;
   const row = '(?:(?:the )?row (?:number )?(\\d{1,3}|one|two|three|four|five)|the (\\w+?)(?:st|nd|rd|th)? row)', digits = ['zero', 'one', 'two', 'three', 'four', 'five'];
   const asks: { who: string; row: number }[] = [];
   for (const m of task.matchAll(new RegExp(`\\b(\\p{Lu}[\\p{L}'’-]+|it|him|her|them)\\b (?:from (?:there|here|it|that)(?: and|,)? (?:and )?(?:keep|put|move|place) (?:it|him|her) )?(?:goes |should be |must be |is )?(?:in|on|to|into|at) ${row}`, 'gu'))) {
@@ -20,14 +21,31 @@ export function rowPlan(task: string, elements: Cell[]): { steps: Step[]; reply:
     if (/^(?:it|him|her|them)$/i.test(who)) { const names = (task.slice(0, m.index).match(/\p{Lu}[\p{L}'’-]+/gu) ?? []).filter((x) => cells.some((c) => c.value.split(/\s+/).includes(x))); if (names.length !== 1) return null; who = names[0]!; }
     asks.push({ who, row: n });
   }
-  if (!asks.length || new Set(asks.map((a) => a.row)).size < asks.length || /\b(?:phone|mobile|email|e-mail|column|add|new|price|\d{5,})\b/i.test(task)) return null;
-  const from = asks.map((a) => cells.find((c) => c.value.split(/\s+/).includes(a.who))), column = from.find(Boolean)?.column; if (!column || from.some((c) => c && c.column !== column)) return null;
+  if (!asks.length || new Set(asks.map((a) => a.row)).size < asks.length || /\b(?:phone|mobile|email|e-mail|column|price|\d{5,})\b/i.test(task)) return null;
+  const from = asks.map((a) => cells.find((c) => c.value.split(/\s+/).includes(a.who)));
+  // Nobody of them is there yet: they go under the header for names, or in the first column.
+  const column = from.find(Boolean)?.column ?? (cells.every((c) => c.row === 1) && /\b(?:add|put|keep|write|enter|type|insert)\b/i.test(task) ? cells.find((c) => c.row === 1 && /\bnames?$/i.test(c.value))?.column ?? (cells.some((c) => c.row === 1 && header(c.value)) ? undefined : 'A') : undefined); if (!column || from.some((c) => c && c.column !== column)) return null;
   // Under headers, their "row 1" is the first row below.
   const top = cells.find((c) => c.column === column && c.row === 1), down = top && header(top.value) && asks.some((a) => a.row === 1) ? 1 : 0, put = new Map<number, string>();
   for (const c of new Set(from.filter((c) => !!c))) put.set(c.row, c.value.split(/\s+/).filter((w) => !asks.some((a) => a.who === w)).join(' '));
   for (const a of asks) { const r = a.row + down; if (r === 1 && top && header(top.value)) return null; const there = cells.find((c) => c.column === column && c.row === r); if (there && !from.includes(there)) return null; put.set(r, [put.get(r), a.who].filter(Boolean).join(' ')); }
   const name = asks.map((a) => `${a.who} in row ${a.row}`);
   return { steps: [...put].map(([r, text]) => ({ do: 'cells' as const, name: `${column}${r}`, text })), reply: `**${name.length > 1 ? `${name.slice(0, -1).join(', ')} and ${name.at(-1)}` : name[0]}${down ? ', under the headers' : ''}.**` };
+}
+const headWord = /(?:full|first|last|company|user) ?names?|names?|(?:phone|mobile|contact|account|roll|order|invoice|serial|id) (?:numbers?|no\.?)|phone|mobile|e-?mail(?: (?:address(?:es)?|ids?))?|(?:home |street |postal )?address|(?:start |end |due |birth )?dates?(?: of birth)?|items?|products?|unit price|prices?|costs?|amounts?|quantity|qty|totals?|city|state|country|zip(?: code)?|pin ?code|age|gender|status|notes?|remarks|department|salary|category|description|company|title|marks|grade|subject|time|id/;
+/** "Keep headers like name phone number email address": each one in its own column, though nobody says the commas. */
+function headPlan(task: string, cells: ReturnType<typeof at>): { steps: Step[]; reply: string } | null {
+  const said = /\b(?:headers?|headings?|column (?:names|titles|headers))(?: row)?(?: (?:like|as|called|named|for|with|to be|such as|are|is|should be)|:|,)* (.+?)[.!]*$/i.exec(task.trim())?.[1]; if (!said || !/^\W*(?:(?:please|can you|could you|now|also|ok|and) )*(?:keep|add|put|make|write|create|set|type|enter|give|insert|use)\b/i.test(task)) return null;
+  const parts = said.split(/\s*(?:,|;| and | & )\s*(?:and )?/i).filter(Boolean), names: string[] = [];
+  for (const p of parts) {
+    let rest = p.trim(); const from = names.length;
+    while (rest) { const m = new RegExp(`^(?:${headWord.source})(?= |$)`, 'i').exec(rest); if (!m) break; names.push(m[0]); rest = rest.slice(m[0].length).trim(); }
+    // One they made up themselves is fine between commas. In one run of words nobody knows where it ends.
+    if (rest) { if (parts.length < 2 || names.length > from || rest.split(' ').length > 3) return null; names.push(rest); }
+  }
+  if (names.length < 2 || names.length > 26 || cells.some((c) => c.row === 1)) return null;
+  const nice = names.map((n) => n.charAt(0).toUpperCase() + n.slice(1));
+  return { steps: [{ do: 'cells', name: 'A1', text: nice.join('\t') }], reply: `**${nice.length} headers in row 1.** ${nice.join(', ')}.` };
 }
 /** Where a new entry goes: the first free row, and which column holds what. */
 export function newEntry(elements: Cell[]): string {

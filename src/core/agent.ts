@@ -487,8 +487,12 @@ export class Agent {
     const rows = step.text!.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
     if (rows.some((r) => r.some(hasCardNumber))) throw new StepProblem('that looks like a card number. The person types those.');
     await this.gate(c.signal);
-    await pc.key('esc'); await pc.key(sheets ? 'cmd+j' : 'ctrl+g'); await sleep(260, c.signal);
+    await pc.key('esc'); await pc.key(sheets ? 'cmd+j' : 'ctrl+g'); 
+    // Excel's little Go To window can take a moment. Typed too early, the place would land in a cell.
+    const asks = async (open: boolean, ms: number) => { for (const end = Date.now() + ms; ;) { if (/^go to\b/i.test((await pc.look({ image: false })).window.trim()) === open) return true; if (Date.now() > end) return false; await sleep(80, c.signal); } };
+    if (sheets) await sleep(260, c.signal); else if (!(await asks(true, 1200))) await sleep(200, c.signal);
     await pc.type(step.name!.split(':')[0]!.toUpperCase()); await pc.key('enter'); await sleep(220, c.signal);
+    if (!sheets && !(await asks(false, 1200))) { await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
     for (const row of rows) {
       for (const [i, value] of row.entries()) {
         await this.gate(c.signal);

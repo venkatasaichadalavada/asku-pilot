@@ -14,3 +14,9 @@ test('anything less clear is left to the model', () => {
   for (const t of ['add Leo in row 3', 'put Leo in row 3', 'keep Ravi phone 555 in row 3', 'make row 1 bold', 'put it in row 3', 'sort by name']) assert.equal(plan(t), null, t);
   assert.equal(plan('move Ravi to row 3', [...sheet, cell('A3', 'Leo')]), null); assert.equal(rowPlan('move Ravi to row 3', []), null);
 });
+test('headers and first names go into an empty sheet without a model', () => {
+  const empty = [cell('A1', ''), cell('B1', '')], heads = 'Name\tPhone number\tEmail address';
+  assert.equal(plan('keep headers like name phone number email address', empty), `A1=${heads}`); assert.equal(plan('Add headers: name, phone number and email address.', empty), `A1=${heads}`); assert.equal(plan('put headings name, shoe size, city', empty), 'A1=Name\tShoe size\tCity');
+  assert.equal(plan('keep headers like name and make it blue please now', empty), null); assert.equal(plan('keep headers like name phone', sheet), null);
+  assert.equal(plan('add Maya in row 1 and Ravi in row 2', empty), 'A1=Maya A2=Ravi'); assert.equal(plan('add Maya in row 1 and Ravi in row 2', [cell('A1', 'Name'), cell('B1', 'Phone')]), 'A2=Maya A3=Ravi'); assert.equal(plan('add Maya in row 1', []), null);
+});
