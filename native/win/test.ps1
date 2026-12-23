@@ -234,6 +234,17 @@ try {
     Start-Sleep -Milliseconds 500
     $s = Look
     $page = Find $s 'textarea'
+    if ($page) {
+        [void](Call 'arrange' @{ how = 'maximize' }); Start-Sleep -Milliseconds 500; $wide = (Find (Look) 'textarea').rect
+        [void](Call 'arrange' @{ how = 'right' }); Start-Sleep -Milliseconds 500; $right = (Find (Look) 'textarea').rect
+        Check 'a window goes to the right half' ($right[0] -gt $wide[0] + $wide[2] * 0.4 -and $right[2] -lt $wide[2] * 0.6) "$wide -> $right"
+        [void](Call 'arrange' @{ how = 'left' }); Start-Sleep -Milliseconds 500; $left = (Find (Look) 'textarea').rect
+        Check 'and to the left half' ($left[0] -lt $right[0] -and [Math]::Abs($left[2] - $right[2]) -lt 40) "$right -> $left"
+        [void](Call 'arrange' @{ how = 'minimize' }); Start-Sleep -Milliseconds 700
+        Check 'minimize puts it away' ((Look).app -notlike '*Notepad*') (Look).app
+        [void](Call 'arrange' @{ how = 'restore' }); Start-Sleep -Milliseconds 700
+        $s = Look; Check 'restore brings it back' ($s.app -like '*Notepad*') $s.app; $page = Find $s 'textarea'
+    }
     # Someone's own open document is never typed into.
     if ($before.Count -gt 0) { Write-Host 'skip  typing in Notepad (it was already open)' }
     elseif (-not $page) { Write-Host "skip  typing in Notepad (no text area in '$($s.window)': $(Summary $s))" }

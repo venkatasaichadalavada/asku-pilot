@@ -143,6 +143,8 @@ namespace AskuPilot
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
         [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+        [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
@@ -545,6 +547,7 @@ namespace AskuPilot
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
                 case "window": return Apps.WindowInfo(p);
+                case "arrange": Arrange.Window(p); return nothing;
                 case "close_window": Apps.Close(p.Handle("id")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
                 case "speech_next": return nothing;   // Windows ends each phrase by itself
@@ -1408,6 +1411,49 @@ namespace AskuPilot
         public Native.RECT Rect;
         public bool Focused;
         public bool Enabled;
+    }
+
+    /// Moves the window in front: away, bigger, or onto one half.
+    static class Arrange
+    {
+        static readonly Dictionary<IntPtr, Native.RECT> before = new Dictionary<IntPtr, Native.RECT>();
+        static IntPtr last = IntPtr.Zero;
+
+        public static void Window(Params p)
+        {
+            string how = p.StrOr("how", "");
+            HashSet<uint> excluded = p.Pids("excludePids");
+            if (how == "restore" && last != IntPtr.Zero && Native.IsWindow(last) && Native.IsIconic(last)) { Apps.BringToFront(last); last = IntPtr.Zero; return; }
+            IntPtr w = Apps.FrontWindow(excluded);
+            if (w == IntPtr.Zero) throw new HelperError("not_found", "There is no window in front.");
+            Apps.RequireAccess(w);
+            if (how == "minimize") { last = w; Native.ShowWindowAsync(w, 6); return; }
+            if (how == "maximize" || how == "full") { Native.ShowWindowAsync(w, 3); return; }
+            if (how == "leave" || (how == "restore" && Native.IsZoomed(w))) { Native.ShowWindowAsync(w, 9); return; }
+            if (Native.IsZoomed(w)) { Native.ShowWindowAsync(w, 9); for (int i = 0; i < 30 && Native.IsZoomed(w); i++) Thread.Sleep(20); Thread.Sleep(120); }
+            Native.RECT now, seen; Native.MONITORINFO info = new Native.MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO));
+            if (!Native.GetWindowRect(w, out now) || !Native.GetMonitorInfo(Native.MonitorFromWindow(w, 2u), ref info)) throw new HelperError("failed", "The window could not be read.");
+            // A window has an invisible edge around it. What is seen should touch the edge of the screen.
+            if (Native.DwmGetWindowAttribute(w, 9, out seen, Marshal.SizeOf(typeof(Native.RECT))) != 0 || seen.Empty) seen = now;
+            Native.RECT a = info.rcWork, to; int x = a.Left, y = a.Top, wide = a.Width, high = a.Height;
+            if (how == "left" || how == "right") { wide /= 2; if (how == "right") x += a.Width - wide; }
+            else if (how == "top" || how == "bottom") { high /= 2; if (how == "bottom") y += a.Height - high; }
+            else if (how == "center") { x += (a.Width - seen.Width) / 2; y += (a.Height - seen.Height) / 2; wide = seen.Width; high = seen.Height; }
+            else if (how == "restore")
+            {
+                if (!before.TryGetValue(w, out to)) return;
+                before.Remove(w); Put(w, to.Left, to.Top, to.Width, to.Height); return;
+            }
+            else throw new HelperError("bad_request", "Unknown place for a window.");
+            if (!before.ContainsKey(w)) before[w] = now;
+            Put(w, x - (seen.Left - now.Left), y - (seen.Top - now.Top), wide + (now.Width - seen.Width), high + (now.Height - seen.Height));
+        }
+        static void Put(IntPtr w, int x, int y, int wide, int high)
+        {
+            // 0x14: keeps its place among the other windows and does not take the keyboard.
+            if (!Native.SetWindowPos(w, IntPtr.Zero, x, y, wide, high, 0x0014)) throw new HelperError("failed", "This window cannot be moved.");
+        }
     }
 
     static class Eyes

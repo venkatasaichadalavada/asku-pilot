@@ -533,6 +533,51 @@ enum Windows {
     }
 }
 
+/// Moves the window in front: away, bigger, onto one half, or full screen.
+enum Arrange {
+    private static var before: [CGWindowID: CGRect] = [:]
+    private static func set(_ w: AXUIElement, _ name: String, _ value: CFTypeRef) -> Bool { AXUIElementSetAttributeValue(w, name as CFString, value) == .success }
+    private static func frame(_ w: AXUIElement) -> CGRect? { guard let p = point(w.value(kAXPositionAttribute)), let s = size(w.value(kAXSizeAttribute)) else { return nil }; return CGRect(origin: p, size: s) }
+    private static func place(_ w: AXUIElement, _ r: CGRect) -> Bool {
+        var p = r.origin, s = r.size; guard let pv = AXValueCreate(.cgPoint, &p), let sv = AXValueCreate(.cgSize, &s) else { return false }
+        // The size goes first and last: near the edge of a display the first one may be cut short.
+        _ = set(w, kAXSizeAttribute, sv); let ok = set(w, kAXPositionAttribute, pv); _ = set(w, kAXSizeAttribute, sv); return ok
+    }
+    static func window(_ how: String) throws -> JSON {
+        let app = try Front.shared.current(), ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 1.5)
+        let all = ax.value(kAXWindowsAttribute) as? [AXUIElement] ?? []
+        if how == "restore", let w = all.first(where: { $0.value(kAXMinimizedAttribute) as? Bool == true }), !all.contains(where: { $0.value(kAXMinimizedAttribute) as? Bool == false }) { _ = set(w, kAXMinimizedAttribute, kCFBooleanFalse); app.activate(); return ["app": app.localizedName ?? ""] }
+        guard let raw = ax.value(kAXFocusedWindowAttribute) ?? ax.value(kAXMainWindowAttribute) ?? all.first else { throw Failure(code: "not_found", message: "There is no window in front.") }
+        let w = raw as! AXUIElement, done: JSON = ["app": app.localizedName ?? ""], isFull = w.value("AXFullScreen") as? Bool ?? false
+        if how == "full" { if isFull || set(w, "AXFullScreen", kCFBooleanTrue) { return done } }
+        else if isFull {
+            guard set(w, "AXFullScreen", kCFBooleanFalse) else { throw Failure(code: "failed", message: "The window stayed full screen.") }
+            if how == "leave" { return done }
+            for _ in 0..<30 { usleep(80_000); if w.value("AXFullScreen") as? Bool == false { break } }; usleep(650_000)   // the way out is animated
+        } else if how == "leave" { return done }
+        if how == "minimize" { guard set(w, kAXMinimizedAttribute, kCFBooleanTrue) else { throw Failure(code: "failed", message: "This window cannot be minimized.") }; return done }
+        guard let now = frame(w), let main = NSScreen.screens.first else { throw Failure(code: "failed", message: "The window could not be read.") }
+        let area = { (s: NSScreen) -> CGRect in let v = s.visibleFrame; return CGRect(x: v.minX, y: main.frame.maxY - v.maxY, width: v.width, height: v.height) }
+        let own = NSScreen.screens.map(area).max { let a = $0.intersection(now), b = $1.intersection(now); return (a.isNull ? 0 : a.width * a.height) < (b.isNull ? 0 : b.width * b.height) } ?? area(main)
+        var id: CGWindowID = 0
+        for x in Windows.list() where x[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier && x[kCGWindowLayer as String] as? Int == 0 { id = x[kCGWindowNumber as String] as? CGWindowID ?? 0; break }
+        let to: CGRect
+        switch how {
+        case "maximize", "full": to = own
+        case "left": to = CGRect(x: own.minX, y: own.minY, width: own.width / 2, height: own.height)
+        case "right": to = CGRect(x: own.midX, y: own.minY, width: own.width / 2, height: own.height)
+        case "top": to = CGRect(x: own.minX, y: own.minY, width: own.width, height: own.height / 2)
+        case "bottom": to = CGRect(x: own.minX, y: own.midY, width: own.width, height: own.height / 2)
+        case "center": to = CGRect(x: own.midX - now.width / 2, y: own.midY - now.height / 2, width: now.width, height: now.height)
+        case "restore": to = before[id] ?? own.insetBy(dx: own.width * 0.14, dy: own.height * 0.1)
+        default: throw Failure(code: "bad_request", message: "Unknown place for a window.")
+        }
+        if how != "restore", before[id] == nil { before[id] = now } else if how == "restore" { before[id] = nil }
+        guard place(w, to.integral) else { throw Failure(code: "failed", message: "This window cannot be moved.") }
+        return done
+    }
+}
+
 // MARK: - Acting
 
 final class Hands {
@@ -990,6 +1035,7 @@ final class Server {
             DispatchQueue.main.async { self.watch.start() }   // the person may have just allowed it
             return Allowed.all()
         case "window": return Windows.find(p)
+        case "arrange": try Allowed.needControl(); return try Arrange.window(p["how"] as? String ?? "")
         case "close_window":
             // Only ever used for the camera app that Asku opened, which has nothing to save.
             if let id = p["id"] as? Int, let pid = Windows.list().first(where: { $0[kCGWindowNumber as String] as? Int == id })?[kCGWindowOwnerPID as String] as? pid_t { NSRunningApplication(processIdentifier: pid)?.terminate() }

@@ -1,5 +1,6 @@
 import { distance } from './words.ts';
 import { compared } from './units.ts';
+import { windowWish, type How } from './windows.ts';
 import { browsers, mostViewed, query, searchHere, twoThings, type Site } from './sites.ts';
 
 /**
@@ -8,7 +9,7 @@ import { browsers, mostViewed, query, searchHere, twoThings, type Site } from '.
  */
 export type Quick =
   | { do: 'app'; name: string } | { do: 'folder'; name: string } | { do: 'url'; url: string; name: string }
-  | { do: 'keys'; keys: string; say: string } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string };
+  | { do: 'keys'; keys: string; say: string } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string } | { do: 'window'; how: How; app: string | null; video: boolean };
 export interface Known { apps: string[]; mac: boolean; site?: Site | null }
 
 const sites: Record<string, string> = {
@@ -104,6 +105,7 @@ function one(raw: string, k: Known): Quick[] | null {
   if (k.mac && (m = /^(?:open|go to) (?:the |my )?calendar and (?:then )?(?:go to|show me|show|open|move to) (?:the )?(next|previous|last) (day|week|month|year)$/.exec(s))) {
     const app = appNamed('calendar', k.apps), kind = m[2]!; if (app) return [{ do: 'app', name: app }, { do: 'keys', keys: 'cmd+t', say: '' }, { do: 'keys', keys: `cmd+${['day', 'week', 'month', 'year'].indexOf(kind) + 1}`, say: '' }, { do: 'keys', keys: m[1] === 'next' ? 'cmd+right' : 'cmd+left', say: `Calendar shows the ${m[1]} ${kind}.` }];
   }
+  const wish = windowWish(raw, (n) => appNamed(n, k.apps)); if (wish) return wish.map((w) => ({ do: 'window', ...w }));
   // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
   if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
   if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${qs(at(1))}`, name: 'YouTube' }];
@@ -145,12 +147,11 @@ function one(raw: string, k: Known): Quick[] | null {
     save: [`${c}+s`, 'Saved'], 'save it': [`${c}+s`, 'Saved'], 'save this': [`${c}+s`, 'Saved'], refresh: [`${c}+r`, 'Refreshed'], reload: [`${c}+r`, 'Refreshed'], 'reload the page': [`${c}+r`, 'Refreshed'], 'refresh the page': [`${c}+r`, 'Refreshed'], 'go back': [k.mac ? 'cmd+[' : 'alt+left', 'Went back'], 'go forward': [k.mac ? 'cmd+]' : 'alt+right', 'Went forward'], 'zoom in': [`${c}+=`, 'Zoomed in'], 'zoom out': [`${c}+-`, 'Zoomed out'],
     'press enter': ['enter', 'Pressed Return'], 'press return': ['enter', 'Pressed Return'], 'press escape': ['esc', 'Pressed Escape'], 'next tab': ['ctrl+tab', 'Next tab'], 'previous tab': ['ctrl+shift+tab', 'Previous tab'], 'last tab': ['ctrl+shift+tab', 'Previous tab'], 'reopen closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the last tab': [`${c}+shift+t`, 'Opened it again'],
     'take a screenshot': [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'], 'take screenshot': [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'], screenshot: [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'],
-    'save this file': [`${c}+s`, 'Saved'], 'save the file': [`${c}+s`, 'Saved'], 'print this': [`${c}+p`, 'Ready to print'], print: [`${c}+p`, 'Ready to print'], ...Object.fromEntries(['minimize', 'minimize this', 'minimize it', 'minimize the window', 'minimize this window', 'hide this window'].map((w) => [w, [k.mac ? 'cmd+m' : 'win+down', 'Minimized']])),
+    'save this file': [`${c}+s`, 'Saved'], 'save the file': [`${c}+s`, 'Saved'], 'print this': [`${c}+p`, 'Ready to print'], print: [`${c}+p`, 'Ready to print'],
     ...Object.fromEntries(['mute', 'unmute', 'mute it', 'mute the sound', 'mute the volume', 'turn off the sound'].map((w) => [w, [w === 'unmute' ? 'volumeup' : 'mute', w === 'unmute' ? 'Sound on' : 'Muted']])),
     ...Object.fromEntries(['play', 'pause', 'pause it', 'resume', 'play it', 'pause the music', 'play the music', 'pause the song', 'pause the video', 'play the video', 'resume the music', 'stop the music', 'stop the song'].map((w) => [w, ['playpause', /^(pause|stop)/.test(s) ? 'Paused' : 'Playing']])),
     ...Object.fromEntries(['next song', 'next track', 'skip this song', 'skip the song', 'play the next song', 'next video'].map((w) => [w, ['nexttrack', 'Next']])), ...Object.fromEntries(['previous song', 'previous track', 'last song', 'play the previous song'].map((w) => [w, ['prevtrack', 'Previous']])),
     ...Object.fromEntries(['lock my mac', 'lock the screen', 'lock screen', 'lock my screen', 'lock my computer', 'lock my laptop', 'lock the computer', 'lock my pc'].map((w) => [w, [k.mac ? 'ctrl+cmd+q' : 'lock', 'Locked']])),
-    'full screen': [k.mac ? 'ctrl+cmd+f' : 'f11', 'Full screen'],
   };
   if (keys[s]) return [{ do: 'keys', keys: keys[s][0], say: keys[s][1] }];
   // Louder, quieter, brighter: a few taps each, more for "a lot".

@@ -22,6 +22,7 @@ import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
+import { windowSays, type How } from '../core/windows.ts';
 import type { LogStep, Provider, Snapshot } from '../core/types.ts';
 import { isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
@@ -339,6 +340,19 @@ export class Pilot {
 
   private quick(words: string, site: Site | null = null): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac, site }); }
   /** What the person is looking at: the app and the title of its window. */
+  /** Moves the window in front, or the named app's. A video on a page has its own button for the whole screen. */
+  private async moveWindow(q: { how: How; app: string | null; video: boolean }, blocked: string[]): Promise<boolean> {
+    if (q.app) { if (isBlockedApp(q.app, blocked)) return false; await this.computer().openApp(q.app); }
+    const shot = await this.helper.call<Snapshot>('snapshot', { image: false, elements: q.how === 'full' || q.how === 'leave', excludePids: [process.pid] });
+    if (isBlockedApp(shot.app, blocked)) return false;
+    if (!q.app && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) {
+      const it = shot.elements.find((e) => e.role === 'button' && (q.how === 'full' ? /^(?:enter )?full ?screen\b/i : /^(?:exit|leave) full ?screen\b/i).test(e.name));
+      if (it) { await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true }); return true; }
+      if (q.video) return false;   // no player on this page yet, so finding the video is the first step
+    }
+    if (!isMac && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) { await this.helper.call('key', { keys: 'f11' }); return true; }
+    await this.helper.call('arrange', { how: q.how, excludePids: [process.pid] }, 6000); return true;
+  }
   private async inFront(): Promise<{ app: string; window: string }> { return this.helper.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => ({ app: '', window: '' })); }
   /** Goes on in the same tab when that is what a person would do, and opens a new one otherwise. */
   private async openPage(url: string): Promise<void> {
@@ -354,14 +368,15 @@ export class Pilot {
   private async fast(words: string, steps: Quick[]): Promise<boolean> {
     if (steps[0]!.do === 'settings') { this.set({ mode: 'rest' }); this.onSettings(); return true; }
     const started = Date.now(), pc = this.computer(), last = steps.at(-1)!, blocked = this.store.settings.blockedApps;
-    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : q.do === 'quit' ? `Closing ${q.name}` : 'On it');
+    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : q.do === 'window' ? 'Moving the window' : q.do === 'quit' ? `Closing ${q.name}` : 'On it');
     if (steps.some((q) => q.do === 'app' && isBlockedApp(q.name, blocked))) return false;
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: verb(steps[0]!) });
     try {
       for (const [i, q] of steps.entries()) {
-        const next = steps[i + 1], keyboard = next?.do === 'keys' || next?.do === 'type';
+        const next = steps[i + 1], keyboard = next?.do === 'keys' || next?.do === 'type' || next?.do === 'window';
         if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
         else if (q.do === 'folder') await pc.openApp(q.name);
+        else if (q.do === 'window') { if (!await this.moveWindow(q, blocked)) return false; }
         else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name });
         else if (q.do === 'url') {
           // "Open Brave and search": in the browser they named, whichever one this computer uses otherwise.
@@ -377,7 +392,7 @@ export class Pilot {
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
     } catch { return false; }
-    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
+    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? windowSays[last.how] : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.answeredAt = Date.now();
     this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
