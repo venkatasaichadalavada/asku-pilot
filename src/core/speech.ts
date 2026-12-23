@@ -1,8 +1,10 @@
 /** The sentence clearly goes on: "can you open", "search for", "a poster with a". */
 /** People say an address as "sai at the rate gmail dot com", and speech recognition writes that down in many ways. */
 export function spokenAddress(text: string): string {
-  return text.replace(/\s*(?:@|\bat)\s*(?:the\s*)?rate(?:\s+of)?\s*(?=[a-z0-9-]+(?:\.|\s+dot\s+)[a-z]{2,})/gi, '@').replace(/(@[a-z0-9-]+)\s+dot\s+([a-z]{2,})\b/gi, '$1.$2').replace(/([\w.+-]+)\s*@\s*(?=[a-z0-9-]+\.[a-z]{2,})/gi, '$1@');
+  // A name before its number is written down with spaces in it.
+  return joinName(text.replace(/\s*(?:@|\bat)\s*(?:the\s*)?rate(?:\s+of)?\s*(?=[a-z0-9-]+(?:\.|\s+dot\s+)[a-z]{2,})/gi, '@').replace(/(@[a-z0-9-]+)\s+dot\s+([a-z]{2,})\b/gi, '$1.$2').replace(/([\w.+-]+)\s*@\s*(?=[a-z0-9-]+\.[a-z]{2,})/gi, '$1@'));
 }
+const joinName = (t: string) => t.replace(/\b((?:e-?mail|gmail)(?: address| id)?(?:(?: is| to| as|:))? |\bto |^)((?:\p{Lu}[\p{L}]+ ){1,3}\d{1,6})(?=@[\w-]+\.\w{2,})/gu, (_, before: string, name: string) => before + name.replace(/ /g, '').toLowerCase());
 
 export const dangling = /(^|\s)(open|play|find|search|look|go|for|to|the|a|an|and|or|with|by|my|your|their|called|named|make|create|design|write|send|put|add|change|move|please|can you|could you|will you|i want|i need|so|like|then|but|because|if|when|is|are|um+|uh+)[.…,]*$|,\s*$/i;
 

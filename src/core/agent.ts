@@ -372,6 +372,7 @@ export class Agent {
         return;
       }
       case 'fill': return this.fill(step, c);
+      case 'cells': return this.cells(step, c);
       case 'key': {
         await this.check(step, undefined, c);
         await pc.key(step.keys!);
@@ -413,6 +414,29 @@ export class Agent {
         throw new StepProblem(`“${step.text}” did not appear.`);
       }
     }
+  }
+
+  /** Writes values into a spreadsheet by going to the first cell and moving on with Tab and Return, as a person would. */
+  private async cells(step: Step, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
+    const pc = this.computer, place = `${c.shot.app} ${c.shot.window}`, sheets = /google sheets/i.test(c.shot.window);
+    if (!sheets && !/\bexcel\b/i.test(place)) throw new StepProblem('cells works in Excel and Google Sheets, and neither is in front.');
+    const rows = step.text!.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
+    if (rows.some((r) => r.some(hasCardNumber))) throw new StepProblem('that looks like a card number. The person types those.');
+    await this.gate(c.signal);
+    await pc.key('esc'); await pc.key(sheets ? 'cmd+j' : 'ctrl+g'); await sleep(260, c.signal);
+    await pc.type(step.name!.split(':')[0]!.toUpperCase()); await pc.key('enter'); await sleep(220, c.signal);
+    for (const row of rows) {
+      for (const [i, value] of row.entries()) {
+        await this.gate(c.signal);
+        // Delete clears an empty cell, and takes away what the program would finish a word with.
+        if (value.trim()) await pc.type(asWritten(value.trim()));
+        await pc.key('delete');
+        if (i < row.length - 1) await pc.key('tab');
+      }
+      await pc.key('enter'); await sleep(40, c.signal);
+    }
+    this.drafting = false;
+    await sleep(150, c.signal);
   }
 
   /** Sets one field of a form the way its kind needs, and makes sure a choice really took. */
@@ -596,3 +620,6 @@ function toMark(m: Record<string, unknown>, c: { space: Space; shot: Snapshot })
     default: return null;
   }
 }
+
+/** A phone number, a long number and one that starts with a zero stay the way they were said. */
+export const asWritten = (v: string) => (/^(?:0\d|\+\d)[\d ()-]*$/.test(v) || (/^[\d ]+$/.test(v) && v.replace(/ /g, '').length > 11) ? `'${v}` : v);

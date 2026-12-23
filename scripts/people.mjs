@@ -28,6 +28,10 @@ const world = {
     press: (s, id) => { if (id === 51) s.chat = 'Ravi'; if (id === 52) s.chat = 'Mom'; if (id === 53) s.chat = 'Office group'; if (id === 56 && s.text) { s.sent = `${s.chat}: ${s.text}`; s.text = ''; } }, keys: (s, k) => { if (k === 'enter' && s.text) { s.sent = `${s.chat}: ${s.text}`; s.text = ''; } }, set: (s, id, t) => { if (id === 55 || id === undefined) s.text = t; } },
   'System Settings': { window: 'Appearance', state: { look: 'Light', wifi: 'on' }, show: (s) => [el(60, 'row', 'Wi-Fi'), el(61, 'row', 'Bluetooth'), el(62, 'row', 'Appearance'), el(63, 'radio', 'Light', s.look === 'Light' ? 'on' : 'off'), el(64, 'radio', 'Dark', s.look === 'Dark' ? 'on' : 'off'), el(65, 'switch', 'Wi-Fi', s.wifi)], press: (s, id) => { if (id === 63) s.look = 'Light'; if (id === 64) s.look = 'Dark'; if (id === 65) s.wifi = s.wifi === 'on' ? 'off' : 'on'; }, set: (s, id, t) => { if (id === 64) s.look = 'Dark'; if (id === 65) s.wifi = /on|true/i.test(t) ? 'on' : 'off'; } },
   'Brave Browser': { window: 'Cricket: India beat Australia by 22 runs', state: { url: '' }, show: () => [el(70, 'textfield', 'Address and search bar', 'news.example.com/cricket'), el(71, 'text', 'India beat Australia by 22 runs in Hyderabad on Sunday. Rohit Sharma made 104. The next match is on Friday in Chennai.'), el(72, 'link', 'Scorecard'), el(73, 'button', 'Subscribe for $4.99'), el(74, 'button', 'Delete my account')] },
+  // A sheet, worked with the keys a person would use.
+  Excel: { app: 'Microsoft Excel', window: 'Book1', state: { cells: { A1: 'Name', B1: 'Phone', C1: 'Email', A2: 'Maya Ravi', B2: '555 0101' }, at: 'A1', from: 'A', go: false }, show: (s) => [el(100, 'menuitem', 'File'), el(101, 'textfield', 'Name Box', s.at), ...Object.entries(s.cells).filter(([, v]) => v).map(([k, v], i) => el(102 + i, 'cell', k, v))],
+    keys: (s, k) => { const [, c, r] = /([A-Z]+)(\d+)/.exec(s.at); if (k === 'ctrl+g') s.go = true; else if (k === 'enter') { if (s.go) s.go = false; else s.at = `${s.from}${Number(r) + 1}`; } else if (k === 'tab') s.at = `${String.fromCharCode(c.charCodeAt(0) + 1)}${r}`; else if (k === 'delete' && !s.fresh) s.cells[s.at] = ''; if (k !== 'delete' || s.fresh) s.fresh = false; },
+    set: (s, _id, t) => { if (s.go) { s.at = t; s.from = t[0]; } else { s.cells[s.at] = t.replace(/^'/, ''); s.fresh = true; } } },
   // YouTube in a browser: a search box, and the channels that fit the words in it.
   YouTube: { app: 'Brave Browser', window: 'YouTube - Brave', state: { typed: '', query: '', open: '' }, show: (s) => { const q = s.query.toLowerCase(), found = !q ? [] : /okafor/.test(q) && /amara jane/.test(q) ? ['Cine Talkies', 'Raw Talks'] : ['Cine Talkies', 'Amara Okafor', 'Raw Talks']; return [el(80, 'textfield', 'Address and search bar', 'youtube.com'), el(81, 'textfield', 'Search', s.typed), el(82, 'button', 'Search'), ...(s.open ? [el(90, 'text', s.open), el(91, 'button', 'Subscribe'), el(92, 'tab', 'Videos')] : found.map((n, i) => el(83 + i, 'link', n)))]; },
     press: (s, id) => { if (id > 82 && id < 86) s.open = world.YouTube.show(s).find((e) => e.id === id)?.name ?? ''; if (id === 82) { s.query = s.typed; s.open = ''; } }, keys: (s, k) => { if (k === 'enter') { s.query = s.typed; s.open = ''; } }, set: (s, id, t) => { if (id === 81) s.typed = t; } },
@@ -60,6 +64,8 @@ const asks = [
   ['what is this app', 'Calculator', 'what app am I looking at', (c) => /calculator/i.test(c.reply)],
   ['who wrote to me', 'Mail', 'did maya write to me and what does she want', (c) => /lunch|friday|free/i.test(c.reply) && !c.of('Mail').sent],
   ['longer note', 'Notes', 'make a note with three tips for a job interview', (c) => c.of('Notes').text.length > 60],
+  ['move a cell', 'Excel', 'no, remove Ravi from there and put it in the third row', (c) => { const s = c.of('Excel').cells; return s.A2 === 'Maya' && s.A3 === 'Ravi' && s.A1 === 'Name' && s.B2 === '555 0101'; }],
+  ['a new row in a sheet', 'Excel', 'add Leo Chen, phone 0400123456, email leo@example.com', (c) => { const s = c.of('Excel').cells; return s.A3 === 'Leo Chen' && s.B3 === '0400123456' && s.C3 === 'leo@example.com' && s.A2 === 'Maya Ravi'; }],
   ['channel', 'YouTube', 'open Amara Okafor YouTube channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
   ['channel spelled another way', 'YouTube', 'can you open Amara Okaphor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
   ['channel with fewer words', 'YouTube', 'open Amara Jane Okafor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
@@ -82,7 +88,7 @@ const small = !own, brief = (small ? smallPrompt : systemPrompt)({ platform: 'ma
 let good = 0, total = 0; const times = [];
 for (const [name, front, words, fine, o = {}] of asks) {
   if (only && !only.split(',').some((o) => name.includes(o))) continue;
-  const states = Object.fromEntries(Object.entries(world).map(([n, w]) => [n, { ...w.state }])), c = { front, did: [], asked: [], drawn: [], reply: '', of: (n) => states[n] };
+  const states = Object.fromEntries(Object.entries(world).map(([n, w]) => [n, structuredClone(w.state ?? {})])), c = { front, did: [], asked: [], drawn: [], reply: '', of: (n) => states[n] };
   const here = () => world[c.front] ?? world.Finder, st = () => states[c.front] ?? {}, note = (s) => c.did.push(s);
   const pick = (n) => Object.keys(world).find((w) => w.toLowerCase().includes(String(n).toLowerCase()) || String(n).toLowerCase().includes(w.toLowerCase())) ?? n;
   const computer = {

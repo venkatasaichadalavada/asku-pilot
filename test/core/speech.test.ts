@@ -14,7 +14,7 @@ test('short whole commands are not thrown away', () => {
   assert.equal(pauseAfter('Turn it on', false), 3000);
 });
 test('a spoken email address becomes a written one', () => {
-  for (const [a, b] of [['send it to maya at the rate gmail.com', 'send it to maya@gmail.com'], ['Leo Choudhary 25@rategmail.com', 'Leo Choudhary 25@gmail.com'], ['ana at the rate gmail dot com please', 'ana@gmail.com please'], ['meet me at the rate office', 'meet me at the rate office'], ['maya@example.com', 'maya@example.com'], ['what is the rate of gold', 'what is the rate of gold']]) assert.equal(spokenAddress(a!), b);
+  for (const [a, b] of [['send it to maya at the rate gmail.com', 'send it to maya@gmail.com'], ['Leo Choudhary 25@rategmail.com', 'leochoudhary25@gmail.com'], ['ana at the rate gmail dot com please', 'ana@gmail.com please'], ['meet me at the rate office', 'meet me at the rate office'], ['maya@example.com', 'maya@example.com'], ['what is the rate of gold', 'what is the rate of gold']]) assert.equal(spokenAddress(a!), b);
 });
 test('a sentence that goes on after a pause belongs to the one before', () => {
   for (const t of ['and search for cats', 'with a blue background', 'saying I will be late', 'for tomorrow at nine', 'then close it']) assert.equal(goesOn(t), true, t);
@@ -23,4 +23,8 @@ test('a sentence that goes on after a pause belongs to the one before', () => {
 test('a voice is told from the room it is in', () => {
   const quiet = new Voice(); for (let i = 0; i < 50; i++) quiet.hear(0.1, i); assert.equal(quiet.at, 0); quiet.hear(0.5, 99); assert.equal(quiet.at, 99);
   const loud = new Voice(); for (let i = 0; i < 2000; i++) loud.hear(0.45, i); loud.at = 0; loud.hear(0.46, 5000); assert.equal(loud.at, 0); loud.hear(0.75, 5001); assert.equal(loud.at, 5001);
+});
+test('an address with a name and a number in it is put together', () => {
+  assert.equal(spokenAddress('keep email address Nova Lee Chen 25@gmail.com in the sheet'), 'keep email address novaleechen25@gmail.com in the sheet'); assert.equal(spokenAddress('Nova Chen 25@rategmail.com'), 'novachen25@gmail.com');
+  assert.equal(spokenAddress('send it to Nova Chen 25 at the rate gmail dot com'), 'send it to novachen25@gmail.com'); assert.equal(spokenAddress('Tell Nova that 25@gmail.com is wrong'), 'Tell Nova that 25@gmail.com is wrong');
 });

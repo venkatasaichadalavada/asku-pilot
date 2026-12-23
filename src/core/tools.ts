@@ -15,11 +15,11 @@ export const tools: ToolSpec[] = [
           items: {
             type: 'object',
             properties: {
-              do: { type: 'string', enum: ['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'key', 'open_app', 'open_url', 'wait', 'wait_for'], description: 'fill sets one field of a form, whatever kind it is, and replaces what was there. Use it for every field of a form, all in one call' },
+              do: { type: 'string', enum: ['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'cells', 'key', 'open_app', 'open_url', 'wait', 'wait_for'], description: 'fill sets one field of a form, whatever kind it is, and replaces what was there. Use it for every field of a form, all in one call. cells writes into a spreadsheet (Excel, Google Sheets): the only way to put, move, change or clear cells' },
               id: { type: 'integer', description: 'The number of a listed control. The best way to choose what to click or type into.' },
-              name: s('The words on a control that is not on screen yet, such as a menu item that appears after the step before. For open_app: the app, or a folder such as Downloads.'),
+              name: s('The words on a control that is not on screen yet, such as a menu item that appears after the step before. For open_app: the app, or a folder such as Downloads. For cells: the first cell, such as A2'),
               x: n('Only when the thing has no number'), y: n('Goes with x'), to_x: n('drag: where it ends'), to_y: n('drag: where it ends'),
-              text: s('type: the text. fill: the value, the option to choose, or on/off for a checkbox or radio button. open_url: the address. wait_for: words to wait for'),
+              text: s('type: the text. fill: the value, the option to choose, or on/off for a checkbox or radio button. cells: the values, a tab between columns and a new line between rows; an empty value clears that cell. open_url: the address. wait_for: words to wait for'),
               enter: { type: 'boolean', description: 'type: press Return afterwards' },
               keys: s('key: such as cmd+s, enter, esc, tab, down'),
               dy: n('scroll: lines, positive for further down (10 is most of a screen)'), dx: n('scroll sideways'), seconds: n('wait or wait_for: at most 10'),
@@ -109,8 +109,8 @@ export const cameraTool: ToolSpec = {
   parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'close', 'names', 'caption', 'play', 'stop', 'point', 'reset', 'swap', 'place'] }, at: { type: 'string', enum: ['head', 'nose', 'mouth', 'chin'], description: 'place: where on the face the labels sit' }, names: { type: 'array', items: { type: 'string' }, description: 'names: people from left to right' }, name: s('caption or point: whose'), text: s('caption: the words'), number: n('play: points needed to win. point: how many') }, required: ['action'] },
 };
 
-const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
-const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', set: 'fill', select: 'fill', select_option: 'fill', choose: 'fill', check: 'fill', fill_in: 'fill', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
+const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'cells', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
+const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', set: 'fill', select: 'fill', select_option: 'fill', choose: 'fill', check: 'fill', fill_in: 'fill', cell: 'cells', set_cells: 'cells', write_cells: 'cells', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
 
 /** Reads steps leniently: models leave out wrappers, use other names for a thing and send numbers as text. */
 export function readSteps(args: Record<string, unknown>): { steps: Step[]; problem?: string } {
@@ -135,9 +135,10 @@ export function readSteps(args: Record<string, unknown>): { steps: Step[]; probl
     if (step.do === 'key') step.keys ??= typeof r.key === 'string' ? r.key : step.text;
     if (step.do === 'open_app') step.name ??= typeof r.app === 'string' ? r.app : step.text;
     if (step.do === 'open_url') step.text ??= typeof r.url === 'string' ? r.url : step.name;
+    if (step.do === 'cells') { step.name ??= typeof r.cell === 'string' ? r.cell : typeof r.range === 'string' ? r.range : undefined; const v = r.values ?? r.rows; if (step.text === undefined && Array.isArray(v)) step.text = v.map((x) => (Array.isArray(x) ? x.join('\t') : String(x ?? ''))).join('\n'); }
     if (r.enter === true || r.enter === 'true') step.enter = true;
-    const need = (step.do === 'type' || step.do === 'fill' || step.do === 'open_url' || step.do === 'wait_for') && step.text === undefined ? 'text'
-      : step.do === 'key' && !step.keys ? 'keys' : step.do === 'open_app' && !step.name ? 'name'
+    const need = (step.do === 'type' || step.do === 'fill' || step.do === 'cells' || step.do === 'open_url' || step.do === 'wait_for') && step.text === undefined ? 'text'
+      : step.do === 'cells' && !/^\$?[a-z]{1,3}\$?\d{1,7}/i.test(step.name ?? '') ? 'the first cell as its name, such as A2' : step.do === 'key' && !step.keys ? 'keys' : step.do === 'open_app' && !step.name ? 'name'
       : (step.do.endsWith('click') || step.do === 'fill') && step.id === undefined && !step.name && (step.x === undefined || step.y === undefined) ? 'id, name, or x and y'
       : step.do === 'drag' && (step.to_x === undefined || step.to_y === undefined) ? 'to_x and to_y' : '';
     if (need) return { steps, problem: `The ${step.do} step needs ${need}.` };

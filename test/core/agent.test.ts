@@ -1,8 +1,9 @@
 import { readArt } from '../../src/core/poster.ts';
+import { readSteps } from '../../src/core/tools.ts';
 import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agent, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
+import { Agent, asWritten, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
 import type { Approval, Mark, Provider, Reply, Request, ScreenElement, Snapshot } from '../../src/core/types.ts';
 
 const el = (id: number, role: string, name: string, more: Partial<ScreenElement> = {}): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true, ...more });
@@ -222,4 +223,8 @@ test('takes a drawing only when it is plain shapes', () => {
   const ok = readArt('Here: <svg viewBox="0 0 800 800" width="20"><circle r="5"/></svg> done')!;
   assert.match(ok, /^<svg viewBox="0 0 800 800" xmlns|^<svg xmlns/); assert.match(ok, /width="1400" height="1400">/); assert.ok(!ok.includes('width="20"'));
   for (const bad of ['', '<svg viewBox="0 0 1 1"><script>x</script></svg>', '<svg viewBox="0 0 1 1"><image href="https://x"/></svg>', '<svg viewBox="0 0 1 1" onload="x()"></svg>', '<svg><circle/></svg>']) assert.equal(readArt(bad), null, bad);
+});
+test('phone numbers and long numbers stay as they were said', () => {
+  for (const [v, w] of [['0400 123 456', "'0400 123 456"], ['+1 860 555 0100', "'+1 860 555 0100"], ['123456789112345', "'123456789112345"], ['40', '40'], ['=A1+B1', '=A1+B1'], ['Maya', 'Maya'], ['0.5', '0.5']] as const) assert.equal(asWritten(v), w);
+  assert.deepEqual(readSteps({ steps: [{ do: 'cells', cell: 'A2', values: [['Maya', 1], ['Ravi', '']] }] }).steps, [{ do: 'cells', name: 'A2', text: 'Maya\t1\nRavi\t' }]); assert.match(readSteps({ steps: [{ do: 'cells', text: 'a' }] }).problem!, /first cell/);
 });
