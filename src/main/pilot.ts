@@ -124,6 +124,8 @@ export class Pilot {
 
   constructor(helper: Helper, store: Store, engine: Engine, bar: BrowserWindow, overlay: BrowserWindow) {
     this.helper = helper; this.store = store; this.engine = engine; this.bar = bar; this.overlay = overlay;
+    // For finding out where a task spent its time: every call to the helper, with what came back in brief. Nothing of it is kept.
+    if (process.env.ASKU_TRACE) { const call = helper.call.bind(helper), t0 = Date.now(), at = () => `[${((Date.now() - t0) / 1000).toFixed(2)}]`; (helper as { call: unknown }).call = async (m: string, p?: unknown) => { const from = Date.now(); try { const r = await call(m, p as never) as { window?: string; elements?: unknown[] }; console.log(at(), m, m === 'snapshot' ? `${r?.elements?.length} "${r?.window}"` : JSON.stringify(p ?? {}).slice(0, 160), `${Date.now() - from} ms`); return r; } catch (e) { console.log(at(), m, 'FAILED', String(e).slice(0, 160)); throw e; } }; }
     this.agent = new Agent(this.computer(), this.person());
     this.watcher = new Watcher(store, { front: () => helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] }), run: (task, title, first) => this.round(task, title, first), free: () => !this.busy, say: (text) => { if (this.agent.running || this.starting) return this.set({ status: text.replace(/\*\*/g, '') }); if (this.state.soon) this.answerQuestion('skip'); this.tell(text); }, changed: () => this.onDone() });
     void scriptable().then((a) => { this.apps = a; });
@@ -1821,6 +1823,7 @@ export class Pilot {
 
   onState: (state: BarState) => void = () => {};
   set(change: Partial<BarState>): void {
+    if (process.env.ASKU_TRACE && (change.status || change.reply || change.mode)) console.log('  bar:', change.mode ?? '', change.status ?? '', (change.reply ?? '').slice(0, 200));
     // The end of one part is not the end of the request, so it is kept and not shown.
     if (this.part && change.mode && /^(?:reply|problem|rest)$/.test(change.mode)) { this.part.shown = { ...this.part.shown, ...change }; return; }
     this.state = { ...this.state, ...change }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state);
