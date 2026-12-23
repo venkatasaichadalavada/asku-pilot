@@ -994,14 +994,15 @@ final class Teach: @unchecked Sendable {
 
     private var state: (on: Bool, own: pid_t, blocked: [String]) { lock.lock(); defer { lock.unlock() }; return (on, own, blocked) }
 
+    /// Waits for its turn, so what the last box held is told before the app hears that the watching has ended.
     func set(_ yes: Bool, own pid: Int, blocked names: [String]) {
-        queue.async {
+        queue.sync {
             if !yes { self.flush() }
             self.lock.lock(); self.on = yes; self.own = pid_t(pid); self.blocked = names.map { $0.lowercased() }.filter { !$0.isEmpty }; self.lock.unlock()
             self.box = nil; self.dirty = false; self.lastURL = ""; self.round += 1
             guard yes else { return }
             // Where they begin: the app that was in front, and the page if it is a browser.
-            if let app = try? Front.shared.current() { self.tell("app", ["app": app.localizedName ?? ""]); self.address() }
+            if let app = try? Front.shared.current(), app.processIdentifier != pid_t(pid) { self.tell("app", ["app": app.localizedName ?? ""]); self.address(app) }
             let mine = self.round
             self.queue.asyncAfter(deadline: .now() + 360) { if self.round == mine, self.state.on { self.flush(); self.lock.lock(); self.on = false; self.lock.unlock() } }
         }
@@ -1111,8 +1112,8 @@ final class Teach: @unchecked Sendable {
         return ["safari", "chrome", "chromium", "brave", "edgemac", "vivaldi", "thebrowser", "opera", "firefox", "zen"].contains(where: id.contains)
     }
     /// The page a browser is on, told when it changes. Safari says it on its window, the others on the page inside.
-    private func address() {
-        guard state.on, let app = NSWorkspace.shared.frontmostApplication, Teach.browser(app) else { return }
+    private func address(_ of: NSRunningApplication? = nil) {
+        guard state.on, let app = of ?? NSWorkspace.shared.frontmostApplication, Teach.browser(app) else { return }
         let ax = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(ax, 0.3)
         guard let w = ax.element(kAXFocusedWindowAttribute) else { return }

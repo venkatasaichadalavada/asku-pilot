@@ -32,7 +32,7 @@ export const teachEnd = (words: string) => /^(?:(?:ok|okay|all right|alright|and
 /** "Never mind": what was seen is thrown away. */
 export const teachDrop = (words: string) => /^(?:cancel|never ?mind|forget (?:it|that|this)|don'?t save(?: (?:it|that|this))?|throw (?:it|that) away|discard(?: (?:it|that))?)[.! ]*$/i.test(words.trim().replace(/[\u2018\u2019]/g, "'"));
 /** What they answer when asked for a name. */
-export const nameSaid = (words: string) => tidyName(words.trim().replace(hello, '').replace(/^(?:call (?:it|this|that)|name (?:it|this|that)|it(?:'s| is)(?: called)?|save (?:it|this|that) as)\b[,: ]*/i, ''));
+export const nameSaid = (words: string) => tidyName(words.trim().replace(hello, '').replace(/^(?:no|yes|ok|okay)[, ]+/i, '').replace(/^(?:call (?:it|this|that)|name (?:it|this|that)|it(?:'s| is)(?: called)?|save (?:it|this|that) as)\b[,: ]*/i, ''));
 
 // What the helper saw
 

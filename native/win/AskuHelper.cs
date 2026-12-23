@@ -844,36 +844,45 @@ namespace AskuPilot
                 thread.Name = "teach";
                 thread.Start();
             }
+            // Waited for, so what the last box held is told before the app hears that the watching has ended.
+            ManualResetEvent done = new ManualResetEvent(false);
             Later(delegate
             {
-                if (!on) Flush();
-                own = ownPid;
-                blocked = names;
-                box = null;
-                dirty = false;
-                lastAddress = "";
-                On = on;
-                int mine = Interlocked.Increment(ref round);
-                if (off != null) off.Dispose();
-                off = null;
-                if (!on) return;
-                // Where they begin: the app that is in front, unless that is Asku himself.
-                IntPtr front = Native.GetForegroundWindow();
-                if (front != IntPtr.Zero && !Mine(front))
-                {
-                    Tell("app", "app", Apps.NameOf(Apps.RealPid(front), front), "window", Native.TitleOf(front));
-                    Address(front);
-                }
-                off = new Timer(delegate
-                {
-                    Later(delegate
-                    {
-                        if (Thread.VolatileRead(ref round) != mine || !On) return;
-                        Flush();
-                        On = false;
-                    });
-                }, null, 360000, Timeout.Infinite);
+                try { Apply(on, ownPid, names); }
+                finally { done.Set(); }
             });
+            done.WaitOne(3000);
+        }
+
+        static void Apply(bool on, int ownPid, string[] names)
+        {
+            if (!on) Flush();
+            own = ownPid;
+            blocked = names;
+            box = null;
+            dirty = false;
+            lastAddress = "";
+            On = on;
+            int mine = Interlocked.Increment(ref round);
+            if (off != null) off.Dispose();
+            off = null;
+            if (!on) return;
+            // Where they begin: the app that is in front, unless that is Asku himself.
+            IntPtr front = Native.GetForegroundWindow();
+            if (front != IntPtr.Zero && !Mine(front))
+            {
+                Tell("app", "app", Apps.NameOf(Apps.RealPid(front), front), "window", Native.TitleOf(front));
+                Address(front);
+            }
+            off = new Timer(delegate
+            {
+                Later(delegate
+                {
+                    if (Thread.VolatileRead(ref round) != mine || !On) return;
+                    Flush();
+                    On = false;
+                });
+            }, null, 360000, Timeout.Infinite);
         }
 
         static void Later(Action a) { work.Add(a); }

@@ -27,7 +27,7 @@ test('the words that start and end a lesson', () => {
   for (const yes of ['done', 'Done.', 'that’s it', "I'm done", 'okay, done', 'stop watching', 'finished', 'that is all, thanks']) assert.ok(teachEnd(yes), yes);
   for (const no of ['done with the first part, now the second', 'open Mail', 'stop the music', 'send it']) assert.ok(!teachEnd(no), no);
   assert.ok(teachDrop('never mind')); assert.ok(teachDrop('don’t save it')); assert.ok(!teachDrop('done'));
-  assert.equal(nameSaid('call it weekly report'), 'Weekly report'); assert.equal(nameSaid('“Expenses”.'), 'Expenses');
+  assert.equal(nameSaid('call it weekly report'), 'Weekly report'); assert.equal(nameSaid('“Expenses”.'), 'Expenses'); assert.equal(nameSaid('no, call it Friday numbers'), 'Friday numbers');
   assert.ok(goesOnPlaying('go on')); assert.ok(goesOnPlaying('done, go on')); assert.ok(!goesOnPlaying('go to the store'));
 });
 
