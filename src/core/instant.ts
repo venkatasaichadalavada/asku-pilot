@@ -2,6 +2,7 @@ import { distance } from './words.ts';
 import { compared } from './units.ts';
 import { mailSearch, mailUrl } from './mail.ts';
 import { windowWish, type How } from './windows.ts';
+import { everyday } from './everyday.ts';
 import { browsers, mostViewed, query, searchHere, twoThings, type Site } from './sites.ts';
 
 /**
@@ -10,8 +11,8 @@ import { browsers, mostViewed, query, searchHere, twoThings, type Site } from '.
  */
 export type Quick =
   | { do: 'app'; name: string } | { do: 'folder'; name: string } | { do: 'url'; url: string; name: string }
-  | { do: 'keys'; keys: string; say: string } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string } | { do: 'window'; how: How; app: string | null; video: boolean };
-export interface Known { apps: string[]; mac: boolean; site?: Site | null }
+  | { do: 'keys'; keys: string; say: string; /** A letter the page itself listens to: only while YouTube is in front and no text box has the keyboard. */ page?: boolean } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string } | { do: 'window'; how: How; app: string | null; video: boolean };
+export interface Known { apps: string[]; mac: boolean; site?: Site | null; /** The app in front, once somebody looked. */ app?: string }
 
 const sites: Record<string, string> = {
   youtube: 'https://www.youtube.com', gmail: 'https://mail.google.com', google: 'https://www.google.com', facebook: 'https://www.facebook.com', instagram: 'https://www.instagram.com', twitter: 'https://x.com', x: 'https://x.com', reddit: 'https://www.reddit.com',
@@ -108,6 +109,8 @@ function one(raw: string, k: Known): Quick[] | null {
   }
   const mail = mailSearch(said, new Date()); if (mail) return [{ do: 'url', url: mailUrl(mail), name: 'Gmail' }];
   const wish = windowWish(raw, (n) => appNamed(n, k.apps)); if (wish) return wish.map((w) => ({ do: 'window', ...w }));
+  // One whole command, however politely said ("do one thing, close the tab"). Before "open", which would take "open another tab" for the name of an app.
+  const daily = everyday(raw, k); if (daily) return daily;
   // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
   if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
   if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${qs(at(1))}`, name: 'YouTube' }];
@@ -179,7 +182,7 @@ export function instant(words: string, k: Known): Quick[] | null {
   const also = one(`open ${m[2]!}`, k); if (also && /^(?:please |can you |could you |hey asku |asku )*(?:open|launch|start)\b/i.test(m[1]!) && !/^(?:open|go|search|play|type|write|send|make|create|find|close|show)\b/i.test(m[2]!)) return [...first, ...also];
   // "Open Brave and search for YouTube and search for songs": each search goes to what the part before it opened.
   const last = first.at(-1)!, home = last.do === 'url' ? starts[last.url] : undefined, site: Site | null = last.do === 'app' ? (browsers.test(last.name) ? 'web' : null) : last.do === 'url' ? home ?? null : k.site ?? null;
-  const rest = instant(m[2]!, { ...k, site }); if (!rest) return null;
+  const rest = instant(m[2]!, { ...k, site, app: last.do === 'app' ? last.name : k.app }); if (!rest) return null;
   const next = rest[0]!, same = home && next.do === 'url' && next.name === (last as { name: string }).name && next.url !== (last as { url: string }).url;
   return [...(same ? first.slice(0, -1) : first), ...rest];
 }

@@ -378,7 +378,7 @@ export class Pilot {
 
   // A task
 
-  private quick(words: string, site: Site | null = null): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac, site }); }
+  private quick(words: string, site: Site | null = null, app?: string): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac, site, app }); }
   /** What the person is looking at: the app and the title of its window. */
   /** Moves the window in front, or the named app's. A video on a page has its own button for the whole screen. */
   private async moveWindow(q: { how: How; app: string | null; video: boolean }, blocked: string[]): Promise<boolean> {
@@ -404,6 +404,11 @@ export class Pilot {
     }
     await this.helper.call('open_url', { url });
   }
+  /** YouTube is in front and nothing is being written there, so its own keys reach the video. Unsure counts as no. */
+  private async pageHears(): Promise<boolean> {
+    const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+    return siteInFront(shot) === 'youtube' && shot.elements.length > 0 && !shot.elements.some((e) => e.focused && /^(?:textfield|textarea|password)$/.test(e.role));
+  }
   /** Done here and now, with no model. A step that fails hands the whole thing to the model. */
   private async fast(words: string, steps: Quick[]): Promise<boolean> {
     if (steps[0]!.do === 'settings') { this.set({ mode: 'rest' }); this.onSettings(); return true; }
@@ -428,7 +433,9 @@ export class Pilot {
         else if (q.do === 'keys' || q.do === 'type') {
           const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
           if (isBlockedApp(apps.find((a) => a.front)?.name ?? '', blocked)) throw new Error('blocked');
-          if (q.do === 'keys') await pc.key(q.keys); else { await pc.type(q.text); if (q.enter) await pc.key('enter'); }
+          // YouTube's keys are plain letters. In a search box or a comment they would be typed.
+          if (q.do === 'keys' && q.page && !(i && 'page' in steps[i - 1]!) && !await this.pageHears()) throw new Error('typing');
+          if (q.do === 'keys') { await pc.key(q.keys); if (next?.do === 'type') await sleep(150); } else { await pc.type(q.text); if (q.enter) await pc.key('enter'); }
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
     } catch { return false; }
@@ -751,7 +758,7 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     }
     let quick = this.quick(words), site: Site | null = null;
-    if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
+    if (!quick) { const front = await this.inFront(); site = siteInFront(front); if (front.app) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
     // Before the quick way, which would only search for "the cheapest mouse", word for word.

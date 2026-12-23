@@ -3,7 +3,7 @@ import { readSteps } from '../../src/core/tools.ts';
 import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agent, asWritten, lost, needsThought, onlyTitle, onlyWords, corrects, pointsBack, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
+import { Agent, unbacked, asWritten, lost, needsThought, onlyTitle, onlyWords, corrects, pointsBack, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
 import type { Approval, Mark, Provider, Reply, Request, ScreenElement, Snapshot } from '../../src/core/types.ts';
 
 const el = (id: number, role: string, name: string, more: Partial<ScreenElement> = {}): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true, ...more });
@@ -261,4 +261,29 @@ test('cells are written only once Excel is at the place, also when its title cha
   // Its Go To window never came: typing now would put "A2" into whatever cell is chosen.
   const no = excel(false), n = script({ calls: [{ id: '1', name: 'act', args: two }] }, { text: 'It did not work.' });
   await run({ agent: no.agent } as ReturnType<typeof setup>, n.provider, 'fill it in'); if (process.platform === 'darwin') assert.deepEqual(no.did, []);
+});
+
+test('a small model that did nothing never says it did', async () => {
+  const little = { ...rules, small: true }, no = /^\*\*I couldn’t do that\.\*\* /;
+  for (const [task, said] of [['Can I minimise the screen', 'Try using the keyboard shortcut cmd + h.'], ['I can open the trailer in full screen', 'Opened trailer in full screen.'], ['make it full screen', 'Full screen is already active.'], ['could you mute the video?', 'The video is now muted.']] as const) {
+    const s = setup(), m = script({ text: said }, { text: said }), r = await run(s, m.provider, task, little);
+    assert.match(r.reply, no, task); assert.equal(m.seen.length, 2, task); assert.ok(JSON.stringify(m.seen[1]!.turns.at(-1)).includes(task), task); assert.deepEqual(s.did, []);
+  }
+  // The second round does the work.
+  const s = setup(), m = script({ text: 'Done.' }, act({ do: 'click', id: 3 }), { text: 'Opened the attachment.' });
+  assert.equal((await run(s, m.provider, 'open the attachment', little)).reply, 'Opened the attachment.'); assert.deepEqual(s.did, ['click 3']);
+  // Waiting is not doing, also when the model calls it done.
+  const w = setup(), n = script({ calls: [{ id: 'a', name: 'act', args: { say: 'Opening the trailer', done: true, steps: [{ do: 'wait', seconds: 0.01 }] } }] }, { text: 'Opened the trailer.' }, { text: 'It is open.' });
+  assert.match((await run(w, n.provider, 'open the trailer', little)).reply, no);
+});
+test('honest answers, questions and chat stay as they are', async () => {
+  const little = { ...rules, small: true };
+  for (const [task, said, asked] of [['what is this?', 'It is already open.', 1], ['how do I close a tab', 'Press cmd+w.', 1], ['is the video muted', 'It is muted.', 1], ['thanks', 'Done.', 1], ['can I open an account online?', 'You can click Sign up.', 1], ['can you play chess?', 'Yes, a little.', 1], ['open the trailer', 'I can’t find a trailer on this page.', 2]] as const) {
+    const m = script({ text: said }, { text: said }), r = await run(setup(), m.provider, task, little);
+    assert.equal(r.reply, said, task); assert.equal(m.seen.length, asked, task);
+  }
+  // The bigger models are not held to this.
+  const m = script({ text: 'Opened it.' }, { text: 'Opened it.' }); assert.equal((await run(setup(), m.provider, 'open the trailer')).reply, 'Opened it.');
+  for (const t of ['I don’t see that tab.', 'Which tab do you mean?', 'There is no video here.', 'The latest message is from Maya.']) assert.ok(!unbacked(t), t);
+  for (const t of ['Done.', 'I have opened it.', 'Playing the video.', 'You can press F11.', 'The tab is closed.', 'I can’t do that. Try pressing cmd+m.']) assert.ok(unbacked(t), t);
 });

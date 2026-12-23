@@ -8,6 +8,7 @@ import { against, siteName } from './orders.ts';
 import { assistantBox, guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem, sendsWords, simpleMessage, wantsAsking } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
 import { sheetHelp, smallTools } from './small.ts';
+import { wantsDoing } from './everyday.ts';
 import { asks, noRequest } from './speech.ts';
 import { guards, readSteps, tools } from './tools.ts';
 import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, ToolSpec, Turn } from './types.ts';
@@ -142,7 +143,7 @@ export class Agent {
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
     this.was = { turns: this.turns.slice(), last: this.last };
-    this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = this.talked = false; this.draft = null; this.halted = ''; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
+    this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = this.talked = false; this.draft = null; this.halted = ''; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = ''; this.changed = false;
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -164,7 +165,7 @@ export class Agent {
       if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task) + (rules.instructions?.trim() ? `\n\nPut these rules of theirs into what you write and do now: ${rules.instructions.trim().slice(0, 800)}` : ''), image: this.unclear(shot) ? shot.image : undefined });
       else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
 
-      let before = '', same = 0, puzzled = !rules.small && needsThought(task), nudged = false, doubted = false, told = false;
+      let before = '', same = 0, puzzled = !rules.small && needsThought(task), nudged = false, doubted = false, told = false, pushed = false;
       for (let round = 1; ; round++) {
         await this.gate(signal);
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
@@ -184,8 +185,13 @@ export class Agent {
           if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
           // A voice in the room that asked for nothing is not talked into a task.
           if (rules.heard && !steps.length && noRequest(reply.text) && !asks(task)) return end('done', reply.text);
+          // A small model says "done", or how to do it, and has done nothing. One more chance, then the plain truth.
+          if (rules.small && !this.changed && !steps.some((x) => x.text === 'You said no') && wantsDoing(task) && unbacked(reply.text)) {
+            if (!pushed) { pushed = told = true; this.turns.push({ role: 'user', text: `Nothing has been done yet. They want this done: "${task.slice(0, 200)}". Do it now with act. Don't explain it and don't say it is done.` }); continue; }
+            this.last = { task, reply: couldNot }; return end('done', couldNot);
+          }
           // Asked to do something, answered with advice: he is here to do it.
-          if (!steps.length && !told && !isQuestion(task)) { told = true; this.turns.push({ role: 'user', text: 'Don\'t explain it: do it now on the computer with the act tool. Answer in words only if it was a question or it truly cannot be done.' }); continue; }
+          if (!steps.length && !told && !isQuestion(task)) { told = pushed = true; this.turns.push({ role: 'user', text: 'Don\'t explain it: do it now on the computer with the act tool. Answer in words only if it was a question or it truly cannot be done.' }); continue; }
           // "I cannot perform this action" to a plain question: it only had to be answered.
           if (rules.small && !steps.length && !doubted && /\b(?:cannot|can['’]t|unable to)\b.*\b(?:perform|action|tool|assist|do that|available)\b/i.test(reply.text) && !/\brules?\b|instruction/i.test(reply.text)) { doubted = true; this.turns.push({ role: 'user', text: 'No tool is needed for this. If it is a question, in any language, answer it from what you know in one or two English sentences. If it is a task, do it now with act.' }); continue; }
           // Small models sometimes answer from memory. A figure that is nowhere on the screen or in the request gets a second look.
@@ -206,7 +212,7 @@ export class Agent {
           await this.gate(signal);
           if (this.halted) { results.push({ id: call.id, name: call.name, text: 'Not done: they stopped the message.' }); continue; }
           const r = await this.use(call, { space, shot, rules, signal, steps });
-          acted ||= r.acted;
+          acted ||= r.acted; if (call.name !== 'act') this.changed ||= r.acted;
           results.push({ id: call.id, name: call.name, text: r.text });
         }
         const gone = lost(task, shot.elements, reply.calls.map((x) => x.args)); if (gone && results[0]) results[0].text += ` That did not work: “${gone}” was in the sheet and is not in what you wrote. Write it where they want it.`;
@@ -220,7 +226,7 @@ export class Agent {
         if (chat) try { await this.step({ do: 'key', keys: 'enter' }, { space, shot, rules, signal }); this.last = { task, reply: '**Sent.**' }; this.turns.push({ role: 'results', results }); steps.push({ text: 'Sent it', ms: 0 }); return end('done', '**Sent.**'); } catch (e) { if (signal.aborted) throw e; if (this.leftAlone) return end('done', this.leftAlone); }
         // The model said this was all of it and every step worked, so nobody waits for a closing sentence.
         const only = reply.calls.length === 1 ? reply.calls[0]! : null, list = only?.name === 'act' && Array.isArray(only.args.steps) ? (only.args.steps as { do?: string }[]) : [];
-        if (rules.small && list.length && only!.args.done === true && !isQuestion(task) && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
+        if (rules.small && list.length && this.changed && only!.args.done === true && !isQuestion(task) && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
           const did = finished(String(only!.args.say ?? '')); this.last = { task, reply: did }; this.turns.push({ role: 'results', results });
           return end('done', did);
         }
@@ -253,6 +259,8 @@ export class Agent {
     }
   }
 
+  /** A step of this task really did something. Looking and waiting do not count. */
+  private changed = false;
   private takeAdded(): string { const words = this.added.join('\n'); this.added = []; return `[The person adds, while you work: ${words}]`; }
 
   private async gate(signal: AbortSignal): Promise<void> {
@@ -309,7 +317,7 @@ export class Agent {
         let failed = '';
         for (const [i, step] of steps.entries()) {
           await this.gate(c.signal);
-          try { await this.step(step, c); done.push(name(step)); }
+          try { await this.step(step, c); done.push(name(step)); this.changed ||= !/^wait/.test(step.do); }
           catch (e) {
             if (c.signal.aborted) throw e;
             failed = `Step ${i + 1} (${name(step)}) did not work: ${e instanceof Error ? e.message : e}${i + 1 < steps.length ? ` The ${steps.length - i - 1} after it were not done.` : ''}`;
@@ -743,6 +751,15 @@ export function untangle(steps: Step[], elements: ScreenElement[], task: string)
     out.push(s);
   }
   return out;
+}
+const couldNot = '**I couldn’t do that.** Nothing was changed. Please try saying it another way.';
+/** "Try the shortcut cmd + h" or "Opened the trailer": advice or a claim, from someone who has not moved a finger. An honest "I can't find it" or a question back is neither. */
+export function unbacked(reply: string): boolean {
+  const t = reply.replace(/[*_]/g, '').replace(/[’]/g, "'").trim();
+  if (/\b(?:cmd|command|ctrl|control|alt|option|win|windows) ?(?:\+|key\b)|\b(?:keyboard )?shortcut\b|\b(?:you can|you could|you should|you need to|try|to do (?:this|that|so),?|simply|just|please|then) (?:\w+ing |\w+ly )?(?:press|click|tap|use|using|go to|select|choose|hit|open|drag|double-click|right-click)\w*\b|^(?:press|click|tap|use the|go to|select|choose|hit|swipe|drag|double-click|right-click)\b/im.test(t)) return true;
+  if (/\?\s*$|\b(?:not|cannot|unable|nothing|never|there (?:is|are) no|no (?:such|tab|window|video|app|page|button)|which one|\w+n't)\b/i.test(t)) return false;
+  return /^(?:done|ok(?:ay)?|sure|finished|all set|ready)\b|\balready\b|\b(?:is|are|was|were|has been|have been|i have|i've|i|it's) (?:now |just |successfully |being )*(?:open|on|off|active|playing|paused|muted|minimi[sz]ed|maximi[sz]ed|in full ?screen|full ?screen|visible|done|complete|finished|set|sent|\w{2,}ed)\b/i.test(t)
+    || /^(?:\w+ly )?(?:open|clos|play|paus|stopp|resum|continu|skipp|mut|unmut|minimi[sz]|maximi[sz]|scroll|click|press|typ|fill|add|delet|remov|renam|mov|copi|past|sav|print|turn|switch|refresh|reload|zoom|lock|launch|start|restart|increas|decreas|rais|lower|download|upload|creat|chang|enter)(?:ed|ing)\b|^(?:sent|went|set|made|put|going|took|quit|cut|undone|i'll|i will|i am|i'm)\b/i.test(t);
 }
 const alike = (a: string, b: string) => { const w = (t: string) => new Set(t.toLowerCase().match(/[a-z]{3,}/g) ?? []), x = w(a), y = w(b); let n = 0; for (const t of x) if (y.has(t)) n++; return x.size > 0 && n / Math.min(x.size, y.size || 1) >= 0.6; };
 function isQuestion(task: string): boolean {
