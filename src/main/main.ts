@@ -61,13 +61,15 @@ function start(): void {
     for (const k of [store.settings.shortcut, ...(isMac ? ['Control+Space', 'Control+Shift+Space', 'Alt+Shift+Space'] : ['Control+Space', 'Control+Shift+Space', 'Control+Alt+Space'])]) {
       try { if (k && globalShortcut.register(k, toggle)) { shortcut = k; break; } } catch { /* not a shortcut this system knows */ }
     }
+    const quit = store.settings.quitKeys && shortcut !== 'Alt+Space' ? 'Alt+Space' : '';
+    try { if (quit) globalShortcut.register(quit, () => app.quit()); } catch { /* another app has it */ }
     // On a Mac several apps can hold the same keys, and the first one gets them. The helper takes them for Asku when it may.
     const keys = shortcut;
-    if (isMac && keys) void helper.call<{ on?: boolean }>('shortcut', { keys: store.settings.keysFirst ? keys : '' }).then((r) => { if (r.on && keys === shortcut) globalShortcut.unregister(keys); }, () => {});
+    if (isMac && keys) void helper.call<{ on?: boolean }>('shortcut', { keys: store.settings.keysFirst ? keys : '', quit }).then((r) => { if (r.on && keys === shortcut) { globalShortcut.unregister(keys); if (quit) globalShortcut.unregister(quit); } }, () => {});
   };
 
   pilot.onDone = () => home?.webContents.send('home:changed');
-  helper.on('shortcut', toggle); helper.on('restarted', bindShortcut);
+  helper.on('shortcut', (e) => (e.what === 'quit' ? app.quit() : toggle())); helper.on('restarted', bindShortcut);
   bindShortcut(); applyLook(); nativeTheme.on('updated', () => everyone('look', look()));
   const place = () => { if (!bar.isDestroyed()) placeBar(bar, screen.getDisplayMatching(bar.getBounds()), store.settings.position); };
   screen.on('display-metrics-changed', place); screen.on('display-removed', place);
@@ -194,7 +196,7 @@ function start(): void {
     const before = store.settings, now = store.set(c);
     if (now.color !== before.color || now.surface !== before.surface || now.theme !== before.theme || now.position !== before.position) applyLook();
     if (now.position !== before.position || c.position) place();
-    if (now.shortcut !== before.shortcut || now.keysFirst !== before.keysFirst) { bindShortcut(); everyone('look', look()); }
+    if (now.shortcut !== before.shortcut || now.keysFirst !== before.keysFirst || now.quitKeys !== before.quitKeys) { bindShortcut(); everyone('look', look()); }
     if (now.openAtLogin !== before.openAtLogin) app.setLoginItemSettings({ openAtLogin: now.openAtLogin });
   }
   const handle = (name: string, f: (...args: any[]) => unknown) => ipcMain.handle(name, async (_e, ...args) => {

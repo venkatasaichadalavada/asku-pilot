@@ -24,6 +24,8 @@ export interface Settings {
   learn: boolean;
   /** Asku gets his shortcut even when another app uses the same keys (macOS). */
   keysFirst: boolean;
+  /** Option or Alt with Space closes the app completely. */
+  quitKeys: boolean;
   askFor: Record<Guard, boolean>; blockedApps: string[];
   instructions: string; memory: string[]; /** Names, and what was misheard: src/core/words.ts */ words: Word[]; /** Open models they added themselves. */ ownModels: LocalModel[]; routes: Route[]; automations: Automation[];
 }
@@ -31,7 +33,7 @@ export interface Settings {
 export const defaults: Settings = {
   ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key', opens: 'listen',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true,
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true, quitKeys: true,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
   instructions: '', memory: [], words: [], ownModels: [], routes: [], automations: [],
 };
@@ -40,7 +42,7 @@ export const defaults: Settings = {
 export function readSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, s: Settings = structuredClone(defaults);
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
-  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn', 'keysFirst'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
+  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn', 'keysFirst', 'quitKeys'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
   pick('short', ['key', 'local']); pick('opens', ['listen', 'type']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
