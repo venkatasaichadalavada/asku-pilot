@@ -8,3 +8,12 @@ native/*/bin/
 smoke/
 engine/
 vision/
+
+# Keys and personal data live in the app folder of each computer, never here.
+keys.json
+settings.json
+logbook.json
+*.p8
+*.p12
+*.pem
+*.key
