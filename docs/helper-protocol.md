@@ -31,7 +31,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `permissions` | `{request?: "screen" \| "control" \| "speech"}` | `{screen, control, speech}` each `granted`, `denied` or `unknown`. With `request`, first asks the system to show its prompt. Windows has no such prompts: `granted` |
 | `snapshot` | `{maxEdge, image, quality, elements, limit, excludePids}` | see below |
 | `element_at` | `{x, y}` | `{role, name, secure}` of the deepest element there, empty strings when unknown |
-| `click` | `{element?, x?, y?, button: "left"\|"right", count: 1\|2, restorePointer}` | `{method: "action"\|"pointer", x, y}` |
+| `click` | `{element?, x?, y?, button: "left"\|"right", count: 1\|2, restorePointer, pid?, own?}`. A point with a `pid` is pressed only while that app is in front, or fails with `moved` | `{method: "action"\|"pointer", x, y}` |
 | `drag` | `{fromX, fromY, toX, toY}` | `{}` |
 | `hover` | `{x, y}` | `{x, y}` where the pointer was. Moves it and leaves it there, for pages that show something under it |
 | `scroll` | `{x, y, dx, dy}` in lines, positive `dy` shows content further down | `{}` |

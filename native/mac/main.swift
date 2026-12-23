@@ -442,6 +442,7 @@ final class Live: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
         return stride(from: 0, to: px.count, by: 4).map { (n: Int) -> Int in (Int(px[n]) * 30 + Int(px[n + 1]) * 59 + Int(px[n + 2]) * 11) / 100 }
     }
     func jpeg(_ i: CIImage, width: Double) -> (String, Int, Int)? {
+        guard i.extent.width >= 1, i.extent.height >= 1, !i.extent.isInfinite else { return nil }   // nothing of it is on this display
         let k = min(1, width / i.extent.width), out = i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).transformed(by: CGAffineTransform(scaleX: k, y: k))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB), let d = pen.jpegRepresentation(of: out, colorSpace: space, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.8]) else { return nil }
         return (d.base64EncodedString(), Int(out.extent.width), Int(out.extent.height))
@@ -568,8 +569,9 @@ enum Arrange {
         // The size goes first and last: near the edge of a display the first one may be cut short.
         _ = set(w, kAXSizeAttribute, sv); let ok = set(w, kAXPositionAttribute, pv); _ = set(w, kAXSizeAttribute, sv); return ok
     }
-    static func window(_ how: String) throws -> JSON {
-        let app = try Front.shared.current(), ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 1.5)
+    static func window(_ how: String, pid: Int? = nil) throws -> JSON {
+        let app = try Front.shared.current(); if let pid, Int(app.processIdentifier) != pid { throw Failure(code: "moved", message: "Another window came to the front, so nothing was moved.") }
+        let ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 1.5)
         let all = ax.value(kAXWindowsAttribute) as? [AXUIElement] ?? []
         if how == "restore", let w = all.first(where: { $0.value(kAXMinimizedAttribute) as? Bool == true }), !all.contains(where: { $0.value(kAXMinimizedAttribute) as? Bool == false }) { _ = set(w, kAXMinimizedAttribute, kCFBooleanFalse); app.activate(); return ["app": app.localizedName ?? ""] }
         guard let raw = ax.value(kAXFocusedWindowAttribute) ?? ax.value(kAXMainWindowAttribute) ?? all.first else { throw Failure(code: "not_found", message: "There is no window in front.") }
@@ -597,7 +599,7 @@ enum Arrange {
         case "restore": to = before[id] ?? own.insetBy(dx: own.width * 0.14, dy: own.height * 0.1)
         default: throw Failure(code: "bad_request", message: "Unknown place for a window.")
         }
-        if how != "restore", before[id] == nil { before[id] = now } else if how == "restore" { before[id] = nil }
+        if how != "restore", id != 0, before[id] == nil { before[id] = now } else if how == "restore" { before[id] = nil }
         guard place(w, to.integral) else { throw Failure(code: "failed", message: "This window cannot be moved.") }
         return done
     }
@@ -605,7 +607,8 @@ enum Arrange {
 
 // MARK: - Acting
 
-enum Film { nonisolated(unsafe) static var stopped = false }
+/// `stopped` ends a run, `taken` says it was their own hand: then the pointer is theirs and stays where they have it.
+enum Film { nonisolated(unsafe) static var stopped = false, taken = false }
 final class Hands {
     let eyes: Eyes
     private let source = CGEventSource(stateID: .privateState)
@@ -622,6 +625,7 @@ final class Hands {
             at = CGPoint(x: r.midX, y: r.midY)
             if count == 1, act(on: item.ax, role: item.role, right: right) { return ["method": "action", "x": at.x, "y": at.y] }
         } else if p["x"] == nil || p["y"] == nil { throw Failure(code: "bad_request", message: "click needs an element or a point.") }
+        if p["element"] == nil { try stay(p["pid"]) }   // a bare point belongs to the app it was seen in
         pointer(at, right: right, count: count, restore: p["restorePointer"] as? Bool ?? true)
         return ["method": "pointer", "x": at.x, "y": at.y]
     }
@@ -673,9 +677,10 @@ final class Hands {
         let live = Live.shared, before = CGEvent(source: nil)?.location ?? .zero, parked = CGPoint(x: rest[0], y: rest[1])
         func far(_ a: [Int], _ b: [Int]) -> Double { a.count == b.count && !a.isEmpty ? Double(zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) }) / Double(a.count) : 255 }
         func move(_ to: CGPoint) { post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)) }
-        for _ in 0..<60 where live.newest(display, pids, names) == nil { usleep(25_000) }
+        for _ in 0..<60 where !Film.stopped && live.newest(display, pids, names) == nil { usleep(25_000) }
+        if Film.stopped { throw Failure(code: "stopped", message: "Stopped.") }
         guard var last = autoreleasepool(invoking: { live.newest(display, pids, names).map { live.signature(live.part($0, rect, of: display)) } }) else { throw Failure(code: "not_ready", message: "There is no live picture.") }
-        Film.stopped = false; defer { if !Film.stopped { move(before) } }
+        defer { if !Film.taken { move(before) } }
         var awake = false
         for (i, stop) in stops.enumerated() {
             if Film.stopped { throw Failure(code: "stopped", message: "Stopped.") }
@@ -954,7 +959,7 @@ final class Watch {
         let now = Date()
         if let l = lastSent[kind], now.timeIntervalSince(l) < 0.2 { return }
         lastSent[kind] = now
-        Film.stopped = true   // whoever uses their mouse or keys ends it at once
+        Film.taken = true; Film.stopped = true   // whoever uses their mouse or keys ends it at once
         Out.event("user_input", ["kind": kind, "x": Int(at.x), "y": Int(at.y)])
     }
 }
@@ -1104,6 +1109,8 @@ final class Server {
         case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], file: p["file"] as? String) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_next": DispatchQueue.main.async { self.ears.next(tell: false) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_hints": let list = p["hints"] as? [String] ?? []; DispatchQueue.main.async { self.ears.expect(list) }; Out.line(["id": id, "result": [:] as JSON])
+        // Set back here, in the order the lines come in: a stop while the run still waits its turn has to count.
+        case "film": Film.stopped = false; Film.taken = false; work.async { self.answer(id, method, p) }
         case "film_stop": Film.stopped = true; Out.line(["id": id, "result": [:] as JSON])
         case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
         default: work.async { self.answer(id, method, p) }
@@ -1121,7 +1128,7 @@ final class Server {
             DispatchQueue.main.async { self.watch.start() }   // the person may have just allowed it
             return Allowed.all()
         case "window": return Windows.find(p)
-        case "arrange": try Allowed.needControl(); return try Arrange.window(p["how"] as? String ?? "")
+        case "arrange": try Allowed.needControl(); return try Arrange.window(p["how"] as? String ?? "", pid: p["pid"] as? Int)
         case "close_window":
             // Only ever used for the camera app that Asku opened, which has nothing to save.
             if let id = p["id"] as? Int, let pid = Windows.list().first(where: { $0[kCGWindowNumber as String] as? Int == id })?[kCGWindowOwnerPID as String] as? pid_t { NSRunningApplication(processIdentifier: pid)?.terminate() }

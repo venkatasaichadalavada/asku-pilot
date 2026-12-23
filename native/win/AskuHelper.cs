@@ -548,7 +548,7 @@ namespace AskuPilot
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
                 case "window": return Apps.WindowInfo(p);
-                case "arrange": Arrange.Window(p); return nothing;
+                case "arrange": Hands.Stay(p); Arrange.Window(p); return nothing;
                 case "close_window": Apps.Close(p.Handle("id")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
                 case "speech_hints": return nothing;
@@ -1444,7 +1444,8 @@ namespace AskuPilot
             else if (how == "center") { x += (a.Width - seen.Width) / 2; y += (a.Height - seen.Height) / 2; wide = seen.Width; high = seen.Height; }
             else if (how == "restore")
             {
-                if (!before.TryGetValue(w, out to)) return;
+                // Nothing is known of an earlier size: a good size in the middle, as on a Mac.
+                if (!before.TryGetValue(w, out to)) { Put(w, a.Left + a.Width * 14 / 100, a.Top + a.Height / 10, a.Width * 72 / 100, a.Height * 80 / 100); return; }
                 before.Remove(w); Put(w, to.Left, to.Top, to.Width, to.Height); return;
             }
             else throw new HelperError("bad_request", "Unknown place for a window.");
@@ -2215,6 +2216,7 @@ namespace AskuPilot
             {
                 x = p.Int("x");
                 y = p.Int("y");
+                Stay(p);   // a bare point belongs to the app it was seen in
                 RequireOnScreen(x, y);
                 Apps.RequireAccess(Native.RootAt(x, y));
             }
@@ -2366,11 +2368,16 @@ namespace AskuPilot
         {
             RequireOnScreen(x, y);
             Apps.RequireAccess(Native.RootAt(x, y));
+            Native.POINT before;
+            bool known = Native.GetCursorPos(out before);
             MoveTo(x, y);
             Thread.Sleep(20);
             // A wheel turned away from the person is positive and moves up.
             Wheel(0x0800, -dy, 0x0068);
             Wheel(0x1000, dx, 0x006C);
+            // Back to where they had it, once the window under it has taken the last turn. The Mac does the same.
+            Thread.Sleep(40);
+            if (known) MoveTo(before.X, before.Y);
         }
 
         static void Wheel(uint flag, double lines, uint setting)
