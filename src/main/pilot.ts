@@ -793,10 +793,17 @@ export class Pilot {
       if (hostIn(w.url) === 'google.com') return await this.viaWeb(words, w, started);
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
       const vouched = w.shop === 'bestbuy' && /_facet=Condition/.test(decodeURIComponent(w.url)), fits = (o: Offer) => (w.by === 'fit' || o[w.by] !== null) && within(w, vouched ? { ...o, said: true } : o);
-      let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
-      const opened = Date.now(); let seen = 0, nudged = 0;
-      for (const until = opened + 7000; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
-        const now = await look(); if (!now) continue; last = now; seen ||= Date.now();
+      let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0, front = 0, twice = false; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
+      let until = Date.now() + 7000, seen = 0, nudged = 0;
+      for (; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
+        const now = await look();
+        if (!now) {
+          // A shop that has never seen this browser may send it to its front page first. The second time the search opens.
+          if (last || twice) continue; const at = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] });
+          if (!atStore(w.shop, w.store, at) || !/^(?:https?:\/\/)?[^/]+\/?$/.test(addressOf(at.elements)) || at.elements.length < 60) { front = 0; continue; }
+          front ||= Date.now(); if (Date.now() - front > 1200) { twice = true; await this.openPage(w.url); until = Date.now() + 7000; } continue;
+        }
+        last = now; seen ||= Date.now();
         // In a small window the prices can all be below the edge.
         if (!w.only && !list.length && nudged < 5 && Date.now() - seen > 900 + nudged * 500) { const r = now.elements.filter((e) => e.role === 'link' && e.rect[1] > 250 && e.rect[2] > 60).at(-1)?.rect; if (r) { nudged++; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 40) / 2, dx: 0, dy: 10 }); continue; } }
         list = offers(now.elements, w.shop).filter(fits); if (list.length && list.length === had) break; had = list.length; }
@@ -807,6 +814,7 @@ export class Pilot {
       // Sorted by the shop, a page can begin with things that only mention it, or with none that keep to the limit.
       const plain = async () => { if (again || w.by === 'fit') return false; const url = new URL(w.url), bare = new URL(sorted(w.shop, w.url, {})); for (const k of ['s', 'sort', '_sop', 'sp']) bare.searchParams.delete(k); return url.href !== bare.href && this.openBest(words, { ...w, url: bare.href }, true); };
       if (!list.length && w.must && last) { this.tell(`**I don’t see “${w.what}” as ${w.must} on ${name}.** The search is open, so you can look at the others.`); return true; }
+      if (!last && w.buy && Object.hasOwn(shopName, w.shop)) { this.tell(`**${name} didn’t show the search for “${w.what}”.** Nothing is in the cart. Ask me once more, or look at the page.`); return true; }
       if (!list.length) return (w.buy || w.by === 'fit') && !Object.hasOwn(shopName, w.shop) ? this.viaWeb(words, w, started) : plain();
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
@@ -1013,7 +1021,7 @@ export class Pilot {
     // From here on a second try could put it in twice, so whatever happens next is told and not repeated.
     if (hand) hand.left = `I had already pressed “Add to cart” for “${title}” on ${name}, so look at your cart. Nothing was ordered.`;
     const had = onBadge(shot.elements); await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });
-    const added = /\b(?:added to|now in) (?:your |the )?(?:cart|basket|bag)\b/i, told = /\b(?:view|go to|see) (?:your )?(?:cart|basket|bag)\b/i; let sure = false;
+    const added = /\b(?:added to|now in) (?:your |the )?(?:shopping )?(?:cart|basket|bag)\b/i, told = /\b(?:view|go to|see) (?:your )?(?:shopping )?(?:cart|basket|bag)\b/i; let sure = false;
     for (const from = Date.now(); Date.now() - from < 5000 && !stopped(); await sleep(90)) { shot = await look(); sure = safe(shot) && shot.elements.some((e) => added.test(e.name)); if (!sure && had !== null && safe(shot) && (onBadge(shot.elements) ?? 0) > had) { await sleep(250); shot = await look(); break; } if (sure || Date.now() - from > 1000 && safe(shot) && shot.elements.some((e) => told.test(e.name))) break; }
     if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
     // The page of the product has its name too, so it counts only in the cart, or in the panel a shop slides in after "Added".
@@ -1527,7 +1535,10 @@ export class Pilot {
     const pointerBack = async () => { const o = origin; origin = null; if (o && !now.hands) await h.call('hover', o).catch(() => {}); };
     try {
       await this.releaseKeyboard(); this.place = pid; void h.call('watch', { on: true }).catch(() => {});
-      for (const until = Date.now() + 60_000; p?.ad && Date.now() < until; await sleep(400)) { check(); status('Waiting for the ad to end'); shot = await look(false); if (!still(shot)) check(); p = player(shot.elements, shot.display) ?? p; }
+      for (const until = Date.now() + 60_000; p?.ad && Date.now() < until; await sleep(400)) { check(); status('Waiting for the ad to end'); shot = await look(false); if (!still(shot)) check(); p = player(shot.elements, shot.display) ?? p;
+        // YouTube's own button for it, once it is offered.
+        const past = p.ad && shot.elements.find((e) => e.role === 'button' && e.enabled !== false && /^skip(?: ads?)?$/i.test(e.name.trim())); if (past) await h.call('click', { element: past.id, button: 'left', count: 1, restorePointer: true });
+      }
       if (p.ad) return finish('**An ad is still playing.** Ask me again when the video is on.', 'failed');
       check(); here = was = p.at; bar = p.bar ?? bar; ran = p.playing !== false; of ||= p.of;
       // The next video may just be starting, and says how long it is a moment later.

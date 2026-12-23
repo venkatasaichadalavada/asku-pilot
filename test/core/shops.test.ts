@@ -95,6 +95,7 @@ test('bulbs beside a lamp are not the lamp, and an open tab is not the cart', ()
   assert.equal(toAdd('Vela Desk lamp, gray-green', [bulbs, real]).add?.id, 2); assert.equal(toAdd('Vela Desk lamp, gray-green', [bulbs]).add, undefined);
   const top = [{ ...el(3, 'textfield', 'smart search field', 500, 40, 700, 28), value: 'shop.example' }, el(4, 'tab', 'Vela Desk lamp, gray-green - Shop', 600, 88, 300, 28), el(5, 'button', 'Vela Desk lamp, gray-green - Shop', 600, 88, 300, 28)], bag = (a: string, b: string) => [...top, el(6, 'text', a, 240, 520, 100, 20), el(7, 'text', b, 240, 542, 260, 20)];
   assert.ok(!inBag('Vela Desk lamp, gray-green', bag('SOLA', 'LED bulb E12 450 lumen, 2 pack'))); assert.ok(inBag('Vela Desk lamp, gray-green', bag('VELA', 'Desk lamp, gray-green')));
+  assert.equal(inCart([el(8, 'link', 'Shopping bag, 3 items', 744, 191, 40, 40)]), 3); assert.equal(inCart([el(8, 'text', 'Gym bag, 3 items', 0, 0, 40, 40)]), null);
   // Two different things side by side don't add up to one.
   assert.ok(!inBag('Vela Desk lamp, gray-green', [...top, el(6, 'text', 'Vela', 240, 520, 100, 20), el(7, 'text', 'Desk lamp', 240, 900, 260, 20)]));
 });
