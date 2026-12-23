@@ -904,17 +904,21 @@ final class Hands {
         }
         return ["app": opened?.localizedName ?? url.deletingPathExtension().lastPathComponent]
     }
+    static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome", "com.brave.Browser", "org.mozilla.firefox", "com.microsoft.edgemac", "company.thebrowser.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "org.chromium.Chromium", "com.duckduckgo.macos.browser"]
     func open(url text: String) throws {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { throw Failure(code: "bad_request", message: "Only web and mail links can be opened.") }
         // The app that opens it, and what its window showed before: a new title there means that the page is on its way.
-        let place = NSWorkspace.shared.urlForApplication(toOpen: url)
+        // Whoever is in Safari stays in Safari, also when another browser is the usual one.
+        let front = NSWorkspace.shared.frontmostApplication, inFront = url.scheme != "mailto" && Hands.browsers.contains(front?.bundleIdentifier ?? "") ? front?.bundleURL : nil
+        let place = inFront ?? NSWorkspace.shared.urlForApplication(toOpen: url)
         let its = { () -> NSRunningApplication? in NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == place?.standardizedFileURL && place != nil } }
         let title = { (app: NSRunningApplication) -> String in
             let ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 0.1)
             return ax.element(kAXFocusedWindowAttribute)?.string(kAXTitleAttribute) ?? ""
         }
         let before = its().map(title) ?? ""
-        guard NSWorkspace.shared.open(url) else { throw Failure(code: "failed", message: "That link would not open.") }
+        if let inFront { NSWorkspace.shared.open([url], withApplicationAt: inFront, configuration: NSWorkspace.OpenConfiguration()) { _, problem in if problem != nil { NSWorkspace.shared.open(url) } } }
+        else { guard NSWorkspace.shared.open(url) else { throw Failure(code: "failed", message: "That link would not open.") } }
         let end = Date().addingTimeInterval(0.4)
         while Date() < end { usleep(25_000); if let app = its(), app.isActive { let now = title(app); if !now.isEmpty, now != before { break } } }
     }
