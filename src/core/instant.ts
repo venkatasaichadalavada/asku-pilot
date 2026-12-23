@@ -1,4 +1,5 @@
 import { distance } from './words.ts';
+import { compared } from './units.ts';
 import { browsers, mostViewed, query, searchHere, twoThings, type Site } from './sites.ts';
 
 /**
@@ -121,6 +122,7 @@ function one(raw: string, k: Known): Quick[] | null {
     const begun = /^(?:open|launch)\b/.test(s) ? appBegun(what, k.apps) : null; if (begun) return [{ do: 'app', name: begun }];
     return null;
   }
+  const which = compared(said); if (which) return [{ do: 'say', text: which }];
   const answer = talk(s.replace(/['’?]/g, '')); if (answer) return [{ do: 'say', text: answer }];
   if ((m = /^(?:find|search|search for|look for|show|show me|where is|where are|any)?\s*(?:the |a |some )?(?:best |nearest |closest |good )*(.+?) (?:near|around|close to) (?:me|here|my place)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/search/${q(m[1]!)}`, name: 'Maps' }];
   if (/^(?:what(?:s| is|'s|’s) |hows |how is |how's |find me |find |show me |show |check |tell me |get me )?(?:the )?(?:weather|temperature|forecast)(?: (?:in|for|at|today|tomorrow|now|this|on|like)\b.*)?\??$/.test(s)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(said.replace(/^(?:what(?:s| is|'s|’s)|hows|how is|how's|find me|find|show me|show|check|tell me|get me) (?:the )?/i, '').replace(/\?$/, ''))}`, name: 'the weather' }];

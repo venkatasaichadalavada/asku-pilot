@@ -61,3 +61,7 @@ test('an app that is not on the list is looked for by its name', () => {
   assert.deepEqual(maybeApp('open Blender'), { name: 'Blender', sure: false }); assert.deepEqual(maybeApp('Please launch the Wacom Tablet app.'), { name: 'Wacom Tablet', sure: true });
   for (const no of ['open the first video', 'open it', 'open a new tab', 'open Blender and make a cube', 'start playing music', 'open the link from Maya', 'what is open', 'run the app', 'open box', 'open code', 'start work']) assert.equal(maybeApp(no), null, no);
 });
+test('two amounts are compared without a model', () => {
+  const say = (w: string) => { const q = instant(w, { apps: [], mac: true }); return q?.[0]?.do === 'say' ? q[0].text : null; };
+  assert.match(say('which is heavier, 3 pounds or 1 kilo?')!, /^\*\*3 pounds is heavier\.\*\* 3 pounds is about 1\.36 kilograms\.$/); assert.match(say('Which is longer 5 km or 3 miles')!, /^\*\*5 km is longer/); assert.match(say('what is lighter, a kilo or 2 pounds')!, /^\*\*2 pounds is lighter/); assert.match(say('which is longer, 60 minutes or an hour')!, /same/); assert.equal(say('which is bigger, 3 pounds or 5 miles'), null); assert.equal(say('which is better, 3 apples or 4 pears'), null);
+});
