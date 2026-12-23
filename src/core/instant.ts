@@ -211,6 +211,9 @@ function one(raw: string, k: Known): Quick[] | null {
 export function instant(words: string, k: Known): Quick[] | null {
   let text = repaired(words).trim();
   if (!text || text.length > 160 || /\n/.test(text)) return null;
+  // "Avengers Endgame trailer you can search", "Best Buy on Brave": the thing first.
+  const turned = /^(?!(?:how|what|which|where|who|why|when|is|are|if|that|this|it|places?|things?|sites?|apps?|ways?)\b)(.{3,80}?),? (?:you|u) can (search|search for|open|play|close)(?: (?:it|that|for it))?[.!]?$/i.exec(polite(text)); if (turned && !commands.test(turned[1]!)) return instant(`${/^search/i.test(turned[2]!) ? 'search for' : turned[2]} ${turned[1]}`, k);
+  const on = /^(.{2,30}) (?:on|in) (brave|chrome|google chrome|safari|firefox|edge)[.!]?$/i.exec(polite(text)); if (on && Object.hasOwn(sites, on[1]!.toLowerCase())) return one(`open ${on[1]}`, k);
   // "Open Chrome, no sorry, Safari": only what they changed it to is done, never the half they took back.
   const back = takenBack(text);
   if (back && commands.test(polite(back.before)) && !/^(?:type|write|say|send|tell|text|message|play)\b/i.test(polite(back.before))) {

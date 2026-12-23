@@ -137,5 +137,7 @@ export const repaired = (s: string): string => slips.reduce((t, [r, to]) => t.re
 const unsay = '(?:no|nope|nah|wait|sorry|oops|actually|rather|hang on|hold on|scratch that|i mean|i meant)', back = new RegExp(`^(.*?\\S)[,. ]+(${unsay}(?:[,. ]+${unsay})*)[,. ]+(\\S.*)$`, 'i');
 /** "Open Chrome, no sorry, Safari": what came before the change of mind, how sure that is, and what is meant instead. */
 export function takenBack(s: string): { before: string; sure: boolean; after: string } | null {
+  // "Close this, no no no don't close, make this video full screen"
+  const stop = /^(.+?)[,. ]+(?:no|wait|stop)(?:[,. ]+(?:no|wait|stop))*[,. ]+(?:don['’]?t|do not) (?:do (?:it|that)|(\w+)(?: (?:it|this|that|the \w+))?)[,. ]+(?:(?:just|and|but|instead)[, ]+)*(.+)$/i.exec(s); if (stop && (!stop[2] || stop[1]!.toLowerCase().includes(stop[2].toLowerCase()))) return { before: stop[1]!, sure: true, after: stop[3]! };
   const m = back.exec(s.trim()); return m && m[1]!.trim().includes(' ') || m && /^(?:minimi[sz]e|maximi[sz]e|mute|pause|play|undo|refresh)$/i.test(m[1]!) ? { before: m![1]!, sure: /\s/.test(m![2]!), after: m![3]! } : null;
 }

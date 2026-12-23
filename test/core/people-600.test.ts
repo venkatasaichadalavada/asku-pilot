@@ -830,3 +830,9 @@ test('what was taken back is never done', () => {
   for (const w of ['open chrome, no wait, close it', 'open safari, sorry, close it and open the third one', 'mute it, no wait, call my mom']) assert.deepEqual(parts(w), [w], w);
   for (const w of ['open chrome, no wait, close it', 'quit safari no wait leave it', 'open whatsapp and lock the box', 'close safari and burn it']) assert.equal(instant(w, { ...places.mac!, now }), null, w);
 });
+
+test('from real use: the thing first, and a "no no" in the middle', () => {
+  const k = { apps: ['Brave Browser', 'Safari'], mac: true, site: 'youtube' as const, app: 'Brave Browser' }, does = (w: string) => JSON.stringify(instant(w, k));
+  assert.equal(does('Can you close this No no no don’t close make this video full screen'), does('make this video full screen')); assert.match(does('Avenger endgame trailer you can search'), /search_query=Avenger%20endgame%20trailer/i); assert.match(does('Best Buy on Brave'), /bestbuy\.com/);
+  assert.match(does('Now minimise the screen and go to Best Buy'), /minimize.*bestbuy\.com/); for (const w of ['places you can visit', 'email Ravi no don’t email him call him']) assert.equal(instant(w, k), null, w);
+});
