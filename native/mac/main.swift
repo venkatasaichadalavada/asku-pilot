@@ -901,8 +901,17 @@ final class Hands {
     }
     func open(url text: String) throws {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { throw Failure(code: "bad_request", message: "Only web and mail links can be opened.") }
+        // The app that opens it, and what its window showed before: a new title there means that the page is on its way.
+        let place = NSWorkspace.shared.urlForApplication(toOpen: url)
+        let its = { () -> NSRunningApplication? in NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == place?.standardizedFileURL && place != nil } }
+        let title = { (app: NSRunningApplication) -> String in
+            let ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 0.1)
+            return ax.element(kAXFocusedWindowAttribute)?.string(kAXTitleAttribute) ?? ""
+        }
+        let before = its().map(title) ?? ""
         guard NSWorkspace.shared.open(url) else { throw Failure(code: "failed", message: "That link would not open.") }
-        usleep(400_000)
+        let end = Date().addingTimeInterval(0.4)
+        while Date() < end { usleep(25_000); if let app = its(), app.isActive { let now = title(app); if !now.isEmpty, now != before { break } } }
     }
     func focus(_ pid: pid_t) throws {
         guard let app = NSRunningApplication(processIdentifier: pid) else { throw Failure(code: "not_found", message: "That app is closed.") }

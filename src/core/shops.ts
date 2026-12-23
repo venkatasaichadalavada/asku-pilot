@@ -141,10 +141,10 @@ export function refined(words: string, shop: Shop, address: string): { url: stri
 /** What a page of a product and a cart say. */
 export const addButton = /^(?:add (?:this )?(?:item )?to (?:your |my |shopping )?(?:cart|basket|bag|trolley)|add to cart)\b(?!.*\b(?:protection|warranty|plan|both|all|bundle)\b)/i;
 /** The button for the product of the page itself. The same words stand under everything the shop recommends beside it, in rows of small ones. */
-export function mainAdd<T extends Pick<ScreenElement, 'role' | 'name' | 'rect' | 'enabled'>>(elements: T[]): T | null {
+export function mainAdd<T extends Pick<ScreenElement, 'role' | 'name' | 'rect' | 'enabled'>>(elements: T[], /** The page had its time, so a small one that stands alone may be it. */ late = true): T | null {
   const all = elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && addButton.test(e.name.trim()));
   const alone = all.filter((e) => !all.some((x) => x !== e && Math.abs(x.rect[1] - e.rect[1]) < 12 && Math.abs(x.rect[2] - e.rect[2]) < 12)), big = alone.filter((e) => e.rect[2] >= 150 || e.rect[3] >= 40).sort((a, b) => a.rect[1] - b.rect[1])[0];
-  return big ?? (all.length === 1 ? all[0]! : null);
+  return big ?? (late && all.length === 1 ? all[0]! : null);
 }
 export const checkoutButton = /^(?:(?:proceed|continue|go) to )?check ?out\b(?!.*\b(?:paypal|klarna|affirm)\b)/i;
 export const viewCart = /^(?:(?:view|go to|see|open|show) (?:my |your |the )?(?:shopping )?)?(?:cart|bag|basket)(?: ?(?:&|and) check ?out)?(?:[ ,(]*\d+(?: items?)?\)?)?$/i;
@@ -156,6 +156,8 @@ export function webHit<T extends Seen>(w: Pick<Wanted, 'what' | 'store'>, elemen
 /** The name of a product in the title of its page, without the shop. */
 export const pageTitle = (window: string, shop: string): string => window.split(/ [-–—|•] | : /).map((x) => x.trim()).filter((x) => x && !new RegExp(`^(?:${shop.replace(/[^\p{L}\p{N} ]/gu, '.?')}|brave|google chrome|chrome|safari|firefox|edge|audio playing)`, 'i').test(x)).sort((a, b) => b.length - a.length)[0]?.replace(/^(?:buy|shop) /i, '').slice(0, 110) ?? '';
 export const signIn = /\b(?:sign|log)[- ]?in\b/i;
+/** The number on the sign for the cart, such as "Cart 2" or "2 items in cart". Null when none shows. */
+export function onBadge(elements: Seen[]): number | null { for (const e of elements) { const n = e.name.trim(); if (!/^(?:button|link)$/.test(e.role) || n.length > 40 || !/\b(?:cart|basket|bag)\b/i.test(n) || /\badd|[$₹£€]/i.test(n)) continue; const m = /(?<![\d.])(\d{1,3})(?![\d.])/.exec(n); if (m) return Number(m[1]); } return null; }
 /** How many things a cart holds, as the page says it. */
 export function inCart(elements: Seen[]): number | null { for (const e of elements) { const m = /\((\d{1,3}) items?\)|^(?:your )?cart,? (?:has |contains |with )?(\d{1,3}) items?\b|\b(\d{1,3}) items? in (?:your )?(?:shopping )?cart\b|^items? \((\d{1,3})\)/i.exec(e.name); if (m) return Number(m.slice(1).find(Boolean)); } return null; }
 /** Whether this very product stands there: most of the first words of its name do, in one place. */

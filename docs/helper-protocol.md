@@ -42,7 +42,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `video` | `{clips: [{file, from?, to?, speed?, mute?}], titles?, music?, shape?, fill?, fade?, out}` | `{file, seconds, width, height}` makes a new video; the originals are only read (macOS) |
 | `video_about` | `{file}` | `{seconds, width, height, sound}` (macOS) |
 | `messages` | | `{rows}` the newest chats in Messages, one line each with sender, last message and time, read without bringing it to the front. Only used to find a one-time code; the lines never leave the app (macOS) |
-| `open_url` | `{url}` http, https or mailto only | `{}` |
+| `open_url` | `{url}` http, https or mailto only | `{}` on macOS once the browser's window has a new title, after 400 ms at most |
 | `apps` | | `{apps: [{name, pid, front}]}` visible apps only |
 | `focus` | `{pid}` | `{}` brings that app to the front |
 | `window` | `{id?, app?: "camera", excludePids?}` | `{id, rect, covered}`, or `{}` when there is no such window. Used to follow the camera app's window; `covered` when it is minimized, hidden, or another app (not in `excludePids`) is in front. On macOS the id is a CGWindowID, on Windows an HWND |

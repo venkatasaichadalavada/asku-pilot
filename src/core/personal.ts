@@ -121,7 +121,7 @@ const browsers: [RegExp, string][] = [[/\bbrave\b/i, 'Brave'], [/\bchrome\b/i, '
 /** Habits seen in the logbook, once something has come up three times. */
 export function habits(log: Pick<LogEntry, 'task' | 'outcome'>[]): string[] {
   const done = log.filter((e) => e.outcome === 'done').slice(0, 120), count = (list: [RegExp, string][]) => list.map(([r, n]) => [n, done.filter((e) => r.test(e.task)).length] as const).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
-  const web = count(browsers)[0], often = count(places).slice(0, 4).map(([n]) => n);
+  const web = count(browsers)[0], top = count(places).slice(0, 4).map(([n]) => n), often = places.map(([, n]) => n).filter((n) => top.includes(n));   // always in this order, so a model on this computer finds the brief it has read already
   return [...(web ? [`Usually browses with ${web[0]}`] : []), ...(often.length ? [`Often uses ${often.length > 1 ? `${often.slice(0, -1).join(', ')} and ${often.at(-1)}` : often[0]}`] : [])];
 }
 

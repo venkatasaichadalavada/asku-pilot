@@ -9,7 +9,7 @@ import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { alike, best, checkoutButton, inCart, known, mainAdd, offers, pageTitle, price, real, realQuestion, refined, shopName, signIn, sorted, stands, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
+import { alike, best, checkoutButton, inCart, known, mainAdd, offers, onBadge, pageTitle, price, real, realQuestion, refined, shopName, signIn, sorted, stands, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
 import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
@@ -19,12 +19,12 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, asks, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
-import { ProviderProblem, connect } from '../core/providers/index.ts';
+import { ProviderProblem, connect, greet } from '../core/providers/index.ts';
 import { apartness, cut, differs, empty, sheet, type Cell } from './frames.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
@@ -131,6 +131,7 @@ export class Pilot {
     helper.on('escape', () => { if (this.settleSoon) { lastEscape = 0; return this.answerSoon(false); } const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
     helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { if (Number(e.pid) !== this.front) this.answerSoon(false); this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); this.lookAround(); } });
     helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
+    helper.on('front', () => { this.seen = null; });
     helper.on('watch_ended', () => this.stop());
     helper.on('user_input', (e) => this.touched(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
@@ -348,18 +349,45 @@ export class Pilot {
     this.began ||= Date.now();
     this.set({ heard: understand(all, this.store.settings.words) });
     if (final) this.unfinished = all;   // after this the text starts again from nothing
-    const wait = pauseAfter(all, !this.agent.running && !!this.quick(all));
+    const whole = !this.agent.running && !!this.quick(all), wait = pauseAfter(all, whole, !whole && !this.busy && this.near(all));
+    this.ahead(whole ? '' : all);
     let more = 0;
     const over = () => {
       // Already speaking again: the words take a moment to arrive. In a noisy room this does not go on forever.
-      if (Date.now() - this.voice.at < 450 && more++ < 9) { this.wait = setTimeout(over, 450); return; }
-      this.wait = null; this.unfinished = ''; this.set({ heard: '' });
+      const quiet = Date.now() - this.voice.at; if (quiet < 450 && more < 4050) { const rest = Math.max(30, 450 - quiet); more += rest; this.wait = setTimeout(over, rest); return; }
+      this.ahead(''); this.readied = false; this.wait = null; this.unfinished = ''; this.set({ heard: '' });
       void this.helper.call('speech_next').catch(() => {});
       const said = all.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)[.…,]*$/i, '');
       if (this.quick(said) || !abandoned(all)) this.request(said);
       this.began = 0; this.handed = Date.now();
     };
     this.wait = setTimeout(over, wait);
+  }
+  /**
+   * A longer request that is clear by itself. Should more come after all, he starts again with the whole sentence (see
+   * request). What gets written, sent, bought or kept is not taken back that way, and a name may go on, so those wait longer.
+   */
+  private near(all: string): boolean {
+    const t = all.trim(), names = this.installed.names; if (this.camera.open || !asks(t)) return false; if (findRoute(this.store.settings.routes, t) || at(t) !== null) return true;
+    if (/\b(?:repl(?:y|ies)|tell|text|message|dm|e-?mail|mail|send|share|write|type|say|post|comment|note|delete|remove|erase|clear|empty|trash|cancel|pay|buy|order|book|call)\b/i.test(t)) return false;
+    return t.split(/\s+/).length > 5 && !message(t, names) && !piece(t) && !pageIn(t) && !moment(t) && !wanted(t)?.buy && !readRequest(t, new Date()) && !readFact(t) && !this.watcher.read(t) && !clipAsk(t, null) && !lead(t, null) && mostViewed(t, null) === null;
+  }
+  /** Set once the screen was read ahead for the sentence being said now. */
+  private readied = false; private early: NodeJS.Timeout | null = null;
+  /** While they speak, and again in the pause after it, a model gets ready for what it will need anyway. Nothing of it shows, and nothing is done yet. */
+  private ahead(all: string): void {
+    if (this.early) { clearTimeout(this.early); this.early = null; }
+    if (all.trim().split(/\s+/).length < 4 || this.busy || this.camera.open || !asks(all)) return;
+    if (!this.readied) { this.readied = true; const who = this.pick(all); if (who.provider === 'local' && this.engine.awake(who.model)) this.warm(who); }
+    this.early = setTimeout(() => {
+      this.early = null; if (this.busy || !this.state.listening || chatter(all, Date.now() - this.answeredAt)) return;
+      const who = this.pick(all), s = this.store.settings;
+      if (who.provider === 'local') this.warm(who, all); else greet({ ...who, key: '', base: who.provider === 'custom' ? s.customBase : undefined });
+    }, 350);
+  }
+  private warm(who: Who, words = ''): void {
+    if (this.agent.running || !this.engine.has(who.model)) return;
+    this.connect(who).then((p) => { if (!this.busy) return this.agent.warm(p, this.brief(who), this.rules(who), pointScale(who.model), words); }).catch(() => { /* said when a task starts */ });
   }
   private request(text: string): void {
     // With the microphone always on, a cough or an "uh" is not a request.
@@ -460,14 +488,22 @@ export class Pilot {
     if (!isMac && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) { await this.helper.call('key', { keys: 'f11' }); return true; }
     await this.helper.call('arrange', { how: q.how, excludePids: [process.pid] }, 6000); return true;
   }
-  private async inFront(): Promise<{ app: string; window: string }> { return this.helper.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => ({ app: '', window: '' })); }
+  private async inFront(): Promise<{ app: string; window: string; pid?: number }> {
+    const it = await this.helper.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => ({ app: '', window: '' }));
+    this.seen = it.app ? { it, at: Date.now() } : null; return it;
+  }
+  /** The answer of a moment ago, for the steps before the first one that changes anything. */
+  private seen: { it: { app: string; window: string; pid?: number }; at: number } | null = null;
+  private async stillInFront(): Promise<{ app: string; window: string; pid?: number }> { return this.seen && Date.now() - this.seen.at < 300 ? this.seen.it : this.inFront(); }
   /** Goes on in the same tab when that is what a person would do, and opens a new one otherwise. */
   private async openPage(url: string): Promise<void> {
-    const front = await this.inFront();
+    const front = await this.stillInFront(); this.seen = null;
     if (sameTab(siteInFront(front), url) && !isBlockedApp(front.app, this.store.settings.blockedApps)) {
       const pc = this.computer(), c = isMac ? 'cmd' : 'ctrl';
       // The browser may finish an address by itself while it is typed. Delete takes that away.
-      try { await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ }
+      // Only into this very app: whoever went elsewhere meanwhile gets a new tab instead of an address in their text.
+      this.place = front.pid ?? 0;
+      try { await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ } finally { this.place = 0; }
     }
     await this.helper.call('open_url', { url });
   }
@@ -542,11 +578,11 @@ export class Pilot {
       const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 400, excludePids: [process.pid] });
       // A page that is still loading has no results yet.
       let shot = await look(), it = results(site, shot.elements)[n];
-      for (const until = Date.now() + 5000; !it && Date.now() < until && siteInFront(shot) === site && !this.starting?.stopped; it = results(site, shot.elements)[n]) { await sleep(350); shot = await look(); }
+      for (const until = Date.now() + 5000; !it && Date.now() < until && siteInFront(shot) === site && !this.starting?.stopped; it = results(site, shot.elements)[n]) { await sleep(150); shot = await look(); }
       if (!it || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || this.starting?.stopped) return false;
       const title = titleOf(it.name), say = site === 'youtube' ? 'Playing' : 'Opening'; this.set({ status: `${say} ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
-      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(150)) there = (await this.inFront()).window !== shot.window;
+      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(60)) there = (await this.inFront()).window !== shot.window;
       if (!there) return false;
       const ms = Date.now() - started, reply = `${site === 'youtube' ? 'Playing' : 'Opened'} “${title}”.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `${say} “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
@@ -618,7 +654,7 @@ export class Pilot {
   }
   /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
   private async writeNow(words: string): Promise<boolean> {
-    const s = this.store.settings, inApp = pageIn(words), ask = inApp?.text ?? words, kind = piece(ask), page = this.page; if (!kind && !page) return false;
+    const s = this.store.settings, inApp = pageIn(words), ask = inApp?.text ?? words, kind = piece(ask), page = this.page; if (!kind && !(page && oneMore(words, page.text))) return false;
     const started = Date.now(), see = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null);
     let shot = inApp ? null : await see();
     if (inApp) {
@@ -722,7 +758,7 @@ export class Pilot {
       if (!it || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
       const title = titleOf(name); this.set({ status: `Playing ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
-      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(150)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
+      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(60)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
       if (!there || this.starting?.stopped) return false;
       const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: (step(`Played “${title}”`), steps), ms, model: input ? who.model : 'no model needed', input, output, cost: input ? costOf(who.model, input, output) : 0 }); this.onDone();
@@ -743,7 +779,7 @@ export class Pilot {
       const vouched = w.shop === 'bestbuy' && /_facet=Condition/.test(decodeURIComponent(w.url)), fits = (o: Offer) => (w.by === 'fit' ? o.price : o[w.by]) !== null && within(w, vouched ? { ...o, said: true } : o);
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
       const opened = Date.now(); let seen = 0, nudged = 0;
-      for (const until = opened + 7000; Date.now() < until && !stopped(); await sleep(140)) {
+      for (const until = opened + 7000; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
         const now = await look(); if (!now) continue; last = now; seen ||= Date.now();
         // In a small window the prices can all be below the edge.
         if (!w.only && !list.length && nudged < 5 && Date.now() - seen > 900 + nudged * 500) { const r = now.elements.filter((e) => e.role === 'link' && e.rect[1] > 250 && e.rect[2] > 60).at(-1)?.rect; if (r) { nudged++; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 40) / 2, dx: 0, dy: 10 }); continue; } }
@@ -764,8 +800,11 @@ export class Pilot {
       const known = () => w.by === 'fit' ? alike(w.what, list).length > 0 : w.by === 'price' && !again && Object.hasOwn(shopName, w.shop) && alike(w.what, list).length > 1;
       const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
       for (let k = 0, none = 0, held = 0; !known() && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
-        const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); await sleep(230);
-        const now = await look(); if (!now) { held++; continue; } last = now;
+        const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 });
+        // Something new ends the wait. Without it the page gets the whole moment to bring more.
+        const from = Date.now(); let now: Snapshot | null, at = 0;
+        do { await sleep(Math.min(70, Math.max(1, from + 230 - Date.now()))); at = Date.now(); now = await look(); } while (at - from < 230 && !stopped() && !(now && lies(now) !== lay && offers(now.elements, w.shop).some((o) => fits(o) && !on.has(key(o)))));
+        if (!now) { held++; continue; } last = now;
         // Nothing moved: still loading, or the end. That says nothing about what is further down.
         if (lies(last) === lay) { held++; continue; } held = 0; deep++;
         const more = offers(last.elements, w.shop).filter((o) => fits(o) && !on.has(key(o))); none = more.length ? 0 : none + 1;
@@ -784,20 +823,22 @@ export class Pilot {
       // The page may have moved meanwhile, so the same title at the same price has to be there still.
       let shot = await look(), it: Offer['it'] | undefined; const deeper = on.get(key(top.offer)) ?? 0;
       const here = () => { it = shot ? offers(shot.elements, w.shop).find((o) => key(o) === key(top.offer))?.it : undefined; return !!it; };
-      const by = async (dy: number, wait: number) => { const r = shot?.elements.find((e) => e.role === 'link' && e.rect[3] > 20 && e.rect[1] > 250)?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy }); await sleep(wait); shot = await look(); };
+      const by = async (dy: number, wait: number) => { const r = shot?.elements.find((e) => e.role === 'link' && e.rect[3] > 20 && e.rect[1] > 250)?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy });
+        // Found, and at rest: the same place twice. A page that still glides would take the press somewhere else.
+        const from = Date.now(); let was = '', at = 0; do { await sleep(Math.min(60, Math.max(1, from + wait - Date.now()))); at = Date.now(); shot = await look(); const now = here() ? String(it!.rect) : ''; if (now && now === was) break; was = now; } while (at - from < wait && !stopped()); };
       // Pages grow while pictures load, so counting back is not enough: up to the top, down to where it was, and then in small steps.
       if (!here()) { await by(-32 * (deep + 3), 280); if (deeper && !here()) await by(32 * deeper - 18, 280); for (let i = 0; i < 9 && !here() && !stopped(); i++) await by(12, 170); }
       // Shops shuffle their pages. Its own name in the search box brings it back to the top.
       if (!it && !stopped()) {
         const url = new URL(w.url), box = [...url.searchParams].find(([, v]) => v.toLowerCase().includes(parts[0] ?? ' '))?.[0], name = top.offer.title.split(/\s+/).slice(0, 9).join(' ');
-        if (box) { url.searchParams.set(box, name); await this.openPage(url.href); for (const until = Date.now() + 5000; !it && Date.now() < until && !stopped(); await sleep(200)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (!atStore(w.shop, w.store, now)) continue; shot = now; it = offers(now.elements, w.shop).find((o) => o.title === top.offer.title)?.it; } }
+        if (box) { url.searchParams.set(box, name); await this.openPage(url.href); for (const until = Date.now() + 5000; !it && Date.now() < until && !stopped(); it || await sleep(80)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (!atStore(w.shop, w.store, now)) continue; shot = now; it = offers(now.elements, w.shop).find((o) => o.title === top.offer.title)?.it; } }
       }
       if (stopped()) return false;
       // What was found out is worth more than a model pressing around for it again.
       if (!shot || !it) { if (list.length < 3) return false; this.tell(`**“${top.offer.title.slice(0, 80)}” on ${name}** has ${top.why}, of the ${list.length} I compared. I couldn’t open its page.`); return true; }
       const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
-      let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(150)) { const now = await this.inFront(); there = now.app === shot.app && !!now.window && now.window !== shot.window; }
+      let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(60)) { const now = await this.inFront(); there = now.app === shot.app && !!now.window && now.window !== shot.window; }
       if (!there) return false;
       const bought = w.buy ? await this.toCart(w, top.offer) : null; if (stopped()) return false;
       const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = bought ?? (w.by === 'fit' ? `**Opened “${title}” on ${name}**, ${top.offer.shown}.` : `**Opened “${title}” on ${name}.** Of the ${list.length} I compared, it has ${top.why}.`);
@@ -811,7 +852,7 @@ export class Pilot {
   private async viaWeb(words: string, w: Wanted, started: number): Promise<boolean> {
     const stopped = () => !!this.starting?.stopped, name = w.store.name, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), human = (l: Snapshot) => checksHuman.test(l.window) || l.elements.some((e) => checksHuman.test(e.name));
     this.set({ status: `Finding ${w.what.slice(0, 40)} at ${name}` }); await this.openPage(webFor(w.store, w.what)); let shot: Snapshot | null = null, it: Snapshot['elements'][number] | undefined;
-    for (const until = Date.now() + 6000; !it && Date.now() < until && !stopped(); await sleep(180)) {
+    for (const until = Date.now() + 6000; !it && Date.now() < until && !stopped(); it || await sleep(80)) {
       shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false; if (human(shot)) { this.tell('**Google wants to know whether a person is there.** That part is yours. Ask me again after it.'); return true; }
       if (siteInFront(shot) === 'web') it = webHit(w, shot.elements);
     }
@@ -929,7 +970,7 @@ export class Pilot {
   private async refine(words: string, mine: string): Promise<boolean> {
     if (words.length > 90 || !/^\W*(?:\w+ ){0,3}?(?:sort|order|arrange|filter|show|put|find|give|keep|see|set|only|just)\b/i.test(words) || !/\d|price|cheap|expensive|rat(?:ed|ing)|review|popular|sell|new|cost/i.test(words)) return false;
     try {
-      const site = siteInFront(await this.inFront()); if (!site || !Object.hasOwn(shopName, site)) return false; const shop = site as Shop, started = Date.now();
+      const site = siteInFront(await this.stillInFront()); if (!site || !Object.hasOwn(shopName, site)) return false; const shop = site as Shop, started = Date.now();
       const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), bar = shot.elements.find((e) => e.role === 'textfield' && /address|search bar|location/i.test(e.name) && /^(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}\//i.test(e.value));
       const to = bar && refined(words, shop, bar.value); if (!to || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || touches(mine, [{ do: 'url', url: to.url, name: '' }])) return false;
       this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: to.said }); await this.openPage(to.url); const ms = Date.now() - started, reply = `**${to.said}** on ${shopName[shop]}.`;
@@ -940,18 +981,20 @@ export class Pilot {
   private async toCart(w: Wanted, o: Offer): Promise<string> {
     const name = w.store.name, title = o.title.slice(0, 80), cost = o.shown ? `, ${o.shown},` : '', stopped = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
     const safe = (l: Snapshot) => !isBlockedApp(l.app, this.store.settings.blockedApps) && atStore(w.shop, w.store, l), find = (l: Snapshot, r: RegExp) => l.elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && r.test(e.name.trim())).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0];
-    this.set({ status: 'Putting it in the cart' }); let shot = await look(), add = mainAdd(shot.elements);
+    this.set({ status: 'Putting it in the cart' }); let shot = await look(), add = mainAdd(shot.elements, false);
     for (const until = Date.now() + 9000; !add && Date.now() < until && !stopped();) {
       if (Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
-      await sleep(250); shot = await look(); if (safe(shot)) add = mainAdd(shot.elements);
+      const early = Date.now() - until < -6500; await sleep(early ? 90 : 250); shot = await look(); if (safe(shot)) add = mainAdd(shot.elements, !early);
     }
     if (stopped()) return ''; if (!add || !safe(shot)) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I don’t see a button for the cart. It may be sold out, or a size or color comes first.`;
-    await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });
-    const told = /\badded to (?:your )?(?:cart|basket|bag)\b|\b(?:view|go to|see) (?:your )?(?:cart|basket|bag)\b/i; for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); if (shot.elements.some((e) => told.test(e.name))) break; }
+    const had = onBadge(shot.elements); await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });
+    const told = /\badded to (?:your )?(?:cart|basket|bag)\b|\b(?:view|go to|see) (?:your )?(?:cart|basket|bag)\b/i; for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(90)) { shot = await look(); if (shot.elements.some((e) => told.test(e.name))) break; if (had !== null && (onBadge(shot.elements) ?? 0) > had) { await sleep(250); shot = await look(); break; } }
     if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = find(shot, viewCart); if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
-    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); there = safe(shot) && (/cart|basket|\bbag\b/i.test(shot.window) || !!find(shot, checkoutButton)) && stands(o.title, shot.elements); }
+    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); there = safe(shot) && (/cart|basket|\bbag\b/i.test(shot.window) || !!find(shot, checkoutButton)) && stands(o.title, shot.elements); }
     if (!there) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I pressed “Add to cart”, but I don’t see it in the cart. It may need a size, a color or a sign-in first.`;
-    const many = inCart(shot.elements), out = find(shot, checkoutButton);
+    // The title is there before the rest of the cart. The way to the checkout needs its button and the count.
+    for (const until = Date.now() + 1000; w.buy === 'order' && (inCart(shot.elements) === null || !find(shot, checkoutButton)) && Date.now() < until && !stopped();) { await sleep(90); const now = await look(); if (safe(now) && stands(o.title, now.elements)) shot = now; }
+    if (stopped()) return ''; const many = inCart(shot.elements), out = find(shot, checkoutButton);
     if (w.buy === 'cart' || !out || many !== 1) return `**“${title}”${cost} is in your ${name} cart.**${w.buy === 'cart' ? '' : many && many > 1 ? ` There are ${many} things in it, so look it over. Say “check out” to go on.` : ' Say “check out” to go on.'}`;
     this.set({ status: 'Going to the checkout' }); const from = shot.window; await this.helper.call('click', { element: out.id, button: 'left', count: 1, restorePointer: true });
     let on = false; for (const until = Date.now() + 7000; !on && Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); on = !!shot.window && shot.window !== from; }
@@ -1175,10 +1218,11 @@ export class Pilot {
   /** Waits for the page of a search: its title has the words in it, and for a name, someone by that name is on it. 'other' is a page full of others. */
   private async arrived(l: Lead): Promise<'yes' | 'other' | 'no'> {
     let since = 0;
-    for (const until = Date.now() + 5000; Date.now() < until && !this.starting?.stopped; await sleep(150)) {
+    for (const until = Date.now() + 5000; Date.now() < until && !this.starting?.stopped; await sleep(80)) {
       const s = since ? await this.helper.call<Snapshot>('snapshot', { image: false, limit: 220, excludePids: [process.pid] }) : await this.inFront();
       if (!since && s.window.toLowerCase().includes(l.what.toLowerCase()) && siteInFront(s) === 'youtube') since = Date.now();
       if (since && !l.shorter && Date.now() - since > 700) return 'yes';
+      if (since && !l.shorter && 'elements' in s && results('youtube', (s as Snapshot).elements).length > 1) return 'yes';
       if (since && l.shorter && 'elements' in s && listed(l.what, (s as Snapshot).elements)) return 'yes';
       if (since && Date.now() - since > 1800) return 'elements' in s && (s as Snapshot).elements.some((e) => e.role === 'link') ? 'other' : 'no';
     }
@@ -1191,7 +1235,7 @@ export class Pilot {
   private rejoined = '';
   private async run(words: string, note = ''): Promise<void> {
     if (this.starting) return;
-    const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words;
+    const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words; this.seen = null;
     const aloud = this.byVoice;
     try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); this.lookAround(1500); }
     const again = this.rejoined; this.rejoined = '';
@@ -1232,7 +1276,7 @@ export class Pilot {
       if (own) note += `\n\n(${own.goal === 'account' ? 'They want an account on this site. Find where one signs up and open that form' : 'They want this form filled in with their own details'}. You don’t have their details: tell them to say “${own.goal === 'account' ? 'sign me up here' : 'fill this in with my details'}” once the form is in front. Never make any up, never type a password, and leave the boxes with terms to them.)`;
     }
     let quick = seen ? null : this.quick(words), site: Site | null = null;
-    if (!quick) { const front = await this.inFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
+    if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
     // Before the quick way, which would only search for "the cheapest mouse", word for word.
@@ -1390,14 +1434,14 @@ export class Pilot {
         if (!searchedIt(shot.window)) { await this.openPage(url); if (await this.arrived({ url, what, note: '', say: '' }) !== 'yes') return false; }
         this.sought = { what, at: Date.now() };
         // A clear match counts at once. When the page stays without one, half of the name is enough.
-        for (const from = Date.now(); !it && Date.now() - from < 4000 && !over(); it || await sleep(200)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); }
+        for (const from = Date.now(); !it && Date.now() - from < 4000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); }
       }
       if (!it || over() || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
       const title = titleOf(it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; const old = tubeTitle(shot.window);
       // The count of notifications in front of a title changes by itself, so only the title counts.
-      for (const until = Date.now() + 4000; !there && Date.now() < until && !over(); await sleep(150)) { const now = await this.inFront(), title = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!title && title !== old; }
+      for (const until = Date.now() + 4000; !there && Date.now() < until && !over(); await sleep(60)) { const now = await this.inFront(), title = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!title && title !== old; }
       if (!there) return false;
       const ms = Date.now() - started, reply = `Playing “${title}”.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
@@ -1603,8 +1647,7 @@ export class Pilot {
     void this.helper.call('wake').catch(() => {});
     void this.installed.refresh();
     const who = this.pick('');
-    if (who.provider !== 'local' || this.agent.running || !this.engine.has(who.model)) return;
-    this.connect(who).then((p) => this.agent.warm(p, this.brief(who), this.rules(who), pointScale(who.model)), () => { /* said when a task starts */ });
+    if (who.provider === 'local') this.warm(who);
   }
 
   /** A model on this computer loads when he starts, not when the first task is waiting for it. */
@@ -1642,7 +1685,8 @@ export class Pilot {
     return {
       look: async ({ image }) => {
         const s = await h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid], hideApps: hiddenApps(this.store.settings.blockedApps) });
-        this.coverDisplay(s.display); this.place = s.pid;
+        // Reading ahead, before there is a task, leaves everything else as it is.
+        if (this.agent.running) { this.coverDisplay(s.display); this.place = s.pid; }
         return s;
       },
       at: (x, y) => h.call('element_at', { x, y }),
@@ -1662,7 +1706,9 @@ export class Pilot {
         if (!folder) return (await h.call<{ app: string }>('open_app', { name })).app;
         const problem = await shell.openPath(app.getPath(folder));
         if (problem) throw new Error(problem);
-        await sleep(350); return name;
+        // Its window is there once the title has the folder's name.
+        const called = app.getPath(folder).split(/[\\/]/).pop()!.toLowerCase(); for (const from = Date.now(); Date.now() - from < 350 && !(await this.inFront()).window.toLowerCase().includes(called); ) await sleep(40);
+        return name;
       },
       openUrl: (url) => { this.place = 0; return this.openPage(url); },
       free: async () => { for (const until = Date.now() + 8000; Date.now() - this.touchedAt < 900 && Date.now() < until; ) await sleep(100); },
