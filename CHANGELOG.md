@@ -33,6 +33,8 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Play any one of the songs" and "open the second one" open that result on YouTube or in a web search at once.
 - An app name that was cut short opens the app it clearly begins.
 - Automations: tasks and reminders at a set time, or every few hours.
+- "Keep checking until…" a number, a word, a change or a time: Asku goes back to the page or the task by himself, tells you when it is so,
+  and stops when you said. Public pages need no model.
 - Whole forms in one go, up to the last button.
 - Names, scores and rock paper scissors on the computer's own camera app.
 - Names heard right: Asku learns them from what you type and from your corrections, on your computer.

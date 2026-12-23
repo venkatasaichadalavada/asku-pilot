@@ -33,6 +33,8 @@ import { HelperProblem, type Helper } from './helper.ts';
 import { habits, keepFact, readFact } from '../core/personal.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
+import { Watcher } from './watcher.ts';
+import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
 
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
@@ -105,6 +107,7 @@ export class Pilot {
   constructor(helper: Helper, store: Store, engine: Engine, bar: BrowserWindow, overlay: BrowserWindow) {
     this.helper = helper; this.store = store; this.engine = engine; this.bar = bar; this.overlay = overlay;
     this.agent = new Agent(this.computer(), this.person());
+    this.watcher = new Watcher(store, { front: () => helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] }), run: (task, title, first) => this.round(task, title, first), free: () => !this.busy, say: (text) => { if (this.agent.running || this.starting) return this.set({ status: text.replace(/\*\*/g, '') }); if (this.state.soon) this.answerQuestion('skip'); this.tell(text); }, changed: () => this.onDone() });
     void scriptable().then((a) => { this.apps = a; });
     let lastEscape = 0;
     helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
@@ -124,6 +127,7 @@ export class Pilot {
   submit(words: string): void {
     const text = words.trim();
     if (!text) return;
+    if (!this.settleApproval && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
     if (this.state.soon) { if (/^(start|start now)\b/i.test(text) || plainYes(text)) this.answerQuestion('start'); else if (/^(skip|no|not now|later|stop|cancel|wait|don.?t)\b/i.test(text)) this.answerQuestion('skip'); return; }
     if (this.settleQuestion) return this.answerQuestion(text);
@@ -167,6 +171,7 @@ export class Pilot {
     if (/automations?\b/i.test(text) && /^(?:delete|cancel|stop|remove|turn off|change|edit)\b/i.test(text)) return this.onSettings('Automations');
     if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
     if (/^(?:show|open|see|list) (?:me )?(?:my |the )?automations[.!?]?$/i.test(text)) { this.set({ mode: 'rest' }); return this.onSettings('Automations'); }
+    const again = findRoute(this.store.settings.routes, text) ? null : this.watcher.read(text); if (again) return void this.keepWatch(again);
     const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
     if (later === 'time?') return this.tell('What time? Say it like “every day at 9 AM, open my email”.');
     if (later) return this.tell(this.plan(later, later.task));
@@ -186,6 +191,22 @@ export class Pilot {
     this.store.set({ automations: [...list, { ...when, id: randomUUID(), task, on: true, last: Date.now() }] }); this.onDone();
     return `${describeWhen(when)}: ${task[0]!.toLowerCase()}${task.slice(1)}. Asku Pilot has to be open then.`;
   }
+  /** Pages and tasks he goes back to until something is so (watcher.ts). */
+  readonly watcher: Watcher;
+  private async keepWatch(w: Watch): Promise<void> {
+    const now = this.starting = { stopped: false, words: [] as string[] }; let reply: string | null = null;
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: w.kind === 'task' ? 'Setting it up' : 'Reading the page' });
+    try { reply = await this.watcher.begin(w, this.lastWords, () => now.stopped); } catch { reply = '**That didn’t work.** Please ask me again.'; } finally { this.starting = null; }
+    if (!now.stopped && reply) this.tell(reply); if (!now.stopped && now.words.length) this.submit(now.words.join(' '));
+  }
+  /** One round of a repeated task. Null when it did not run: skipped, stopped, or something else came first. */
+  private rounding = false;
+  private async round(task: string, title: string, first: boolean): Promise<string | null> {
+    if (this.busy) return null;
+    if (!first && !await this.announce(title)) return null;
+    const last = this.lastWords; this.rounding = true; try { await this.run(task); } finally { this.rounding = false; this.lastWords = last; }
+    return this.state.mode === 'reply' ? this.state.reply : null;
+  }
   get busy(): boolean { return this.agent.running || !!this.starting || !!this.settleApproval || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
   /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
   async autorun(a: Automation): Promise<void> {
@@ -195,12 +216,16 @@ export class Pilot {
     const words = reminder(a.task);
     // Two reminders at the same time stand under each other.
     if (words) { const both = this.state.mode === 'reply' && Date.now() - this.remindedAt < 60_000; this.remindedAt = Date.now(); return this.tell(both ? `${this.state.reply}\n${words}` : words); }
+    if (await this.announce(a.task)) await this.run(a.task);
+  }
+  /** The card that says what is about to start. False when they skip it. */
+  private async announce(task: string): Promise<boolean> {
     const answer = await new Promise<string>((done) => {
       const t = setTimeout(() => { if (this.settleQuestion === settle) this.answerQuestion('start'); }, 10_000), settle = (w: string) => { clearTimeout(t); done(w); };
-      this.settleQuestion = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', soon: a.task });
+      this.settleQuestion = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', soon: task });
     });
-    if (answer !== 'start') return this.set({ mode: 'rest', soon: '' });
-    await this.run(a.task);
+    if (answer !== 'start' && this.state.mode !== 'reply') this.set({ mode: 'rest', soon: '' });
+    return answer === 'start';
   }
   private nextRun(): void { setTimeout(() => { if (this.busy || Date.now() - this.remindedAt < 8000) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
   /** Tools the app itself answers, for requests too free for the patterns above. */

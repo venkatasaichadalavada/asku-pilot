@@ -30,6 +30,7 @@
     "pictures": "electron scripts/pictures.cjs",
     "smoke": "node scripts/smoke.mjs",
     "test:auto": "node scripts/auto.mjs",
+    "test:watch": "node scripts/watch.mjs",
     "test:local": "node scripts/local.mjs"
   },
   "devDependencies": {

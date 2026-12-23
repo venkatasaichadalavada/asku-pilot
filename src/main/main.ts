@@ -71,7 +71,8 @@ function start(): void {
     if (isMac && keys) void helper.call<{ on?: boolean }>('shortcut', { keys: store.settings.keysFirst ? keys : '', quit }).then((r) => { if (r.on && keys === shortcut) { globalShortcut.unregister(keys); if (quit) globalShortcut.unregister(quit); } }, () => {});
   };
 
-  pilot.onDone = () => home?.webContents.send('home:changed');
+  pilot.onDone = () => { home?.webContents.send('home:changed'); sign?.show(pilot.state, store.settings.watches.length); };
+  let sign: Sign | null = null;
   helper.on('shortcut', (e) => (e.what === 'quit' ? goodbye() : toggle())); helper.on('restarted', bindShortcut);
   bindShortcut(); applyLook(); nativeTheme.on('updated', () => everyone('look', look()));
   const place = () => { if (!bar.isDestroyed()) placeBar(bar, screen.getDisplayMatching(bar.getBounds()), store.settings.position); };
@@ -79,8 +80,8 @@ function start(): void {
   bar.on('blur', () => { pilot.setTyping(false); if (pilot.state.mode === 'type') setTimeout(() => { if (!bar.isFocused() && pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); }, 250); });
 
   menu(() => showHome(store.settings.ready ? 'General' : 'open'), () => showBar(true));
-  const sign = new Sign({ open: () => showBar(true), settings: () => showHome(store.settings.ready ? 'General' : 'open'), mic: () => { showBar(false); void toggleMic(); }, stop: () => pilot.stop() }, pilot.state);
-  pilot.onState = (s) => sign.show(s);
+  sign = new Sign({ open: () => showBar(true), settings: () => showHome(store.settings.ready ? 'General' : 'open'), mic: () => { showBar(false); void toggleMic(); }, stop: () => pilot.stop() }, pilot.state, store.settings.watches.length);
+  pilot.onState = (s) => sign?.show(s, store.settings.watches.length);
   app.on('activate', () => showBar(true)); app.on('second-instance', () => showBar(true));
   app.on('window-all-closed', () => { /* the bar keeps the app alive */ });
   app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); engine.stop(); });
@@ -174,6 +175,10 @@ function start(): void {
     pilot.onDone();
   };
   const timer = setInterval(tick, 10_000); app.on('before-quit', () => clearInterval(timer)); powerMonitor.on('unlock-screen', tick); setTimeout(tick, 4000);
+  // What he goes back to by himself. Pages are read in the background, so a locked screen only holds up what needs the screen.
+  const round = () => void pilot.watcher.tick(powerMonitor.getSystemIdleState(60) === 'locked');
+  const rounds = setInterval(round, 5000); app.on('before-quit', () => clearInterval(rounds)); powerMonitor.on('resume', () => setTimeout(round, 8000));
+  pilot.watcher.onNews = () => { if (!bar.isVisible()) showBar(false); };
   on('bar:drag', (dx: number | null) => {
     if (dx !== null) { dragFrom ??= bar.getBounds().x; bar.setPosition(Math.round(dragFrom + dx), bar.getBounds().y); return; }
     if (dragFrom === null) return;
@@ -276,6 +281,7 @@ function start(): void {
   });
   handle('auto:set', (id: string, on: boolean) => { change({ automations: store.settings.automations.map((a) => (a.id === id ? { ...a, on: !!on, last: Date.now() } : a)) }); return store.settings; });
   handle('auto:delete', (id: string) => { change({ automations: store.settings.automations.filter((a) => a.id !== id) }); return store.settings; });
+  handle('watch:stop', (id: string) => { pilot.watcher.end(String(id)); return store.settings; });
   handle('auto:start', (id: string) => { const a = store.settings.automations.find((x) => x.id === id); if (a) { home?.hide(); showBar(false); void pilot.autorun(a); } });
   handle('route:delete', (id: string) => { change({ routes: store.settings.routes.filter((r) => r.id !== id) }); return store.settings.routes; });
   handle('route:start', (id: string) => { const r = store.settings.routes.find((x) => x.id === id); if (r) { home?.hide(); showBar(false); pilot.submit(r.name); } });

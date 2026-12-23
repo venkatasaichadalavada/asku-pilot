@@ -1,5 +1,6 @@
 import { keepWords, type Word } from './words.ts';
 import { readAutomations, type Automation } from './automation.ts';
+import { readWatches, type Watching } from './watch.ts';
 import { readOwnModels, type LocalModel, type ProviderId } from './models.ts';
 import type { Approval, Guard, LogEntry, LogStep, Route } from './types.ts';
 
@@ -29,7 +30,7 @@ export interface Settings {
   /** Two short sounds: when Asku starts listening and when he stops. */
   sounds: boolean;
   askFor: Record<Guard, boolean>; blockedApps: string[];
-  instructions: string; memory: string[]; /** Names, and what was misheard: src/core/words.ts */ words: Word[]; /** Open models they added themselves. */ ownModels: LocalModel[]; routes: Route[]; automations: Automation[];
+  instructions: string; memory: string[]; /** Names, and what was misheard: src/core/words.ts */ words: Word[]; /** Open models they added themselves. */ ownModels: LocalModel[]; routes: Route[]; automations: Automation[]; /** What he goes back to until it is so. */ watches: Watching[];
 }
 
 export const defaults: Settings = {
@@ -37,7 +38,7 @@ export const defaults: Settings = {
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
   color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
-  instructions: '', memory: [], words: [], ownModels: [], routes: [], automations: [],
+  instructions: '', memory: [], words: [], ownModels: [], routes: [], automations: [], watches: [],
 };
 
 /** Takes only what is known and well formed, so an edited or older file can never break the app. */
@@ -55,7 +56,7 @@ export function readSettings(raw: unknown): Settings {
   s.askFor.pay = true;   // paying always asks
   const words = (v: unknown, max: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.slice(0, 200)).slice(-max) : []);
   s.blockedApps = words(r.blockedApps, 60); s.memory = words(r.memory, 60); s.ownModels = readOwnModels(r.ownModels); s.words = keepWords([], (Array.isArray(r.words) ? r.words : []).filter((w: any) => typeof w?.heard === 'string' && typeof w?.means === 'string'));
-  s.automations = readAutomations(r.automations);
+  s.automations = readAutomations(r.automations); s.watches = readWatches(r.watches);
   if (Array.isArray(r.routes)) s.routes = r.routes.filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && typeof x.task === 'string').slice(-60).map((x) => ({ id: x.id, name: x.name.slice(0, 60), task: x.task.slice(0, 4000), hints: words(x.hints, 30) }));
   return s;
 }

@@ -58,6 +58,12 @@ and marks a task as handled before it starts, so nothing runs twice. `src/core/c
 rules of the game and the tracking that keeps a name with its face. The main process opens the computer's own camera app and
 keeps a clear window exactly on top of it. `src/ui/camera.ts` runs the models there, on what the camera app shows.
 
+## Going back until something is so
+
+`src/core/watch.ts` reads requests such as "until it reaches 100K views" and finds the value in the words of a page. `src/main/watcher.ts`
+keeps the list and the times. `src/main/reader.ts` reads a public page in a hidden window with a session of its own: no sign-ins, no sound or
+film, no private addresses, and nothing is clicked. What can't be read that way runs as an ordinary task. `npm run test:watch` checks it all.
+
 ## Choices worth knowing
 
 * The pages have no network access and no Node. They reach the main process only through the names listed in
