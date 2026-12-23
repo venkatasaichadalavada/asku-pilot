@@ -9,6 +9,7 @@ const numbers: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, fiv
 const count = (s: string | undefined) => (s ? numbers[s] ?? Number(s) : NaN);
 
 function names(t: string): string[] | null {
+  if (!/^(?:keep|put|set|write|show|call|names?|my|his|her|our|i'?m|i am|we|we're|this is|(?:on )?(?:the )?(?:left|right|person|one|guy|girl)\b)/i.test(t)) return null;
   if (!/\b(names?|call (?:me|us|him|her|them)|i am|i'm|we are|we're|this is|(?:left|right) is|on the (?:left|right))\b/i.test(t)) return null;
   const list = t.split(/,|\band\b|&/i).map((p) => p.replace(filler, ' ').replace(/[^\p{L}\p{M} '-]/gu, ' ').replace(/\s+/g, ' ').trim()).filter((p) => p && p.split(' ').length <= 3).map(title);
   if (!list.length || list.length > 4) return null;
@@ -27,7 +28,7 @@ export function cameraWords(words: string, now: { open: boolean; playing: boolea
     const rest = cameraWords(said.slice(said.length - open[1].length), { ...now, open: true });
     return rest && [{ do: 'open' }, ...rest];
   }
-  if (rps) {
+  if (rps && /^(?:play|start|rock|stone|again|a game|another|new|best of|first to|we|i want|i'd like)\b/.test(s)) {
     if (now.playing && !/\b(play|start|again|new|first to|best of)\b/.test(s)) return [];   // the players count out loud
     const first = count(/\bfirst to (\w+)/.exec(s)?.[1]), best = count(/\bbest of (\w+)/.exec(s)?.[1]);
     return /\bhow\b|\brules?\b|\bhistory\b/.test(s) ? null : [{ do: 'play', goal: first >= 1 && first <= 20 ? first : best >= 1 && best <= 39 ? Math.ceil(best / 2) : 3 }];

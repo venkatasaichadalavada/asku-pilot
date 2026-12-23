@@ -82,7 +82,7 @@ document.addEventListener('click', (e) => {
     case 'no': return pilot.send('bar:approve', false);
     case 'more': return pilot.send('bar:more', true);
     case 'enough': return pilot.send('bar:more', false);
-    case 'again': if (sent[0]) pilot.send('bar:submit', sent[0]); else openField(); return;
+    case 'again': return pilot.send('bar:again');
     case 'close': return pilot.send('bar:close');
     case 'settings': return pilot.send('bar:settings', 'General');
     case 'hide': return pilot.send('bar:hide');

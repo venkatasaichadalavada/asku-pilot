@@ -16,7 +16,7 @@ test('reads times and days the way people say them', () => {
   assert.equal(read('at 9 open Notes'), 'Thursday, December 24 at 9:00 AM: Open Notes');
 });
 test('leaves ordinary tasks alone, and asks when the time is missing', () => {
-  for (const t of ['book a table tomorrow at 7', 'add a meeting every Monday at 10 to my calendar', 'open Brave', 'what happens every day', 'look at this', 'create an event at 5 pm', 'open the notes from today', 'write that I will be there on Monday at 5']) assert.equal(read(t), null, t);
+  for (const t of ['book a table tomorrow at 7', 'add a meeting every Monday at 10 to my calendar', 'open Brave', 'what happens every day', 'look at this', 'create an event at 5 pm', 'open the notes from today', 'write that I will be there on Monday at 5', 'Email Sam that standup is every weekday at 9', 'Delete the every Monday at 9 automation']) assert.equal(read(t), null, t);
   assert.equal(read('every day open my email'), 'time?');
   assert.equal(reminder('Remind me to drink water'), 'Drink water'); assert.equal(reminder('Open Brave'), null);
 });

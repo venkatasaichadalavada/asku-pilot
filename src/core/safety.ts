@@ -27,8 +27,8 @@ export function guardFor(step: Step, at: Situation): Guard | null {
   if (step.do === 'click' || step.do === 'double_click') {
     const name = at.element?.name ?? '', role = at.element?.role ?? '';
     if (!name || role === 'text' || role === 'row' || role === 'cell' || role === 'textfield' || role === 'textarea' || role === 'image') return null;
-    // A long label is an item in a list, not a command: "Delete the old report, meeting notes" is a document.
-    if (name.split(/\s+/).length > 6 || (harmless.test(name.trim()) && !/empty|all|order|money/i.test(name))) return null;
+    // A long label is an item in a list, not a command: "Delete the old report, meeting notes" is a document. A button is always a command.
+    if ((role !== 'button' && name.split(/\s+/).length > 6 && !/^(pay|buy now|place (your )?order)\b/i.test(name)) || (harmless.test(name.trim()) && !/empty|all|order|money/i.test(name))) return null;
     const guard = words.find(([, w]) => w.test(name))?.[0] ?? null;
     // "Send me news" with a box to tick sends nothing. Only a switch in the system's settings acts at once.
     return role === 'checkbox' || role === 'radio' ? (guard === 'system' ? guard : null) : guard;
@@ -37,7 +37,7 @@ export function guardFor(step: Step, at: Situation): Guard | null {
   const enters = keys === 'enter' || keys === 'return' || (step.do === 'type' && step.enter === true);
   if (enters && messengers.test(place) && (at.drafting || step.do === 'type')) return 'send';
   // A new line inside typed text is a Return too, and a Return sends in a chat app.
-  if (step.do === 'type' && messengers.test(place) && /\n./.test(step.text ?? '')) return 'send';
+  if (step.do === 'type' && messengers.test(place) && /\n/.test(step.text ?? '')) return 'send';
   if (!keys) return null;
   if (/^(cmd|ctrl|command|control)\+(enter|return)$/.test(keys) && (messengers.test(place) || mailApps.test(place))) return 'send';
   if (mailApps.test(place) && /^(cmd\+shift\+d|shift\+cmd\+d|alt\+s)$/.test(keys)) return 'send';
@@ -45,6 +45,15 @@ export function guardFor(step: Step, at: Situation): Guard | null {
   if (/^(alt\+f4|cmd\+q|ctrl\+q)$/.test(keys)) return null;   // apps ask about unsaved work themselves
   return null;
 }
+
+/** Only a plain yes is a yes. "Okay, don't send" and "yes, but shorter" are something else, and nothing goes out on those. */
+export function plainYes(words: string): boolean {
+  const y = "(?:yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|send that|approve|approve it|confirm|confirm it|please do|correct|that's right|haan|avunu)";
+  return new RegExp(`^${y}(?:[,.! ]+(?:${y}|please|thanks|thank you|asku))*[.! ]*$`, 'i').test(words.trim().replace(/\u2019/g, "'"));
+}
+
+/** Apps that never appear in a picture either, even when they only stand beside the app being used. */
+export const hiddenApps = (blocked: string[]) => ['keychain access', '1password', 'bitwarden', 'lastpass', 'dashlane', 'keepass', 'proton pass', 'credential manager', ...blocked.map((b) => b.trim().toLowerCase()).filter(Boolean)];
 
 /** The person's own list first, then the apps that hold every other secret. */
 export function isBlockedApp(app: string, blocked: string[]): boolean {
@@ -58,7 +67,7 @@ export function scriptProblem(code: string): string | null {
   if (code.length > 24_000) return 'the script is too long. Do it in parts.';
   const bad = /do\s+shell\s+script|run\s+script|load\s+script|osascript|system\s+events|\bfinder\b|tell\s+(application|app)\b|system\.callsystem|app\.system\b|\.execute\s*\(|\bsocket\b|bridgetalk|\beval\s*\(|evalfile|#include|\.remove\s*\(\s*\)|do\s*javascript|\bkeystroke\b|https?:\/\/(?!ns\.|www\.w3\.)/i.exec(code);
   if (bad) return `scripts may not use "${bad[0]}". Work only on the document in this app.`;
-  return /(^|\s)(send|delete)\s+[a-z(]/i.test(code.replace(/(["'])(?:(?!\1).)*\1/g, '')) ? 'sending and deleting are done in the app itself, where the person can see it.' : null;
+  return /\b(send|delete)\b/i.test(code.replace(/(["'])(?:(?!\1).)*\1/g, '')) ? 'sending and deleting are done in the app itself, where the person can see it.' : null;
 }
 
 /** A payment card number typed anywhere is refused; the person types those. */

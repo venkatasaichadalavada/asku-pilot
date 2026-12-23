@@ -66,7 +66,13 @@ export function readRequest(words: string, now: Date): (When & { task: string })
   const text = words.trim().replace(/[.!?]+$/, '').replace(/^(?:hey |hi |ok(?:ay)? )?(?:asku[, ]+)?(?:please |can you |could you |i want you to )*/i, '');
   if (/^(?:what|who|when|why|how|which|is|are|do|does|did|tell me (?:what|why|how))\b/i.test(text)) return null;
   if (/\b(meeting|event|appointment|alarm|calendar|class|shift)\b/i.test(text) && !/^(?:every|each|daily|remind)/i.test(text)) return null;
+  if (/\bautomations?\b/i.test(text)) return null;
   const rep = often.exec(text);
+  if (rep) {
+    // The time belongs at the start or the end. "Tell Sam that standup is every weekday at 9" only mentions one.
+    const before = text.slice(0, rep.index).trim(), after = text.slice(rep.index + rep[0].length).replace(hour, '').replace(/[\s,]/g, ''), timeFirst = !before.replace(hour, '').trim();
+    if ((before && !timeFirst && after) || /\b(is|are|was|were|be|starts?|happens?)$/i.test(before) || /^(?:delete|cancel|remove|change|tell .* that)\b/i.test(text)) return null;
+  }
   let when: When | null = null, cut = [''];
   if (rep) {
     const said = (rep[3] ?? '').toLowerCase(), hint = rep[2] ?? rep[4], time = readTime(text, hint);

@@ -41,7 +41,7 @@ export class Helper extends EventEmitter {
     this.waiting.clear();
     if (this.closed) return;
     console.error(`[helper] stopped: ${why}`);
-    if (this.crashes++ < 5) setTimeout(() => this.start(), 300 * this.crashes);
+    if (this.crashes++ < 5) setTimeout(() => { this.start(); this.emit('restarted'); }, 300 * this.crashes);
   }
   call<T = any>(method: string, params: Record<string, unknown> = {}, timeout = 20_000): Promise<T> {
     return new Promise((done, fail) => {

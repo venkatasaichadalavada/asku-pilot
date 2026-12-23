@@ -381,6 +381,15 @@ namespace AskuPilot
 
         public string StrOr(string key, string fallback) { return Has(key) ? Str(key) : fallback; }
 
+        /// A list of words, or an empty one when it was not sent.
+        public List<string> Words(string key)
+        {
+            List<string> all = new List<string>();
+            IEnumerable list = Raw(key) as IEnumerable;
+            if (list == null || list is string) return all;
+            foreach (object o in list) if (o is string && ((string)o).Length > 0) all.Add(((string)o).ToLowerInvariant());
+            return all;
+        }
         public HashSet<uint> Pids(string key)
         {
             HashSet<uint> set = new HashSet<uint>();
@@ -1420,6 +1429,7 @@ namespace AskuPilot
 
         public static object Snapshot(Params p)
         {
+            List<string> hidden = p.Words("hideApps");
             int maxEdge = p.IntOr("maxEdge", 1280);
             double quality = p.NumOr("quality", 0.7);
             int limit = Math.Min(Remembered, p.IntOr("limit", 200));
@@ -1442,7 +1452,7 @@ namespace AskuPilot
                 camera = new Thread(delegate()
                 {
                     Stopwatch sw = Stopwatch.StartNew();
-                    try { image = Capture(display, maxEdge, quality); }
+                    try { image = Capture(display, maxEdge, quality, hidden); }
                     catch (Exception e) { imageError = e; }
                     imageMs = sw.ElapsedMilliseconds;
                 });
@@ -1485,12 +1495,28 @@ namespace AskuPilot
             return info.rcMonitor;
         }
 
-        static Dictionary<string, object> Capture(Native.RECT r, int maxEdge, double quality)
+        /// Paints over the windows of apps that must never be in a picture, such as password managers.
+        static void Cover(Bitmap shot, Native.RECT r, List<string> hidden)
+        {
+            if (hidden.Count == 0) return;
+            using (Graphics g = Graphics.FromImage(shot))
+                foreach (IntPtr h in Apps.TopLevel())
+                {
+                    if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || Native.IsCloaked(h)) continue;
+                    string name = Apps.NameOf(Apps.RealPid(h), h).ToLowerInvariant();
+                    Native.RECT w;
+                    if (!hidden.Exists(delegate(string n) { return name.Contains(n); }) || !Native.GetWindowRect(h, out w)) continue;
+                    g.FillRectangle(Brushes.Black, w.Left - r.Left, w.Top - r.Top, w.Width, w.Height);
+                }
+        }
+
+        static Dictionary<string, object> Capture(Native.RECT r, int maxEdge, double quality, List<string> hidden)
         {
             using (Bitmap shot = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb))
             {
                 using (Graphics g = Graphics.FromImage(shot))
                     g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(r.Width, r.Height), CopyPixelOperation.SourceCopy);
+                Cover(shot, r, hidden);
                 double scale = Math.Min(1.0, (double)maxEdge / Math.Max(r.Width, r.Height));
                 if (scale >= 1.0) return Jpeg(shot, quality);
                 int w = Math.Max(1, (int)Math.Round(r.Width * scale)), h = Math.Max(1, (int)Math.Round(r.Height * scale));

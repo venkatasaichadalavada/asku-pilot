@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guardFor, hasCardNumber, isBlockedApp, scriptProblem } from '../../src/core/safety.ts';
+import { guardFor, hasCardNumber, isBlockedApp, plainYes, scriptProblem } from '../../src/core/safety.ts';
 
 const press = (name: string, role = 'button', app = 'Safari') => guardFor({ do: 'click' }, { app, window: '', element: { role, name }, drafting: false });
 
@@ -30,4 +30,16 @@ test('blocked apps', () => { assert.ok(isBlockedApp('1Password 8', [])); assert.
 test('scripts stay inside their app', () => {
   for (const bad of ['do shell script "rm -rf ~"', 'app.system("ls")', 'new File("~/a").execute()', 'new File("x").remove()', 'tell application "Finder" to quit', '$.evalFile("x")', 'send theMessage']) assert.ok(scriptProblem(bad), bad);
   for (const good of ['app.documents.add(1080, 1350, 72, "Send me a message")', 'make new note with properties {name:"Milk"}', 'var l = doc.artLayers.add(); l.name = "Title";']) assert.equal(scriptProblem(good), null, good);
+});
+
+test('only a plain yes is a yes', () => {
+  for (const t of ['yes', 'Yes.', 'okay, send it', 'go ahead please', 'send it', 'sure, do it', "that\u2019s right", 'yes asku']) assert.equal(plainYes(t), true, t);
+  for (const t of ["okay, don't send", 'okay wait', 'go back', 'yes but shorter', 'send it to John', 'send it tomorrow', 'no', 'ok, change the time', '']) assert.equal(plainYes(t), false, t);
+});
+test('long buttons and hidden Returns still ask', () => {
+  const at = (app: string, element?: { role: string; name: string }) => ({ app, window: '', element, drafting: false });
+  assert.equal(guardFor({ do: 'click' }, at('Safari', { role: 'button', name: 'Pay $45.00 now with Visa ending in 1234' })), 'pay');
+  assert.equal(guardFor({ do: 'click' }, at('Finder', { role: 'link', name: 'Delete the old report, meeting notes from May' })), null);
+  assert.equal(guardFor({ do: 'type', text: 'Hello\n' }, at('WhatsApp')), 'send');
+  assert.ok(scriptProblem('set s to "Sent"\ntell m to send'));
 });

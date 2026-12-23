@@ -78,6 +78,7 @@ function start(): void {
   on('bar:close', () => { pilot.set({ mode: 'rest', reply: '' }); });
   on('bar:hide', hideBar);
   on('bar:mic', () => void toggleMic());
+  on('bar:again', () => pilot.again());
   on('bar:stop', () => pilot.stop());
   on('bar:resume', () => pilot.resume());
   on('bar:approve', (ok: boolean) => pilot.answerApproval(!!ok));
@@ -96,7 +97,7 @@ function start(): void {
   session.defaultSession.setPermissionRequestHandler((wc, what, answer) => answer(what === 'media' && !!camera && wc === camera.webContents));
   session.defaultSession.setPermissionCheckHandler((wc, what) => what === 'media' && !!camera && wc === camera.webContents);
   interface Seen { id?: number; rect?: [number, number, number, number]; covered?: boolean }
-  let watched = 0, cameraReady = false, cameraWaiting: CameraDo[] = [], follow: NodeJS.Timeout | null = null;
+  let opening = false, watched = 0, cameraReady = false, cameraWaiting: CameraDo[] = [], follow: NodeJS.Timeout | null = null;
   const blind = () => { unwatch(); pilot.set({ mode: 'problem', problem: { title: 'I can’t see your screen yet', text: 'The camera is open. To put names on it, Asku has to see the screen. Press the button, then Allow.', page: 'allow:screen' } }); };
   const unwatch = () => { if (follow) clearTimeout(follow); follow = null; watched = 0; cameraReady = false; cameraWaiting = []; pilot.camera = { open: false, playing: false }; const w = camera; camera = null; if (w && !w.isDestroyed()) w.destroy(); };
   const ownPids = () => app.getAppMetrics().map((m) => m.pid);
@@ -112,7 +113,11 @@ function start(): void {
   };
   const watchCamera = async () => {
     if (!process.env.ASKU_CAMERA_TITLE) { if (isMac) await helper.call('open_app', { name: 'Photo Booth' }); else await shell.openExternal('microsoft.windows.camera:'); }
-    if (watched) return;
+    if (watched || opening) return;
+    opening = true;
+    try { await findCamera(); } finally { opening = false; }
+  };
+  const findCamera = async () => {
     let s: Seen = {};
     for (let i = 0; i < 60 && !s.id; i++) { s = await helper.call<Seen>('window', { app: 'camera', excludePids: ownPids() }).catch(() => ({}) as Seen); if (!s.id) await new Promise((r) => setTimeout(r, 150)); }
     if (!s.id) throw new Error('The camera app did not open.');
@@ -195,7 +200,7 @@ function start(): void {
       if (now.screen === 'granted') { asked = false; const on = pilot.state.listening; pilot.mic(false); helper.restart(); if (on) setTimeout(() => pilot.mic(true), 900); }
       return now;
     }
-    const service = services[request], before = await helper.call('permissions') as Record<string, string>;
+    const service = services[request], before = await helper.fresh('permissions') as Record<string, string>;
     if (service && before[request] !== 'granted' && app.isPackaged) await new Promise<void>((done) => execFile('/usr/bin/tccutil', ['reset', service, 'com.rentuku.askupilot'], () => done()));
     asked = true;
     const p = await helper.fresh('permissions', { request }, 70_000);

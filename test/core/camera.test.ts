@@ -12,6 +12,7 @@ test('camera and game commands', () => {
   assert.deepEqual(cameraWords("Let's play rock paper scissors", off), [{ do: 'play', goal: 3 }]); assert.deepEqual(cameraWords('play rock, paper, scissors first to five', on), [{ do: 'play', goal: 5 }]); assert.deepEqual(cameraWords('stone paper scissors best of 5', on), [{ do: 'play', goal: 3 }]);
   assert.deepEqual(cameraWords('rock paper scissors', { open: true, playing: true }), []); assert.equal(names('swap names'), 'swap'); assert.equal(names('close the camera'), 'close'); assert.equal(names('turn on my camera', off), 'open');
   assert.deepEqual(cameraWords('give Venkat two points', on), [{ do: 'point', name: 'Venkat', by: 2 }]); assert.deepEqual(cameraWords('write King of the Office above Mahesh', on), [{ do: 'caption', name: 'Mahesh', text: 'King of the Office' }]);
+  for (const t of ['Open the document on the left', 'search for rock paper scissors on Google']) assert.equal(cameraWords(t, on), null, t);
   for (const t of ['open Brave', 'my name is Venkat', 'how do you play rock paper scissors', 'swap names', 'open the camera settings']) assert.equal(cameraWords(t, off), null, t);
 });
 const box = (x: number, w = 0.15) => ({ x, y: 0.3, w, h: 0.25 });

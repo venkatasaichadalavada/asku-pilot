@@ -43,6 +43,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `window` | `{id?, app?: "camera", excludePids?}` | `{id, rect, covered}`, or `{}` when there is no such window. Used to follow the camera app's window; `covered` when it is minimized, hidden, or another app (not in `excludePids`) is in front. On macOS the id is a CGWindowID, on Windows an HWND |
 | `close_window` | `{id}` | `{}` asks that window to close. Used with the camera app's window; on macOS the id is a CGWindowID |
 | `speech_start` | `{locale, hints?, file?}` hints are words likely to be said, such as app names; file is a recording to use instead of the microphone, for tests (macOS) | `{}` then `speech` events |
+| (snapshot) `hideApps` | `string[]` | apps whose name contains one of these words are left out of the picture |
 | `wake` | | `{}` asks the app in front to get its list of controls ready, so the first look is not empty (macOS browsers) |
 | `speech_next` | | `{}` the app has used the words so far; the next ones start a new phrase |
 | `speech_stop` | | `{}` |

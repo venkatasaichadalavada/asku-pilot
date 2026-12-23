@@ -286,9 +286,10 @@ final class Eyes {
         nonisolated(unsafe) var picture: Result<JSON, Failure>?
         if p["image"] as? Bool ?? true {
             shot.enter()
+            let hidden = p["hideApps"] as? [String] ?? []
             let t = Date(), edge = p["maxEdge"] as? Int ?? 1280, quality = p["quality"] as? Double ?? 0.7
             Task.detached {
-                do { picture = .success(try await Eyes.capture(bounds, excluding: pids, maxEdge: edge, quality: quality)) }
+                do { picture = .success(try await Eyes.capture(bounds, excluding: pids, hiding: hidden, maxEdge: edge, quality: quality)) }
                 catch let f as Failure { picture = .failure(f) }
                 catch { picture = .failure(Failure(code: "failed", message: error.localizedDescription)) }
                 ms["image"] = Int(-t.timeIntervalSinceNow * 1000)
@@ -329,11 +330,11 @@ final class Eyes {
         return out
     }
 
-    static func capture(_ bounds: CGRect, excluding pids: [pid_t], maxEdge: Int, quality: Double) async throws -> JSON {
+    static func capture(_ bounds: CGRect, excluding pids: [pid_t], hiding names: [String], maxEdge: Int, quality: Double) async throws -> JSON {
         guard CGPreflightScreenCaptureAccess() else { throw Failure(code: "permission", message: "Screen recording is off for Asku Pilot.") }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.frame == bounds }) ?? content.displays.first else { throw Failure(code: "failed", message: "No display.") }
-        let own = content.applications.filter { pids.contains($0.processID) }
+        let own = content.applications.filter { a in pids.contains(a.processID) || names.contains { a.applicationName.lowercased().contains($0) } || a.bundleIdentifier == "com.apple.Passwords" }
         let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
         let config = SCStreamConfiguration(), scale = min(1, Double(maxEdge) / max(bounds.width, bounds.height) / Double(filter.pointPixelScale))
         config.width = Int(bounds.width * Double(filter.pointPixelScale) * scale)

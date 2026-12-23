@@ -1,3 +1,4 @@
+import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Agent, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
@@ -198,4 +199,20 @@ test('never fills a password or a card number', async () => {
   const s = setup({ app: 'Safari', elements: [el(1, 'password', 'Password'), el(2, 'textfield', 'Card')] });
   await run(s, script(act({ do: 'fill', name: 'Password', text: 'x' }), act({ do: 'fill', name: 'Card', text: '4242 4242 4242 4242' }), { text: 'You do those.' }).provider);
   assert.deepEqual(s.did, []);
+});
+
+test('fill never presses buttons, and a new provider does not get the old one\'s own notes', async () => {
+  const s = setup({ app: 'Safari', elements: [el(1, 'button', 'Delete account')] });
+  await run(s, script(act({ do: 'fill', name: 'Delete account', text: 'x' }), { text: 'Not a field.' }).provider); assert.deepEqual(s.did, []);
+  const a = script({ text: 'One.', raw: [{ type: 'text', text: 'One.' }] }), b = script({ text: 'Two.' }), c = setup();
+  await run(c, a.provider, 'what is one'); await run(c, b.provider, 'what is two');
+  assert.ok(b.seen[0]!.turns.every((t) => t.role !== 'assistant' || t.raw === undefined));
+});
+test('a reply that breaks off is asked for once more', async () => {
+  let n = 0; const s = setup(), m = script(() => { n++; throw new ProviderProblem('offline', 'The connection broke off.', 0, 'cut off'); }, { text: 'Here it is.' });
+  const r = await run(s, m.provider, 'what is this'); assert.equal(n, 1); assert.equal(r.reply, 'Here it is.');
+});
+test('stopping while text is typed leaves Return alone', async () => {
+  const s = setup({ app: 'Terminal', elements: [el(1, 'textarea', 'Shell')], onDo: (d) => { if (d.startsWith('type')) s.agent.stop(); } });
+  const r = await run(s, script(act({ do: 'type', id: 1, text: 'ls', enter: true })).provider); assert.equal(r.outcome, 'stopped'); assert.ok(!s.did.includes('key enter'));
 });

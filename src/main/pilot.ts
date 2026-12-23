@@ -5,14 +5,14 @@ import { Agent, type Computer, type Outcome, type Person, type Rules } from '../
 import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { dangling, pauseAfter } from '../core/speech.ts';
+import { abandoned, pauseAfter } from '../core/speech.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
-import { isBlockedApp } from '../core/safety.ts';
+import { isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
@@ -23,7 +23,7 @@ import { isMac, toDip } from './windows.ts';
 
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const yes = /^(yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|approve|confirm|please do|correct|haan|avunu)\b/i, no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
+const no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
 
 interface Who { provider: ProviderId; model: string }
 
@@ -46,6 +46,10 @@ export class Pilot {
   private apps: string[] = [];
   private readonly installed = new Apps();
   private unfinished = '';
+  private remindedAt = 0;
+  private lastWords = '';
+  /** From the moment a task is asked for until it ends, so it can be stopped before the model has even started. */
+  private starting: { stopped: boolean; words: string[] } | null = null;
   private wait: NodeJS.Timeout | null = null;
   private hideCursor: NodeJS.Timeout | null = null;
   private settleApproval: ((r: { yes: boolean; words: string }) => void) | null = null;
@@ -68,6 +72,7 @@ export class Pilot {
     helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
     helper.on('user_input', (e) => this.touched(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
+    helper.on('restarted', () => { if (this.state.listening) { this.state.listening = false; this.mic(true); } });
     helper.on('speech_level', (e) => this.send(this.bar, 'bar:level', e.level));
     helper.on('speech_error', (e) => { this.set({ listening: false, heard: '' }); if (!this.agent.running) this.set({ mode: 'problem', problem: { title: 'I can’t hear you', text: String(e.message), page: 'Voice' } }); });
   }
@@ -78,7 +83,8 @@ export class Pilot {
   submit(words: string): void {
     const text = words.trim();
     if (!text) return;
-    if (this.settleApproval) return this.answerApproval(yes.test(text) && text.split(/\s+/).length <= 4, text);
+    if (this.settleApproval) return this.answerApproval(plainYes(text), text);
+    if (this.state.soon) { if (/^(start|start now)\b/i.test(text) || plainYes(text)) this.answerQuestion('start'); else if (/^(skip|no|not now|later|stop|cancel|wait|don.?t)\b/i.test(text)) this.answerQuestion('skip'); return; }
     if (this.settleQuestion) return this.answerQuestion(text);
     const seen = cameraWords(text, this.camera);
     if (seen) { if (seen.length) this.onCamera(seen); if (!this.agent.running) this.set({ mode: 'rest', reply: '' }); return; }
@@ -88,6 +94,11 @@ export class Pilot {
       this.agent.add(text); this.set({ mode: 'work', status: 'Got it, adding that' });
       return;
     }
+    if (this.starting) {
+      if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
+      this.starting.words.push(text); return;
+    }
+    if (/automations?\b/i.test(text) && /^(?:delete|cancel|stop|remove|turn off|change|edit)\b/i.test(text)) return this.onSettings('Automations');
     if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
     if (/^(?:show|open|see|list) (?:me )?(?:my |the )?automations[.!?]?$/i.test(text)) { this.set({ mode: 'rest' }); return this.onSettings('Automations'); }
     const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
@@ -105,17 +116,18 @@ export class Pilot {
     this.store.set({ automations: [...list, { ...when, id: randomUUID(), task, on: true, last: Date.now() }] }); this.onDone();
     return `${describeWhen(when)}: ${task[0]!.toLowerCase()}${task.slice(1)}. Asku Pilot has to be open then.`;
   }
-  get busy(): boolean { return this.agent.running || !!this.settleApproval || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
+  get busy(): boolean { return this.agent.running || !!this.starting || !!this.settleApproval || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
   /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
   async autorun(a: Automation): Promise<void> {
     if (this.busy || this.waitingRuns.length) { this.waitingRuns.push(a); if (this.waitingRuns.length === 1) this.nextRun(); return; }
     const words = reminder(a.task);
-    if (words) return this.tell(words);
+    // Two reminders at the same time stand under each other.
+    if (words) { const both = this.state.mode === 'reply' && Date.now() - this.remindedAt < 60_000; this.remindedAt = Date.now(); return this.tell(both ? `${this.state.reply}\n${words}` : words); }
     const answer = await new Promise<string>((done) => {
       const t = setTimeout(() => { if (this.settleQuestion === settle) this.answerQuestion('start'); }, 10_000), settle = (w: string) => { clearTimeout(t); done(w); };
       this.settleQuestion = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', soon: a.task });
     });
-    if (!answer || /^(skip|no|not now|later|stop|cancel|don.?t)\b/i.test(answer)) return this.set({ mode: 'rest', soon: '' });
+    if (answer !== 'start') return this.set({ mode: 'rest', soon: '' });
     await this.run(a.task);
   }
   private nextRun(): void { setTimeout(() => { if (this.busy) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
@@ -147,6 +159,8 @@ export class Pilot {
   resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
   stop(): void {
     // Stops the work, not the listening: the microphone has its own button.
+    if (this.state.soon) return this.answerQuestion('skip');
+    if (this.starting && !this.agent.running) this.starting.stopped = true;
     if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
     this.agent.stop();
     this.settleApproval?.({ yes: false, words: '' }); this.settleQuestion?.(''); this.settleMore?.(false);
@@ -174,7 +188,7 @@ export class Pilot {
       this.wait = null; this.unfinished = ''; this.set({ heard: '' });
       void this.helper.call('speech_next').catch(() => {});
       const said = all.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)[.…,]*$/i, '');
-      if (this.quick(said) || !dangling.test(said) || said.split(/\s+/).length > 3) this.request(said);
+      if (this.quick(said) || !abandoned(all)) this.request(said);
     }, wait);
   }
   private request(text: string): void {
@@ -227,7 +241,14 @@ export class Pilot {
     return true;
   }
 
+  /** Once more, whether it was typed or said. */
+  again(): void { if (this.lastWords && !this.busy) void this.run(this.lastWords); }
   private async run(words: string): Promise<void> {
+    if (this.starting) return;
+    this.lastWords = words; this.starting = { stopped: false, words: [] };
+    try { await this.start(words); } finally { this.starting = null; }
+  }
+  private async start(words: string): Promise<void> {
     const quick = this.quick(words);
     if (quick && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words);
@@ -266,7 +287,10 @@ export class Pilot {
       if (who.provider === 'local' && !this.engine.awake(who.model)) this.set({ status: 'Waking up' });
       const provider = await this.connect(who);
       await front;
-      return await this.agent.run(task, provider, who.model, this.brief(who), this.rules(who));
+      if (this.starting?.stopped) return { outcome: 'stopped', reply: '', steps: [], ms: 0, input: 0, output: 0, cost: null };
+      const going = this.agent.run(task, provider, who.model, this.brief(who), this.rules(who));
+      for (const w of this.starting?.words.splice(0) ?? []) this.agent.add(w);
+      return await going;
     } catch (e) {
       return { outcome: 'failed', reply: e instanceof Error ? e.message : 'Something went wrong.', steps: [], ms: 0, input: 0, output: 0, cost: null, problem: e instanceof ProviderProblem ? e : undefined };
     }
@@ -315,7 +339,7 @@ export class Pilot {
     const h = this.helper;
     return {
       look: async ({ image }) => {
-        const s = await h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid] });
+        const s = await h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid], hideApps: hiddenApps(this.store.settings.blockedApps) });
         this.coverDisplay(s.display);
         return s;
       },

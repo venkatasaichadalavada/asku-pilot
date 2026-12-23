@@ -63,6 +63,7 @@ export class Agent {
   private numbers = new Map<string, number>();
   private last: { task: string; reply: string } | null = null;
   private warming: AbortController | null = null;
+  private speaker: Provider | null = null;
   private readonly trusted = new Set<string>();
 
   constructor(computer: Computer, person: Person) { this.computer = computer; this.person = person; }
@@ -105,6 +106,8 @@ export class Agent {
   async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
     if (this.running) throw new Error('already running');
     const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
+    // What one provider wrote for itself means nothing to another, so only the words and calls go along.
+    if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
     this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear();
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
@@ -125,7 +128,8 @@ export class Agent {
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const reply = await provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, onText: (t) => this.person.saying(t) });
+        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, onText: (t) => this.person.saying(t) });
+        const reply = await ask().catch(async (e: unknown) => { if (signal.aborted || !(e instanceof ProviderProblem) || e.detail !== 'cut off') throw e; await sleep(500, signal); return ask(); });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
         signal.throwIfAborted();
@@ -330,11 +334,11 @@ export class Agent {
           if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
           if (target?.at) await pc.point(...target.at);
           if (target && target.id === undefined && target.at) await pc.click({ x: target.at[0], y: target.at[1], button: 'left', count: 1 });
-          if (/\n./.test(step.text ?? '')) await this.check({ do: 'type', text: step.text }, undefined, c);
+          if (/\n/.test(step.text ?? '')) await this.check({ do: 'type', text: step.text }, undefined, c);
           // The words go in before the yes, so the person approves what is really there.
           await pc.type(step.text ?? '', target?.id);
           this.drafting = true;
-          if (step.enter) { await this.check(step, undefined, c); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
+          if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
           return;
         }
         if (!target?.at) throw new StepProblem('nothing to click there.');
@@ -391,10 +395,12 @@ export class Agent {
 
   /** Sets one field of a form the way its kind needs, and makes sure a choice really took. */
   private async fill(step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
-    const pc = this.computer, value = step.text ?? '', target = await this.target(step, c), label = target?.name || 'this field';
+    const pc = this.computer, value = (step.text ?? '').replace(/\n+$/, ''), target = await this.target(step, c), label = target?.name || 'this field';
     if (!target?.at) throw new StepProblem('there is no field there.');
     if (target.role === 'password') throw new StepProblem('that is a password field. The person types those.');
     if (hasCardNumber(value)) throw new StepProblem('that looks like a card number. The person types those.');
+    if (['button', 'link', 'menu', 'menuitem', 'tab', 'image', 'text'].includes(target.role)) throw new StepProblem(`“${label}” is not a field. Use click for it.`);
+    if (/\n/.test(value)) await this.check({ do: 'type', text: value }, undefined, c);
     const press = () => pc.click({ ...(target.id !== undefined ? { element: target.id } : { x: target.at![0], y: target.at![1] }), button: 'left', count: 1 });
     // The same control after something changed: by its number, or by its name when the page was drawn again.
     const again = async () => { const s = await this.see(false); c.shot = s; return s.elements.find((e) => e.handle === target.id || (step.id !== undefined && e.id === step.id && e.role === target.role)) ?? s.elements.find((e) => e.role === target.role && e.name === target.name); };
@@ -429,7 +435,7 @@ export class Agent {
     if (target.role !== 'slider') { await pc.key('cmd+a'); if (!value) await pc.key('backspace'); }
     if (value) await pc.type(value);
     this.drafting = true;
-    if (step.enter) { await this.check(step, undefined, c); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
+    if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
   }
 
   /** Finds what a step is about: a listed control, a named one that may still be appearing, or a point. */
