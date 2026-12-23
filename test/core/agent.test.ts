@@ -159,3 +159,11 @@ test('advice instead of work is sent back once, a question is not', async () => 
   const q = setup(), n = script({ text: 'It is a draft.' });
   assert.equal((await run(q, n.provider, 'what is this')).reply, 'It is a draft.'); assert.equal(n.seen.length, 1);
 });
+
+test('a poster needs no yes, a script asks once per app, and words never become code', async () => {
+  const ran: string[] = [], s = setup(); (s.agent as any).computer.script = async (_a: string, code: string) => { ran.push(code); return 'Made it'; };
+  const m = script({ calls: [{ id: 'a', name: 'poster', args: { title: '");app.quit();("', style: 'neon', animated: true } }] }, { calls: [{ id: 'b', name: 'script', args: { say: 'Adding', app: 'Photoshop', code: 'app.activeDocument.name' } }] }, { calls: [{ id: 'c', name: 'script', args: { say: 'More', app: 'Photoshop', code: '1' } }] }, { text: 'Done.' });
+  await run(s, m.provider, 'design a poster');
+  assert.equal(ran.length, 3); assert.equal(s.approvals.length, 1); assert.ok(ran[0]!.includes('\\");app.quit();(\\"'));
+  new Function(ran[0]!);
+});

@@ -37,7 +37,7 @@ export const smallTools: ToolSpec[] = [
   { name: 'ask_user', description: 'Ask one short question, only when you cannot go on without the answer.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } },
 ];
 
-export function smallPrompt(p: PromptInput): string {
+export function smallPrompt(p: PromptInput & { poster?: boolean }): string {
   const cmd = p.platform === 'mac' ? 'cmd' : 'ctrl';
   return `You are Asku. You work on this person's ${p.platform === 'mac' ? 'Mac' : 'Windows PC'} with the act tool. The screen is a list: number, kind, "name", = "value", @position.
 
@@ -58,7 +58,8 @@ Examples (the ids here are made up)
 "find pasta recipes on youtube" -> act {"say":"Searching YouTube","steps":[{"do":"open_url","text":"https://www.youtube.com/results?search_query=pasta+recipes"}]}
 "search the web for flights to Delhi" -> act {"say":"Searching the web","steps":[{"do":"open_url","text":"https://www.google.com/search?q=flights+to+Delhi"}]}
 "work out 12 times 9 on the calculator" -> act {"say":"Working it out","steps":[{"do":"open_app","name":"Calculator"},{"do":"key","keys":"esc"},{"do":"type","text":"12*9","enter":true}]}
-"open my downloads folder" -> act {"say":"Opening Downloads","steps":[{"do":"open_app","name":"Downloads"}]}
+${p.poster ? `"open photoshop and design an animated poster for a music night" -> poster {"title":"Music Night","subtitle":"Live bands until late","style":"neon","animated":true}
+` : ''}"open my downloads folder" -> act {"say":"Opening Downloads","steps":[{"do":"open_app","name":"Downloads"}]}
 "which button is grey?" -> The Export button is grey.
 "how do I add a photo?" -> draw {"marks":[{"kind":"circle","id":7},{"kind":"note","id":7,"text":"Press this button to add a photo."}]}
 "show me how to rename it" -> draw {"marks":[{"kind":"circle","id":3},{"kind":"note","id":3,"text":"Type the new name here, then press Save."}]}

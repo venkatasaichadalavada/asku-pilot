@@ -51,6 +51,14 @@ export function isBlockedApp(app: string, blocked: string[]): boolean {
   return blocked.some((b) => b.trim() && name.includes(b.trim().toLowerCase()));
 }
 
+/** A script works inside one app. Anything that reaches files, other programs, the network or the person's messages is refused. */
+export function scriptProblem(code: string): string | null {
+  if (code.length > 24_000) return 'the script is too long. Do it in parts.';
+  const bad = /do\s+shell\s+script|run\s+script|load\s+script|osascript|system\s+events|\bfinder\b|tell\s+(application|app)\b|system\.callsystem|app\.system\b|\.execute\s*\(|\bsocket\b|bridgetalk|\beval\s*\(|evalfile|#include|\.remove\s*\(\s*\)|do\s*javascript|\bkeystroke\b|https?:\/\/(?!ns\.|www\.w3\.)/i.exec(code);
+  if (bad) return `scripts may not use "${bad[0]}". Work only on the document in this app.`;
+  return /(^|\s)(send|delete)\s+[a-z(]/i.test(code.replace(/(["'])(?:(?!\1).)*\1/g, '')) ? 'sending and deleting are done in the app itself, where the person can see it.' : null;
+}
+
 /** A payment card number typed anywhere is refused; the person types those. */
 export function hasCardNumber(text: string): boolean {
   for (const run of text.match(/\d(?:[ -]?\d){12,18}/g) ?? []) {

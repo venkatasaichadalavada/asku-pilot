@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guardFor, hasCardNumber, isBlockedApp } from '../../src/core/safety.ts';
+import { guardFor, hasCardNumber, isBlockedApp, scriptProblem } from '../../src/core/safety.ts';
 
 const press = (name: string, role = 'button', app = 'Safari') => guardFor({ do: 'click' }, { app, window: '', element: { role, name }, drafting: false });
 
@@ -26,3 +26,8 @@ test('card numbers', () => {
   assert.ok(!hasCardNumber('Order 1234567890123')); assert.ok(!hasCardNumber('0000 0000 0000 0000')); assert.ok(!hasCardNumber('+1 860 555 0100'));
 });
 test('blocked apps', () => { assert.ok(isBlockedApp('1Password 8', [])); assert.ok(isBlockedApp('Chase Bank', ['bank'])); assert.ok(!isBlockedApp('Mail', ['', 'bank'])); });
+
+test('scripts stay inside their app', () => {
+  for (const bad of ['do shell script "rm -rf ~"', 'app.system("ls")', 'new File("~/a").execute()', 'new File("x").remove()', 'tell application "Finder" to quit', '$.evalFile("x")', 'send theMessage']) assert.ok(scriptProblem(bad), bad);
+  for (const good of ['app.documents.add(1080, 1350, 72, "Send me a message")', 'make new note with properties {name:"Milk"}', 'var l = doc.artLayers.add(); l.name = "Title";']) assert.equal(scriptProblem(good), null, good);
+});

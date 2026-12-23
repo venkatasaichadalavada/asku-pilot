@@ -23,7 +23,7 @@ export function responses(o: { base: string; key: string; model: string; who: st
         }
       }
       const body = () => ({
-        model: o.model, instructions: r.system, input, stream: true, store: false, max_output_tokens: 4000,
+        model: o.model, instructions: r.system, input, stream: true, store: false, max_output_tokens: 9000,
         ...(effort ? { reasoning: { effort } } : {}), include: ['reasoning.encrypted_content'],
         tools: r.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false })),
       });

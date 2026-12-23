@@ -29,7 +29,7 @@ export interface Mark {
 
 export type Guard = 'send' | 'delete' | 'pay' | 'system' | 'install';
 
-export interface Approval { guard: Guard; title: string; detail: string; preview: string }
+export interface Approval { /** What the yes button says, when the usual word does not fit. */ yes?: string; guard: Guard; title: string; detail: string; preview: string }
 
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 export interface ToolCall { id: string; name: string; args: Record<string, unknown>; /** Provider data that must be sent back untouched. */ extra?: unknown }

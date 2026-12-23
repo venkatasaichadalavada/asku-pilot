@@ -18,7 +18,7 @@ export function messages(o: { base: string; key: string; model: string; who: str
       const tail = list.at(-1)?.content.at(-1);
       if (tail) list.at(-1)!.content[list.at(-1)!.content.length - 1] = { ...tail, cache_control: { type: 'ephemeral' } };
       const send = () => post(`${o.base}/messages`, {
-        model: o.model, max_tokens: 4000, stream: true, messages: list,
+        model: o.model, max_tokens: 9000, stream: true, messages: list,
         system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
         tools: r.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
         ...(quick ? { thinking: { type: 'disabled' } } : {}),

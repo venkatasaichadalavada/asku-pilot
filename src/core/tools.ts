@@ -79,6 +79,26 @@ export const tools: ToolSpec[] = [
   },
 ];
 
+/** Offered only when Photoshop is here. The design itself is ours, so a model of any size gets a good one. */
+export const posterTool: ToolSpec = {
+  name: 'poster',
+  description: 'Design a poster, flyer, banner or social post in Photoshop, still or animated. Makes real layers the person can change, and saves a PSD and a GIF or PNG. Invent short, fitting words when they gave only a topic.',
+  parameters: {
+    type: 'object',
+    properties: {
+      title: s('The big words, two to four of them'), subtitle: s('One short line'), details: s('Date, place or address, only if they gave it'),
+      style: { type: 'string', enum: ['bold', 'neon', 'elegant', 'playful'] }, background: s('A color such as #10214b, only if they asked for one'), accent: s('A second color, only if they asked for one'),
+      animated: { type: 'boolean', description: 'true when they say animated, animation, motion or GIF' }, shape: { type: 'string', enum: ['portrait', 'square', 'story'] },
+    },
+    required: ['title', 'style', 'animated'],
+  },
+};
+export const scriptTool = (apps: string[]): ToolSpec => ({
+  name: 'script',
+  description: `Work inside an app with a script, which is far faster and more exact than its menus. Best for design, animation, slides, documents and tables. Apps: ${apps.join(', ')}. Photoshop, Illustrator and After Effects take ExtendScript (ES3 JavaScript: var only, no arrow functions, no JSON). The others take the AppleScript that belongs inside a tell block. End with a short text that says what was made. Work in a new document unless they asked for a change to an open one. For large work send several scripts, and look at the screen between them.`,
+  parameters: { type: 'object', properties: { say: s('Two to five words for the person'), app: { type: 'string', enum: apps }, code: s('The script') }, required: ['say', 'app', 'code'] },
+});
+
 const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
 const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
 

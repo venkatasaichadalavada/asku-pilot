@@ -1,10 +1,11 @@
 import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
-import { guardFor, guardNames, hasCardNumber, isBlockedApp } from './safety.ts';
+import { posterScript, readPoster } from './poster.ts';
+import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
 import { smallTools } from './small.ts';
 import { guards, readSteps, tools } from './tools.ts';
-import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, Turn } from './types.ts';
+import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, ToolSpec, Turn } from './types.ts';
 
 /** What the agent needs from the computer. The app gives it the native helper; tests give it a pretend one. */
 export interface Computer {
@@ -19,6 +20,8 @@ export interface Computer {
   key(keys: string): Promise<void>;
   openApp(name: string): Promise<string>;
   openUrl(url: string): Promise<void>;
+  /** Runs a script inside an app and returns what it said. */
+  script?(app: string, code: string): Promise<string>;
 }
 
 /** How the agent talks to the person. */
@@ -32,7 +35,7 @@ export interface Person {
   keepGoing(steps: number, signal: AbortSignal): Promise<boolean>;
 }
 
-export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean }
+export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
 
 export interface Outcome {
   outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
@@ -58,6 +61,7 @@ export class Agent {
   private numbers = new Map<string, number>();
   private last: { task: string; reply: string } | null = null;
   private warming: AbortController | null = null;
+  private readonly trusted = new Set<string>();
 
   constructor(computer: Computer, person: Person) { this.computer = computer; this.person = person; }
 
@@ -88,7 +92,7 @@ export class Agent {
     try {
       this.numbers.clear();
       const shot = await this.look(rules);
-      await provider.complete({ system, tools: smallTools, turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
+      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? [])], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
     } catch { /* only a head start */ }
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
@@ -99,7 +103,7 @@ export class Agent {
   async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
     if (this.running) throw new Error('already running');
     const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
-    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false;
+    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear();
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -119,7 +123,7 @@ export class Agent {
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const reply = await provider.complete({ system, turns: this.turns, tools: rules.small ? smallTools : tools, signal, onText: (t) => this.person.saying(t) });
+        const reply = await provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, onText: (t) => this.person.saying(t) });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
         signal.throwIfAborted();
@@ -250,6 +254,28 @@ export class Agent {
         c.steps.push({ text: marks.length ? 'Drew on the screen' : 'Cleared the screen', ms: Date.now() - t });
         return { text: marks.length ? 'It is on their screen and stays until they close it. If that answers them, finish with one short sentence.' : 'Cleared.', acted: false };
       }
+      case 'poster': {
+        const p = readPoster(a);
+        if (!p) return { text: 'The poster needs a title.', acted: false };
+        this.person.status(p.animated ? 'Designing and animating' : 'Designing the poster');
+        const said = await this.inside('Photoshop', posterScript(p));
+        c.steps.push({ text: `Designed “${p.title}”`, ms: Date.now() - t });
+        return { text: said, acted: true };
+      }
+      case 'script': {
+        const app = String(a.app ?? ''), code = String(a.code ?? ''), say = String(a.say ?? '').trim() || `Working in ${app}`, problem = isBlockedApp(app, c.rules.blockedApps) ? `${app} is off limits.` : scriptProblem(code);
+        if (problem) return { text: `Not run: ${problem}`, acted: false };
+        if (!this.trusted.has(app)) {
+          const r = await this.approve({ guard: 'system', yes: 'Yes, go ahead', title: `Let Asku work inside ${app}?`, detail: 'He writes small scripts that make or change things in this app. This yes counts for this task.', preview: say }, c.signal);
+          this.pass = null;
+          if (!r.yes) return { text: `No.${r.words ? ` They said: "${r.words}"` : ''} Don't use scripts in ${app}.`, acted: false };
+          this.trusted.add(app);
+        }
+        this.person.status(say.replace(/[.…]+$/, ''));
+        const said = await this.inside(app, code);
+        c.steps.push({ text: say, ms: Date.now() - t });
+        return { text: said, acted: true };
+      }
       case 'remember': {
         const fact = String(a.fact ?? '').trim().slice(0, 200);
         if (fact && !hasCardNumber(fact) && !/password|passcode|\bpin\b/i.test(fact)) this.person.remember(fact);
@@ -257,6 +283,11 @@ export class Agent {
       }
       default: return { text: `There is no tool called ${call.name}. Use: ${tools.map((x) => x.name).join(', ')}.`, acted: false };
     }
+  }
+
+  private async inside(app: string, code: string): Promise<string> {
+    try { return `${app} says: ${(await this.computer.script!(app, code) || 'done').slice(0, 1500)}`; }
+    catch (e) { return `The script did not work: ${e instanceof Error ? e.message : e}`; }
   }
 
   private async approve(a: Approval, signal: AbortSignal): Promise<{ yes: boolean; words: string }> {

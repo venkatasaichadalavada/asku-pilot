@@ -37,6 +37,17 @@ a task are added to it. Escape twice ends it, including a request that is still 
   drawings) and home (first steps and settings).
 * **`native`** has one program for each system, with the same [protocol](helper-protocol.md).
 
+## Working inside an app
+
+Clicking through Photoshop is slow and brittle, so there are two tools that skip its windows:
+
+* **`poster`** (`src/core/poster.ts`) is our own Photoshop script. The model only picks the words, a style and colors, which
+  is why even a small one gets a sound result. A new tool of this kind is the best way to teach Asku a larger task.
+* **`script`** lets a stronger, online model write its own script for one app. `scriptProblem` in `safety.ts` refuses
+  anything that reaches files, other programs or the network, and the person says yes once for each app and task.
+
+`src/main/scripts.ts` runs both: AppleScript on a Mac, COM on Windows.
+
 ## Choices worth knowing
 
 * The pages have no network access and no Node. They reach the main process only through the names listed in

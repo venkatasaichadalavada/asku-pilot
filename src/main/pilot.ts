@@ -5,10 +5,12 @@ import { pointScale } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
+import { posterTool, scriptTool } from '../core/tools.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
 import { findRoute, restingBar, type BarState } from '../core/state.ts';
 import type { Engine } from './engine.ts';
 import type { Helper } from './helper.ts';
+import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { isMac, toDip } from './windows.ts';
 
@@ -32,6 +34,9 @@ export class Pilot {
   /** The app the person was last in, other than Asku. */
   private front = 0;
   private releasing = false;
+  private apps: string[] = [];
+  private unfinished = '';
+  private wait: NodeJS.Timeout | null = null;
   private hideCursor: NodeJS.Timeout | null = null;
   private settleApproval: ((r: { yes: boolean; words: string }) => void) | null = null;
   private settleQuestion: ((answer: string) => void) | null = null;
@@ -41,6 +46,7 @@ export class Pilot {
   constructor(helper: Helper, store: Store, engine: Engine, bar: BrowserWindow, overlay: BrowserWindow) {
     this.helper = helper; this.store = store; this.engine = engine; this.bar = bar; this.overlay = overlay;
     this.agent = new Agent(this.computer(), this.person());
+    void scriptable().then((a) => { this.apps = a; });
     let lastEscape = 0;
     helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
     helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) this.front = Number(e.pid); });
@@ -95,9 +101,19 @@ export class Pilot {
 
   private heard(text: string, final: boolean): void {
     if (!this.state.listening) return;
-    this.set({ heard: text });
+    const all = `${this.unfinished} ${text}`.trim();
+    this.set({ heard: all });
+    if (this.wait) { clearTimeout(this.wait); this.wait = null; }
     if (!final) return;
-    this.set({ heard: '' });
+    // People stop to think in the middle of a sentence. "Can you open" waits for the rest.
+    if (/(\b(open|play|find|search|for|to|the|a|an|and|or|with|in|on|of|my|your|from|about|called|named|make|create|design|write|send|please|can you|could you|i want|i want to|so|like|then|but|if|is|are)|,)\s*[.…,]?$/i.test(all)) {
+      this.unfinished = all.replace(/[.…]$/, '');
+      this.wait = setTimeout(() => { const t = this.unfinished; this.unfinished = ''; this.set({ heard: '' }); if (t.split(/\s+/).length > 3) this.request(t); }, 5000);
+      return;
+    }
+    this.unfinished = ''; this.set({ heard: '' }); this.request(all);
+  }
+  private request(text: string): void {
     // With the microphone always on, a cough or an "uh" is not a request.
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
     if (/[\p{L}\p{N}]{2}/u.test(said)) this.submit(said);
@@ -147,8 +163,8 @@ export class Pilot {
     if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
     return this.provider.it;
   }
-  private brief(): string { const s = this.store.settings; return (s.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory }); }
-  private rules(pauseAfter: number): Rules { const s = this.store.settings; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter, small: s.provider === 'local' }; }
+  private brief(): string { const s = this.store.settings; return (s.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory, poster: this.apps.includes('Photoshop') }); }
+  private rules(pauseAfter: number): Rules { const s = this.store.settings; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter, small: s.provider === 'local', extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(s.provider !== 'local' && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     const s = this.store.settings;
@@ -205,6 +221,7 @@ export class Pilot {
         await sleep(350); return name;
       },
       openUrl: async (url) => { await h.call('open_url', { url }); },
+      script: runScript,
     };
   }
 

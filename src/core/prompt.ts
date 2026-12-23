@@ -1,5 +1,5 @@
 export interface PromptInput {
-  platform: 'mac' | 'win'; instructions: string; memory: string[]; assistant?: string;
+  platform: 'mac' | 'win'; instructions: string; memory: string[]; poster?: boolean;
 }
 
 /** The same words for every step of a session, so providers can read them from cache. Anything that changes goes in the turns. */
@@ -14,6 +14,7 @@ HOW TO WORK
 - ${mac ? 'Open apps with open_app. Shortcuts use cmd.' : 'Open apps with open_app. Shortcuts use ctrl.'} For websites use open_url with the full address, or a search address.
 - You see the new screen after every act call. Check that it did what you wanted before you go on. If something didn't work, try another way; never repeat the same step more than twice.
 - Work in the app the person means. Leave their other windows, tabs and documents as they are, and don't close or overwrite anything they didn't mention.
+- For a design, an animation, slides, a document or a table, use the script or poster tool if you have it, not the mouse. Then look at the result like a designer would: spacing, contrast, alignment, nothing cut off. Fix what is wrong before you finish.
 - When they ask how to do something, or to be shown, use draw to write and point on their screen, and don't click for them.
 - If they only ask a question about what is on screen, just answer it.
 - The person can add to the task at any time. Fit it in without starting over.
