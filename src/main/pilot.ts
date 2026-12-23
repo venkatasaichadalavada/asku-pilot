@@ -744,11 +744,11 @@ export class Pilot {
       } catch { /* the names on the page still tell something */ }
       const top = best(w.by, fit ?? alike(w.what, list)); if (!top || stopped()) return false;
       // The page may have moved meanwhile, so the same title at the same price has to be there still.
-      let shot = await look(), it: Offer['it'] | undefined, up = deep - (on.get(key(top.offer)) ?? deep);
-      for (let i = 0; i < 7 && shot && !stopped(); i++) {
-        const shown = offers(shot.elements, w.shop); it = shown.find((o) => key(o) === key(top.offer))?.it; if (it || !shown.length) break;
-        const [x, y, wide, high] = shown[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: up > 0 ? -32 * up : -12 }); up = 0; await sleep(130); shot = await look();
-      }
+      let shot = await look(), it: Offer['it'] | undefined; const deeper = on.get(key(top.offer)) ?? 0;
+      const here = () => { it = shot ? offers(shot.elements, w.shop).find((o) => key(o) === key(top.offer))?.it : undefined; return !!it; };
+      const by = async (dy: number, wait: number) => { const r = shot?.elements.find((e) => e.role === 'link' && e.rect[3] > 20 && e.rect[1] > 250)?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy }); await sleep(wait); shot = await look(); };
+      // Pages grow while pictures load, so counting back is not enough: up to the top, down to where it was, and then in small steps.
+      if (!here()) { await by(-32 * (deep + 3), 280); if (deeper && !here()) await by(32 * deeper - 18, 280); for (let i = 0; i < 9 && !here() && !stopped(); i++) await by(12, 170); }
       if (!shot || !it || stopped()) return false;
       const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });

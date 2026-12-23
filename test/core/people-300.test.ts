@@ -226,7 +226,7 @@ temperature in hyderabad => https://www.google.com/search?q=temperature in hyder
 what time is it => "It’s 10:00 AM."
 what is the time now => "It’s 10:00 AM."
 what time is it in london => "It’s **3:00 PM** in London, Wednesday."
-whats the time in india right now => null
+whats the time in india right now => "It’s **8:30 PM** in India, Wednesday."
 time in new york => "It’s **10:00 AM** in New York, Wednesday."
 what is the time in tokyo => "It’s **12:00 AM** in Tokyo, Thursday."
 what time is it in the us => null

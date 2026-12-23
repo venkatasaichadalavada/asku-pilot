@@ -38,7 +38,7 @@ function dayNamed(said: string, now: Date, from = today(now)): Date | null {
 
 function dates(s: string, now: Date): string | null {
   let m: RegExpExecArray | null;
-  if ((m = /^(?:whats |what is |what |tell me |is )?(?:the )?(?:current )?time(?: is it| it is)?(?: right)?(?: now)? in ([a-z ]+?)(?: right now| now| at the moment)?$/.exec(s))) {
+  if ((m = /^(?:whats |what is |what |tell me |is )?(?:the )?(?:current )?time(?: is it| it is)?(?: right)?(?: now)? in ([a-z ]+?)(?: right now| now| right| at the moment)?$/.exec(s))) {
     const zone = zones[m[1]!]; return zone ? `It’s **${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })}** in ${place(m[1]!)}, ${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: zone })}.` : null;
   }
   if ((m = /^(?:how many )?(days|weeks)(?: (?:are |is )?(?:there |left )?)? ?(?:until|till|til|to|before) (?:it is |its )?(.+)$/.exec(s)) || (m = /^(how long)(?: is it)? (?:until|till|til) (.+)$/.exec(s))) {

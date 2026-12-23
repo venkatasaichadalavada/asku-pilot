@@ -242,3 +242,5 @@ test('a plain question that was dodged is asked once more, without tools and wit
 });
 test('waiting alone is not work, also with "done"', async () => { const w = act('x', true, { do: 'wait', seconds: 0.01 }); assert.match((await go(setup({ elements: home() }), 'open avengers', w, { text: 'Opened it.' }, { text: 'Opened it.' })).reply, /couldn’t do that/); });
 });
+
+test('asking for more information is no answer either', async () => { const { dodges } = await import('../../src/core/proof.ts'); assert.ok(dodges('I need more information to summarize the page.')); assert.ok(!dodges('You need a passport and a visa.')); });
