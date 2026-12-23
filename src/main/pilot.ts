@@ -731,10 +731,11 @@ export class Pilot {
       if (!list.length || stopped()) return false;
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
-      for (let k = 0; k < 4 && last && list.length < 24 && !stopped(); k++) {
+      // Some shops show only two on a screen, and a page that is still loading swallows the first scroll.
+      for (let k = 0, none = 0; k < 10 && none < 3 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
         const [x, y, wide, high] = list[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); deep++; await sleep(230);
         last = await look(); if (!last) return false;
-        const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); if (!more.length && k > 2) break;
+        const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); none = more.length ? 0 : none + 1;
         for (const o of more) { on.set(key(o), deep); list.push(o); }
       }
       if (stopped()) return false;
