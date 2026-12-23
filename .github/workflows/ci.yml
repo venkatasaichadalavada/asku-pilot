@@ -14,7 +14,14 @@ concurrency:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, chip: x64 }
+          - { runner: windows-11-arm, chip: arm64 }
+    name: windows ${{ matrix.chip }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -39,10 +46,10 @@ jobs:
       - name: Package the installer
         run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
-        with: { name: windows-installer, path: release/*.exe }
+        with: { name: 'windows-installer-${{ matrix.chip }}', path: release/*.exe }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: windows-pictures, path: smoke/, if-no-files-found: ignore }
+        with: { name: 'windows-pictures-${{ matrix.chip }}', path: smoke/, if-no-files-found: ignore }
 
   mac:
     runs-on: macos-latest

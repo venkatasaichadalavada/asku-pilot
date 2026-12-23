@@ -6,6 +6,8 @@
   <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Mac.dmg"><img src="docs/images/download-mac.svg" height="44" alt="Download for Mac"></a>
   &nbsp;
   <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe"><img src="docs/images/download-windows.svg" height="44" alt="Download for Windows"></a>
+  <br><br>
+  <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows-ARM.exe">Windows on ARM (Snapdragon)</a>
 </p>
 
 <p align="center">
@@ -40,7 +42,8 @@ point at him.
 | Your computer | |
 |---|---|
 | **Mac** with Apple silicon (M1 or newer), macOS 14 or newer | [**Download for Mac**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Mac.dmg) |
-| **Windows** 10 or 11, 64-bit | [**Download for Windows**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe) |
+| **Windows** 10 or 11 with Intel or AMD, 64-bit | [**Download for Windows**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe) |
+| **Windows 11 on ARM**, such as Snapdragon X | [**Download for Windows on ARM**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows-ARM.exe) |
 
 Asku Pilot is not registered with Apple or Microsoft yet, so the first time your computer asks if you trust it:
 
@@ -104,7 +107,7 @@ cd asku-pilot
 npm install
 npm start          # run it
 npm run check      # types and tests
-npm run package    # an installer, in release/ (Apple silicon or 64-bit Windows)
+npm run package    # an installer, in release/ (Apple silicon, 64-bit Windows or Windows on ARM)
 ```
 
 ## How it is made

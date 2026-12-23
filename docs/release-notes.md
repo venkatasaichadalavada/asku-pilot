@@ -3,7 +3,8 @@
 | Your computer | Download |
 |---|---|
 | Mac with Apple silicon (M1 or newer), macOS 14 or newer | **Asku-Pilot-Mac.dmg** |
-| Windows 10 or 11, 64-bit | **Asku-Pilot-Windows.exe** |
+| Windows 10 or 11 with Intel or AMD, 64-bit | **Asku-Pilot-Windows.exe** |
+| Windows 11 on ARM, such as Snapdragon X | **Asku-Pilot-Windows-ARM.exe** |
 
 **The first time you open it**
 

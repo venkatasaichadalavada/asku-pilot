@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag such as v1.0.0: both installers are built from that commit, installed once on a clean computer,
+# Push a tag such as v1.0.0: the installers are built from that commit, installed once on a clean computer,
 # and put on a draft release with their checksums. A person reads the draft and publishes it.
 on:
   push:
@@ -34,7 +34,14 @@ jobs:
         with: { name: mac, path: release/Asku-Pilot-Mac.dmg, if-no-files-found: error }
 
   windows:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, chip: x64, file: Asku-Pilot-Windows }
+          - { runner: windows-11-arm, chip: arm64, file: Asku-Pilot-Windows-ARM }
+    name: windows ${{ matrix.chip }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -43,19 +50,19 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
-      - run: npx electron-builder --win --x64 --publish never '-c.artifactName=Asku-Pilot-Windows.${ext}'
+      - run: npx electron-builder --win --${{ matrix.chip }} --publish never '-c.artifactName=${{ matrix.file }}.${ext}'
         shell: bash
       - name: Install it and open it
         shell: pwsh
         run: |
-          Start-Process release/Asku-Pilot-Windows.exe -ArgumentList '/S' -Wait
+          Start-Process release/${{ matrix.file }}.exe -ArgumentList '/S' -Wait
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Asku Pilot.exe' | Select-Object -First 1
           if (-not $app) { throw 'It did not install.' }
           Start-Process $app.FullName
           Start-Sleep 12
           if (-not (Get-Process 'Asku Pilot' -ErrorAction SilentlyContinue)) { throw 'It did not stay open.' }
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: release/Asku-Pilot-Windows.exe, if-no-files-found: error }
+        with: { name: 'windows-${{ matrix.chip }}', path: 'release/${{ matrix.file }}.exe', if-no-files-found: error }
 
   draft:
     needs: [mac, windows]
