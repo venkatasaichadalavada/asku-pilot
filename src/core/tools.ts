@@ -148,3 +148,9 @@ export function readSteps(args: Record<string, unknown>): { steps: Step[]; probl
 }
 
 export const guards: Guard[] = ['send', 'delete', 'pay', 'system', 'install'];
+
+/** Only offered where Asku can read the messages himself. */
+export const codeTool: ToolSpec = {
+  name: 'one_time_code', description: 'When a page or app asks for the code that was just texted to them: finds it in Messages, asks them for a yes and types it into the field. You never see the code. Press the button that sends the code first. Not for payments.',
+  parameters: { type: 'object', properties: { id: { type: 'integer', description: 'The number of the field for the code. The first one when there is a box for each digit.' } }, required: ['id'] },
+};

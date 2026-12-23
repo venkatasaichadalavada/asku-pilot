@@ -649,6 +649,32 @@ final class Hands {
         }
     }
     /// Asks an app to quit the way its own menu does, so it can still ask about unsaved work.
+    /// The newest chats in Messages, one line each. It opens behind the other windows and is only read, never changed.
+    func messages() throws -> [String] {
+        try Allowed.needControl()
+        let id = "com.apple.MobileSMS"
+        func window() -> AXUIElement? { NSRunningApplication.runningApplications(withBundleIdentifier: id).first.flatMap { AXUIElementCreateApplication($0.processIdentifier).elements(kAXWindowsAttribute).first } }
+        if window() == nil {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { throw Failure(code: "not_found", message: "Messages is not on this Mac.") }
+            let how = NSWorkspace.OpenConfiguration(); how.activates = false; how.addsToRecentItems = false
+            NSWorkspace.shared.openApplication(at: url, configuration: how)
+        }
+        func list(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
+            if e.string("AXIdentifier") == "ConversationList" { return e }
+            if depth > 12 { return nil }
+            for c in e.elements(kAXChildrenAttribute).prefix(12) { if let f = list(c, depth + 1) { return f } }
+            return nil
+        }
+        let end = Date().addingTimeInterval(4)
+        while Date() < end {
+            if let w = window(), let l = list(w, 0) {
+                let rows = l.elements(kAXChildrenAttribute).prefix(12).map { $0.string(kAXDescriptionAttribute) }.filter { !$0.isEmpty }
+                if !rows.isEmpty { return Array(rows) }
+            }
+            usleep(200_000)
+        }
+        throw Failure(code: "not_found", message: "The list of messages could not be read.")
+    }
     func quit(app name: String) throws -> JSON {
         let wanted = name.lowercased(), all = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != "com.apple.finder" }
         guard let app = all.first(where: { $0.localizedName?.lowercased() == wanted }) ?? all.first(where: { $0.localizedName.map { wanted.contains($0.lowercased()) || $0.lowercased().contains(wanted) } ?? false }) else { throw Failure(code: "not_found", message: "\(name) is not open.") }
@@ -929,6 +955,7 @@ final class Server {
         case "open_app": return try hands.open(app: p["name"] as? String ?? "")
         case "open_url": try hands.open(url: p["url"] as? String ?? ""); return [:]
         case "apps": return ["apps": hands.apps()]
+        case "messages": return ["rows": try hands.messages()]
         case "quit_app": return try hands.quit(app: p["name"] as? String ?? "")
         case "focus": try hands.focus(pid_t(p["pid"] as? Int ?? 0)); return [:]
         default: throw Failure(code: "bad_request", message: "Unknown method \(method).")

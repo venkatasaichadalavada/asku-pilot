@@ -3,6 +3,7 @@ import { ProviderProblem } from './providers/http.ts';
 import { canKeep, plainAnswer } from './personal.ts';
 import { posterScript, readArt, readPoster } from './poster.ts';
 import { newEntry, inSheet, rowPlan } from './sheet.ts';
+import { newestCode, withoutCode } from './codes.ts';
 import { against, siteName } from './orders.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
@@ -27,6 +28,8 @@ export interface Computer {
   picture?(svg: string): Promise<string>;
   /** Runs a script inside an app and returns what it said. */
   script?(app: string, code: string): Promise<string>;
+  /** The newest text messages, one line each. */
+  messages?(): Promise<string[]>;
 }
 
 /** How the agent talks to the person. */
@@ -104,7 +107,7 @@ export class Agent {
     try {
       this.numbers.clear();
       const shot = await this.look(rules);
-      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? [])], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
+      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? []).filter((x) => x.name !== 'one_time_code')], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
     } catch { /* only a head start */ }
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
@@ -145,7 +148,7 @@ export class Agent {
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
+        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? []).filter((x) => !rules.small || x.name !== 'one_time_code' || wantsCode(task, shot.elements))], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
         const reply = await ask().catch(async (e: unknown) => { if (signal.aborted || !(e instanceof ProviderProblem) || e.detail !== 'cut off') throw e; await sleep(500, signal); return ask(); });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
@@ -229,9 +232,12 @@ export class Agent {
     return { ...shot, window: '', image: undefined, elements: [] };
   }
 
+  /** A one-time code that was just typed. While it may still be on the screen, nothing with it goes to a model. */
+  private code: { is: string; until: number } | null = null;
   /** Every look goes through here, so a control keeps the same number for as long as it stays where it is. */
   private async see(image: boolean): Promise<Snapshot> {
-    const shot = await this.computer.look({ image }), twins = new Map<string, number>();
+    const seen = await this.computer.look({ image }), hide = this.code && Date.now() < this.code.until;
+    const shot = hide ? { ...seen, window: seen.window.split(this.code!.is).join('••••••'), image: undefined, elements: withoutCode(seen.elements, this.code!.is) } : seen, twins = new Map<string, number>();
     return { ...shot, elements: shot.elements.map((e) => {
       const what = `${shot.app}|${e.role}|${e.name}|${e.rect}`, twin = (twins.get(what) ?? 0) + 1, key = `${what}|${twin}`;
       twins.set(what, twin);
@@ -279,6 +285,26 @@ export class Agent {
         const r = await this.approve({ guard, title: String(a.title || guardNames[guard]), detail: String(a.detail ?? ''), preview: String(a.preview ?? '') }, c.signal);
         c.steps.push({ text: r.yes ? 'You said yes' : 'You said no', ms: Date.now() - t });
         return { text: r.yes ? 'Yes. Do it now.' : `No.${r.words ? ` They said: "${r.words}"` : ' Leave it as it is and finish.'}`, acted: false };
+      }
+      case 'one_time_code': {
+        const field = c.shot.elements.find((e) => e.id === Number(a.id)), stop = (text: string) => ({ text, acted: false });
+        if (!this.computer.messages || isBlockedApp('Messages', c.rules.blockedApps) || against(c.rules.instructions ?? '', 'Messages')) return stop('Asku may not read their messages. Ask them to type the code with ask_user, then go on.');
+        if (!field || !['textfield', 'textarea', 'password', 'other'].includes(field.role)) return stop('That is not a field for a code. Give the number of the text field.');
+        this.person.status('Waiting for the code');
+        let found: ReturnType<typeof newestCode> = null;
+        for (const until = Date.now() + 40_000; !found && Date.now() < until; ) { await this.gate(c.signal); found = newestCode(await this.computer.messages().catch(() => []), new Date()); if (!found) await sleep(2000, c.signal); }
+        if (!found) return stop('No code came in the last ten minutes. Ask them with ask_user to type it, or to say when it is there.');
+        if (found === 'money') return stop('That code is for a payment or a transfer. Only the person types those. Ask them to with ask_user.');
+        const r = await this.approve({ guard: 'system', yes: 'Yes, type it', title: 'Type the code from your messages?', detail: `From ${found.from || 'your messages'}, into ${c.shot.window || c.shot.app}`.slice(0, 160), preview: found.words }, c.signal);
+        this.pass = null;
+        if (!r.yes) return stop('They said no. Leave the code to them.');
+        await this.gate(c.signal);
+        this.code = { is: found.code, until: Date.now() + 60_000 };
+        // The page may have been drawn again while the code was on its way.
+        const now = (await this.see(false)).elements, still = now.find((e) => e.id === field.id) ?? now.find((e) => e.role === field.role && e.name === field.name);
+        try { await this.computer.type(found.code, still?.handle ?? field.handle ?? field.id); } catch (e) { this.code = null; return stop(`It could not be typed: ${e instanceof Error ? e.message : e} Ask them to type it.`); }
+        c.steps.push({ text: 'Typed the code from Messages', ms: Date.now() - t });
+        return { text: 'The code is in the field. You cannot see it. If the page did not go on by itself, press its button.', acted: true };
       }
       case 'ask_user': {
         // A small model sometimes hands the question straight back.
@@ -649,3 +675,6 @@ export function lost(task: string, elements: Pick<ScreenElement, 'role' | 'name'
   const cells = elements.filter((e) => e.role === 'cell').map((e) => e.value ?? '').filter((v) => v.includes(' ') && v.toLowerCase().split(' ').some((x) => wrote.includes(x)));
   return (task.match(/\p{Lu}[\p{L}]{2,}/gu) ?? []).find((w) => cells.some((v) => v.split(/\s+/).includes(w)) && !wrote.includes(w.toLowerCase())) ?? null;
 }
+
+/** A small model gets the tool for codes only when there is a code to fill in: every tool more makes it choose worse. */
+const wantsCode = (task: string, elements: ScreenElement[]) => /\b(?:otp|passcode|(?:verification|one[- ]?time|security|login|texted|sms) (?:code|password)|code)\b/i.test(task) || elements.some((e) => e.role === 'textfield' && /\b(?:otp|one[- ]?time|verification code|security code|passcode|enter (?:the )?code)\b/i.test(e.name) && !/cvv|card/i.test(e.name));

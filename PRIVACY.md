@@ -23,6 +23,9 @@ the microphone. It then stays on, also after a restart, until you turn it off or
 * Apps on your blocked list, and password managers, are not looked at while they are the app in front, and their windows are
   left out of the pictures of your screen.
 * What is in a password field is never read.
+* One-time codes, on a Mac. When a page asks for a code that was texted to you, Asku looks for it in Messages, shows you who sent
+  it and types it after your yes. The code and your messages stay in the app: no model gets them and nothing is saved. Codes for
+  payments are left to you. Add Messages to the blocked apps in Settings, Safety, to switch this off.
 
 ## What Asku learns about you
 

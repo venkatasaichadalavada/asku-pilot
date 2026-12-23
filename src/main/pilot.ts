@@ -15,7 +15,7 @@ import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
-import { posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
+import { codeTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
 import { isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
@@ -436,7 +436,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, instructions: s.instructions, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, instructions: s.instructions, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});
@@ -497,6 +497,7 @@ export class Pilot {
       },
       openUrl: (url) => this.openPage(url),
       script: runScript,
+      ...(isMac ? { messages: async () => (await h.call<{ rows: string[] }>('messages')).rows } : {}),
       // Drawn as an image, where an SVG can neither run code nor load anything.
       picture: async (svg) => {
         const url = await this.overlay.webContents.executeJavaScript(`new Promise((done, fail) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 1400; c.getContext('2d').drawImage(i, 0, 0, 1400, 1400); done(c.toDataURL('image/png')); }; i.onerror = () => fail(new Error('not a picture')); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(${JSON.stringify(svg)}); })`);

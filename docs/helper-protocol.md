@@ -38,6 +38,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
 | `open_app` | `{name}` | `{app}` the name that was opened |
 | `quit_app` | `{name}` | `{app}` asks the app to quit, so it can still ask about unsaved work (macOS) |
+| `messages` | | `{rows}` the newest chats in Messages, one line each with sender, last message and time, read without bringing it to the front. Only used to find a one-time code; the lines never leave the app (macOS) |
 | `open_url` | `{url}` http, https or mailto only | `{}` |
 | `apps` | | `{apps: [{name, pid, front}]}` visible apps only |
 | `focus` | `{pid}` | `{}` brings that app to the front |
