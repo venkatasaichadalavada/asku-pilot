@@ -14,7 +14,7 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Send this in Claude Code: …" and "message Maya on WhatsApp that…" are written at once, without a model, and sent after your yes.
 - Shops: "the cheapest…", "the best rated… under $100" and "sort by price" use the shop's own sorting and filters. "Order a… on…" goes
   as far as the cart or the checkout, at any shop. The order itself is always yours.
-- Finds a scene in a video: "go to where…". It looks through the live picture, twice as fast as before.
+- "Find this product on Google" and "order this" take the name from the page or the picture on the screen.
 - Only the offline models that did best in our tests are offered.
 - A new search replaces the words left in the search box.
 - Illustrations as real vector files. Twenty animals, people, trees, places and objects come ready drawn, so nothing comes apart, and simple
@@ -35,10 +35,10 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Windows move on your word: smaller, bigger, full screen, one half, two apps side by side. No model needed.
 - The microphone is allowed during setup, and Asku listens from the start. A small microphone on him is green while he listens, red and crossed out while he does not.
 - "Go to where Thor is fighting", "the last fight", "the first time we see Hulk": Asku looks through the video in front, compares pictures from all of it and
-  plays from where the scene begins. "Not that one" goes to the next best. "Go to 1:20" goes there at once. Works with the free offline model.
+  plays from where the scene begins. "Not that one" goes to the next best. "Go to 1:20" goes there at once. Works with the free offline model. "I think it's in the beginning" makes him look there again.
 - "Play the most viewed…" and "play the highest grossed…" compare the views on YouTube, search again with better words when the first results are something else, and say which one was picked.
 - "Open…" also finds apps kept outside the usual folders, and says so when an app is not on the computer.
-- "Find the cheapest…", "the best rated…" or "the most reviewed…" on Amazon, Flipkart, eBay or Walmart compares what the shop shows and opens that product. It never buys anything.
+- "Find the cheapest…", "the best rated…" or "the most reviewed…" on Amazon, Flipkart, eBay or Walmart compares what the shop shows and opens that product.
 - "Keep headers like name, phone number, email" fills a new sheet without a model.
 - "Play any one of the songs" and "open the second one" open that result on YouTube or in a web search at once.
 - An app name that was cut short opens the app it clearly begins.

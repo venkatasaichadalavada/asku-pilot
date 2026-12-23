@@ -67,6 +67,11 @@ and type) and, if you want to speak, the microphone and speech recognition.
   Settings. The app has to be open and the computer unlocked. He gives you 10 seconds to skip it.
 - **Keeps checking.** Say "look at this video until it reaches 100K views", "keep refreshing until the price is below $200" or "check my inbox
   every 10 minutes until 6 pm". Public pages are read in the background, without a model, while you go on working. Say "stop checking" to end it.
+- **Shops.** "Find the best rated air fryer under $100 on Amazon" uses the shop's own sorting and filters. "Order a desk lamp on IKEA" puts
+  one in your cart. Looking over the order and paying stay with you. Works offline.
+- **Scenes in a video.** With a video open, say "go to where Thor is fighting". He looks through it and jumps there. "Not that one" finds another place.
+- **What you see.** "Find this product on Google" takes the name from the page or the picture on your screen and opens the shops that have it.
+- **Signing up.** "Sign me up here" fills in your name, email, phone and address, which stay on your computer. The password and the terms are yours.
 - **Forms.** He fills text boxes, menus, checkboxes, radio buttons and dates, asks for what is missing, and stops before Submit.
 - **Camera.** Asku opens the computer's own camera app and draws on it. Say "open the camera, my name is Ana and his name is Sam" and the names stay above your heads. Say "let's play
   rock paper scissors" and he keeps score. On your own, you play against him. Say "swap names" if they are the wrong way round.

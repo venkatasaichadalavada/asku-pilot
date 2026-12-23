@@ -29,6 +29,7 @@ the microphone. It then stays on, also after a restart, until you turn it off or
 * One-time codes, on a Mac. When a page asks for a code that was texted to you, Asku looks for it in Messages, shows you who sent
   it and types it after your yes. The code and your messages stay in the app: no model gets them and nothing is saved. Codes for
   payments are left to you. Add Messages to the blocked apps in Settings, Safety, to switch this off.
+* Your files. "Find my resume" reads the names of files in Downloads, Desktop and Documents, on this computer only, and nothing in them.
 
 ## What Asku learns about you
 
