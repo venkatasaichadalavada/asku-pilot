@@ -1,0 +1,15 @@
+name: Something went wrong
+description: Asku did the wrong thing, or the app misbehaved
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, description: "What you asked for, what Asku did, and what you expected. Remove anything private." }
+    validations: { required: true }
+  - type: input
+    attributes: { label: System, placeholder: macOS 26.1 on M2, or Windows 11 24H2 }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Model, placeholder: GPT-6.1 Terra }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Steps from the logbook, description: "Settings, Logbook, then open the task. Remove anything private." }

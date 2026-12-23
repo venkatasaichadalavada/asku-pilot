@@ -1,0 +1,38 @@
+{
+  "name": "asku-pilot",
+  "productName": "Asku Pilot",
+  "version": "1.0.0",
+  "description": "Say it or type it, and Asku does it on your computer. Works with your own API key or a model on your own machine.",
+  "license": "MIT",
+  "author": "Rentuku Technologies LLC",
+  "homepage": "https://github.com/venkatasaichadalavada/asku-pilot",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/venkatasaichadalavada/asku-pilot.git"
+  },
+  "bugs": "https://github.com/venkatasaichadalavada/asku-pilot/issues",
+  "type": "module",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build:helper": "node scripts/build-helper.mjs",
+    "build": "npm run build:helper && node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/core/*.test.ts\"",
+    "test:helper": "node scripts/test-helper.mjs",
+    "check": "npm run typecheck && npm test",
+    "package": "npm run build && electron-builder --publish never",
+    "test:tasks": "swiftc -swift-version 5 native/mac/TestBench.swift -o native/mac/bin/test-bench && node scripts/tasks.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.9.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Agent, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
+import type { Approval, Mark, Provider, Reply, Request, ScreenElement, Snapshot } from '../../src/core/types.ts';
+
+const el = (id: number, role: string, name: string, more: Partial<ScreenElement> = {}): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true, ...more });
+const rules: Rules = { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: ['Bank'], pauseAfter: 50 };
+
+function setup(o: { elements?: ScreenElement[]; app?: string; yes?: boolean; words?: string; onDo?: (did: string) => void } = {}) {
+  const did: string[] = [], approvals: Approval[] = [], drawn: Mark[][] = [], facts: string[] = [];
+  const state = { app: o.app ?? 'Mail', elements: o.elements ?? [el(1, 'button', 'Send'), el(2, 'textarea', 'Message'), el(3, 'button', 'Attach')] };
+  const act = (s: string) => { did.push(s); o.onDo?.(s); };
+  const computer: Computer = {
+    look: async ({ image }) => ({ app: state.app, pid: 1, window: 'Window', display: [0, 0, 1000, 500], elements: state.elements, ...(image ? { image: { jpeg: 'x', w: 500, h: 250 } } : {}) }) as Snapshot,
+    at: async () => ({ role: 'button', name: 'Pay now', secure: false }),
+    point: async () => {},
+    click: async (c) => act(`click ${c.element ?? `${c.x},${c.y}`}${c.count === 2 ? ' twice' : ''}`),
+    drag: async (a, b) => act(`drag ${a} ${b}`), scroll: async (_x, _y, _dx, dy) => act(`scroll ${dy}`),
+    type: async (t, e) => act(`type ${t}${e === undefined ? '' : ` in ${e}`}`), key: async (k) => act(`key ${k}`),
+    openApp: async (n) => { act(`open ${n}`); state.app = n; return n; }, openUrl: async (u) => act(`url ${u}`),
+  };
+  const person: Person = {
+    status: () => {}, saying: () => {}, approve: async (a) => { approvals.push(a); return { yes: o.yes ?? true, words: o.words ?? '' }; },
+    ask: async () => 'the blue one', draw: (m) => { drawn.push(m); }, remember: (f) => { facts.push(f); }, keepGoing: async () => false,
+  };
+  return { agent: new Agent(computer, person), did, approvals, drawn, facts, state };
+}
+/** A model that answers from a list, and keeps what it was sent. */
+function script(...replies: (Partial<Reply> | ((r: Request) => Partial<Reply> | Promise<Partial<Reply>>))[]) {
+  const seen: Request[] = [];
+  const provider: Provider = {
+    complete: async (r) => {
+      seen.push(structuredClone({ ...r, signal: undefined, onText: undefined }));
+      const next = replies.shift() ?? { text: 'Done.' }, reply = typeof next === 'function' ? await next(r) : next;
+      return { text: '', calls: [], usage: { input: 10, output: 5, cached: 0 }, ...reply };
+    },
+  };
+  return { provider, seen };
+}
+const act = (...steps: object[]): Partial<Reply> => ({ calls: [{ id: 'c1', name: 'act', args: { say: 'Working', steps } }] });
+const run = (s: ReturnType<typeof setup>, p: Provider, task = 'do it', r = rules) => s.agent.run(task, p, 'gpt-6.1-terra', 'system', r);
+
+test('does several steps from one answer, then finishes with text', async () => {
+  const s = setup(), m = script(act({ do: 'click', id: 3 }, { do: 'type', id: 2, text: 'Hello' }, { do: 'key', keys: 'cmd+s' }), { text: 'Saved the draft.' });
+  const r = await run(s, m.provider);
+  assert.deepEqual(s.did, ['click 3', 'type Hello in 2', 'key cmd+s']);
+  assert.equal(r.outcome, 'done'); assert.equal(r.reply, 'Saved the draft.'); assert.equal(r.input, 20);
+  assert.match(m.seen[1]!.turns.at(-1)!.role === 'results' ? JSON.stringify(m.seen[1]!.turns.at(-1)) : '', /The screen now/);
+});
+
+test('sends only the newest pictures', async () => {
+  const s = setup(), m = script(act({ do: 'click', id: 3 }), act({ do: 'scroll', dy: 5 }), act({ do: 'scroll', dy: 6 }), { text: 'ok' });
+  await run(s, m.provider);
+  assert.equal(m.seen.at(-1)!.turns.filter((t) => t.role !== 'assistant' && t.image).length, 2);
+});
+
+test('a Send button waits for a yes even when the model forgot to ask', async () => {
+  const s = setup(), m = script(act({ do: 'click', id: 1 }), { text: 'Sent.' });
+  await run(s, m.provider);
+  assert.equal(s.approvals.length, 1); assert.equal(s.approvals[0]!.guard, 'send'); assert.deepEqual(s.did, ['click 1']);
+});
+
+test('a no leaves the message unsent and tells the model', async () => {
+  const s = setup({ yes: false, words: 'make it shorter' }), m = script(act({ do: 'click', id: 1 }), { text: 'Left as a draft.' });
+  await run(s, m.provider);
+  assert.deepEqual(s.did, []); assert.match(JSON.stringify(m.seen[1]!.turns.at(-1)), /make it shorter/);
+});
+
+test('one yes covers one press, not two', async () => {
+  const s = setup(), m = script({ calls: [{ id: 'a', name: 'ask_approval', args: { kind: 'send', title: 'Send?', preview: 'Hi' } }] }, act({ do: 'click', id: 1 }), act({ do: 'click', id: 1 }), { text: 'ok' });
+  await run(s, m.provider);
+  assert.equal(s.approvals.length, 2); assert.deepEqual(s.did, ['click 1', 'click 1']);
+});
+
+test('paying asks even with every check switched off, and a yes to sending does not cover it', async () => {
+  const s = setup(), m = script({ calls: [{ id: 'a', name: 'ask_approval', args: { kind: 'send', title: 'Send?', preview: 'Hi' } }] }, act({ do: 'click', x: 10, y: 10 }), { text: 'ok' });
+  await run(s, m.provider, 'x', { ...rules, askFor: { send: false, delete: false, pay: false, system: false, install: false } });
+  assert.deepEqual(s.approvals.map((a) => a.guard), ['send', 'pay']);
+});
+
+test('Return in a chat app is a send', async () => {
+  const s = setup({ app: 'Slack' }), m = script(act({ do: 'type', id: 2, text: 'on my way', enter: true }), { text: 'ok' });
+  await run(s, m.provider);
+  assert.equal(s.approvals[0]!.guard, 'send'); assert.deepEqual(s.did, ['type on my way in 2', 'key enter']);
+});
+
+test('never works in a blocked app, and sends no picture of it', async () => {
+  const s = setup({ app: 'My Bank' }), m = script(act({ do: 'click', id: 3 }, { do: 'key', keys: 'tab' }), act({ do: 'open_app', name: 'Bank' }), { text: 'You need to do that part.' });
+  await run(s, m.provider);
+  assert.deepEqual(s.did, []); const first = m.seen[0]!.turns[0]!; assert.ok(first.role === 'user' && !first.image && !first.text.includes('Attach'));
+});
+
+test('refuses card numbers and password fields', async () => {
+  const s = setup({ elements: [el(2, 'textfield', 'Card'), el(5, 'password', 'Password')] }), m = script(act({ do: 'type', id: 2, text: '4242 4242 4242 4242' }), act({ do: 'type', id: 5, text: 'hunter2' }), { text: 'ok' });
+  await run(s, m.provider);
+  assert.deepEqual(s.did, []);
+});
+
+test('a control that appears later is found by its words', async () => {
+  const s = setup({ onDo: (d) => { if (d === 'click 3') setTimeout(() => s.state.elements.push(el(9, 'menuitem', 'Photo or video…')), 60); } });
+  const m = script(act({ do: 'click', id: 3 }, { do: 'click', name: 'photo or video' }), { text: 'ok' });
+  await run(s, m.provider);
+  assert.deepEqual(s.did, ['click 3', 'click 9']);
+});
+
+test('stops at the first step that fails and says what was left', async () => {
+  const s = setup(), m = script(act({ do: 'click', id: 77 }, { do: 'key', keys: 'enter' }), { text: 'ok' });
+  await run(s, m.provider);
+  assert.deepEqual(s.did, []); assert.match(JSON.stringify(m.seen[1]!.turns.at(-1)), /no control 77.*1 after it were not done/);
+});
+
+test('words added while working reach the model before it finishes', async () => {
+  const s = setup(), m = script(() => { s.agent.add('also attach the photo'); return { text: 'All done.' }; }, { text: 'Added the photo too.' });
+  const r = await run(s, m.provider);
+  assert.equal(r.reply, 'Added the photo too.'); assert.match(JSON.stringify(m.seen[1]!.turns.at(-1)), /also attach the photo/);
+});
+
+test('pausing holds the next step until resumed', async () => {
+  const s = setup({ onDo: (d) => { if (d === 'click 3') s.agent.pause(); } }), m = script(act({ do: 'click', id: 3 }, { do: 'key', keys: 'tab' }), { text: 'ok' });
+  const going = run(s, m.provider);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.deepEqual(s.did, ['click 3']); assert.ok(s.agent.paused);
+  s.agent.resume(); await going;
+  assert.deepEqual(s.did, ['click 3', 'key tab']);
+});
+
+test('stop ends at once, even while paused, and the conversation can go on', async () => {
+  const s = setup({ onDo: () => { s.agent.pause(); setTimeout(() => s.agent.stop(), 50); } });
+  assert.equal((await run(s, script(act({ do: 'click', id: 3 }, { do: 'key', keys: 'tab' })).provider)).outcome, 'stopped');
+  assert.deepEqual(s.did, ['click 3']);
+  const m = script({ text: 'Hello again.' });
+  assert.equal((await run(s, m.provider, 'hi')).outcome, 'done');
+  const turns = m.seen[0]!.turns;
+  turns.forEach((t, i) => { if (t.role === 'assistant' && t.calls.length) assert.equal(turns[i + 1]?.role, 'results'); });
+});
+
+test('draws at the control it is about, in screen points', async () => {
+  const s = setup(), m = script({ calls: [{ id: 'd', name: 'draw', args: { marks: [{ kind: 'arrow', id: 3 }, { kind: 'note', text: 'Press this', x: 250, y: 125 }, { kind: 'box' }] } }] }, { text: 'I marked it.' });
+  await run(s, m.provider);
+  assert.deepEqual(s.drawn[0], [{ kind: 'arrow', to: [50, 110], from: undefined, rect: [30, 100, 40, 20] }, { kind: 'note', text: 'Press this', from: [500, 250], rect: undefined }]);
+});
+
+test('remembers facts but not secrets', async () => {
+  const s = setup(), m = script({ calls: [{ id: 'r', name: 'remember', args: { fact: 'Uses Numbers for sheets' } }, { id: 'q', name: 'remember', args: { fact: 'The wifi password is blue42' } }] }, { text: 'ok' });
+  await run(s, m.provider);
+  assert.deepEqual(s.facts, ['Uses Numbers for sheets']);
+});

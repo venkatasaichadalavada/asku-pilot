@@ -1,0 +1,32 @@
+# Privacy
+
+Asku Pilot has no account, no analytics, no crash reports and no server of ours.
+
+## What leaves your computer
+
+| When | What | Where to |
+|---|---|---|
+| A task runs with an API key | Your request, a picture of the display you are using, and the names and contents of the controls on it. This repeats after each group of steps | The provider you chose, under its own terms |
+| A task runs with a model on your computer | Nothing | |
+| You speak, on a Mac | Your voice, only for languages your Mac cannot turn into text by itself | Apple |
+| You speak, on Windows | Nothing. Windows does it on the computer | |
+| You open the model settings | A request for the list of models, with your key | The provider you chose |
+| You download a local model | The name of the model | Ollama |
+
+Asku looks at the screen only while he works on something you asked for. He listens only while you see "Listening".
+
+## What is left out
+
+* Apps on your blocked list, and password managers, are not looked at while they are the app in front. A picture covers
+  a whole display, so close or move a blocked app's window if it is visible behind another one.
+* What is in a password field is never read.
+
+## What is kept on your computer
+
+In `~/Library/Application Support/Asku Pilot` on a Mac and `%APPDATA%\Asku Pilot` on Windows:
+
+* `settings.json`: your settings, instructions, what Asku remembers, and your routes.
+* `keys.json`: your API keys, encrypted with the Keychain on a Mac and with DPAPI on Windows.
+* `logbook.json`: the last 200 tasks and their steps. Pictures of the screen are never saved.
+
+Settings can clear each of these. Deleting the folder removes everything.

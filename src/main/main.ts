@@ -1,0 +1,156 @@
+import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell, type BrowserWindow } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { totalmem } from 'node:os';
+import { bestLocal, providers, type ProviderId } from '../core/models.ts';
+import { ProviderProblem, connect, listModels } from '../core/providers/index.ts';
+import type { HomeInfo, Settings } from '../core/state.ts';
+import { tools } from '../core/tools.ts';
+import { Helper } from './helper.ts';
+import { ollamaState, pull } from './ollama-setup.ts';
+import { Pilot } from './pilot.ts';
+import { Store } from './store.ts';
+import { barSize, helperPath, isMac, makeBar, makeHome, makeOverlay, placeBar } from './windows.ts';
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else void app.whenReady().then(start);
+
+function start(): void {
+  const store = new Store(), helper = new Helper(helperPath(), app.isPackaged ? ['--speech'] : []);
+  helper.start();
+  const bar = makeBar(), overlay = makeOverlay(), pilot = new Pilot(helper, store, bar, overlay);
+  let home: BrowserWindow | null = null, shortcut = '', pulling: AbortController | null = null, dragFrom: number | null = null;
+
+  // Windows
+
+  const look = () => ({ color: store.settings.color, surface: store.settings.surface, dark: nativeTheme.shouldUseDarkColors, position: store.settings.position, platform: isMac ? 'mac' : 'win', shortcut });
+  const everyone = (name: string, ...args: unknown[]) => { for (const w of [bar, overlay, home]) if (w && !w.isDestroyed()) w.webContents.send(name, ...args); };
+  const applyLook = () => { nativeTheme.themeSource = store.settings.theme; everyone('look', look()); };
+  const showHome = (page: string) => {
+    if (home && !home.isDestroyed()) { home.webContents.send('home:page', page); home.show(); home.focus(); }
+    else { home = makeHome(page); home.on('closed', () => { home = null; }); }
+    if (isMac) void app.dock?.show();
+  };
+  const showBar = (type: boolean) => {
+    if (!store.settings.ready) return showHome('open');
+    if (!bar.isVisible()) placeBar(bar, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), store.settings.position);
+    if (type && pilot.state.mode !== 'approve' && pilot.state.mode !== 'ask' && !pilot.state.listening && ['rest', 'reply', 'problem'].includes(pilot.state.mode)) pilot.set({ mode: 'type' });
+    if (type) { bar.show(); bar.focus(); bar.webContents.focus(); } else bar.showInactive();
+  };
+  const hideBar = () => { pilot.mic(false); if (pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); bar.hide(); };
+  const toggle = () => { if (bar.isVisible() && (bar.isFocused() || pilot.state.mode === 'rest')) hideBar(); else showBar(true); };
+
+  /** The first free shortcut wins, because another app may already own the usual one. */
+  const bindShortcut = () => {
+    globalShortcut.unregisterAll(); shortcut = '';
+    for (const k of [store.settings.shortcut, ...(isMac ? ['Control+Space', 'Control+Shift+Space', 'Alt+Shift+Space'] : ['Control+Shift+Space', 'Control+Alt+Space'])]) {
+      try { if (k && globalShortcut.register(k, toggle)) { shortcut = k; break; } } catch { /* not a shortcut this system knows */ }
+    }
+  };
+
+  pilot.onDone = () => home?.webContents.send('home:changed');
+  bindShortcut(); applyLook(); nativeTheme.on('updated', () => everyone('look', look()));
+  const place = () => placeBar(bar, screen.getDisplayMatching(bar.getBounds()), store.settings.position);
+  screen.on('display-metrics-changed', place); screen.on('display-removed', place);
+  bar.on('blur', () => { pilot.setTyping(false); if (pilot.state.mode === 'type') setTimeout(() => { if (!bar.isFocused() && pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); }, 250); });
+
+  menu(() => showHome(store.settings.ready ? 'General' : 'open'), () => showBar(true));
+  app.on('activate', () => showBar(true)); app.on('second-instance', () => showBar(true));
+  app.on('window-all-closed', () => { /* the bar keeps the app alive */ });
+  app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); });
+  for (const w of [bar, overlay]) w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('bar:state', pilot.state); });
+  if (store.settings.ready) { placeBar(bar, screen.getPrimaryDisplay(), store.settings.position); bar.once('ready-to-show', () => showBar(false)); } else showHome('open');
+
+  // The bar and the overlay
+
+  const on = (name: string, f: (...args: any[]) => void) => ipcMain.on(name, (_e, ...args) => f(...args));
+  on('bar:submit', (t: string) => pilot.submit(String(t)));
+  on('bar:open', () => showBar(true));
+  on('bar:close', () => { pilot.set({ mode: 'rest', reply: '' }); });
+  on('bar:hide', hideBar);
+  on('bar:mic', () => void toggleMic());
+  on('bar:stop', () => pilot.stop());
+  on('bar:resume', () => pilot.resume());
+  on('bar:approve', (ok: boolean) => pilot.answerApproval(!!ok));
+  on('bar:answer', (t: string) => pilot.answerQuestion(String(t)));
+  on('bar:more', (go: boolean) => pilot.more(!!go));
+  on('bar:typing', (t: boolean) => pilot.setTyping(!!t));
+  on('bar:over', (over: boolean) => bar.setIgnoreMouseEvents(!over, { forward: true }));
+  on('overlay:over', (over: boolean) => overlay.setIgnoreMouseEvents(!over, { forward: true }));
+  on('overlay:clear', () => pilot.clear());
+  on('bar:settings', (page: string) => showHome(String(page || 'General')));
+  on('bar:drag', (dx: number | null) => {
+    if (dx !== null) { dragFrom ??= bar.getBounds().x; bar.setPosition(Math.round(dragFrom + dx), bar.getBounds().y); return; }
+    if (dragFrom === null) return;
+    dragFrom = null;
+    const b = bar.getBounds(), a = screen.getDisplayMatching(b).workArea, at = (b.x + barSize.w / 2 - a.x) / a.width;
+    change({ position: at < 0.36 ? 'left' : at > 0.64 ? 'right' : 'center' });
+  });
+  const toggleMic = async () => {
+    if (pilot.state.listening) return pilot.mic(false);
+    const p = await helper.call('permissions').catch(() => null);
+    if (p?.speech !== 'granted') { const q = await helper.call('permissions', { request: 'speech' }, 70_000).catch(() => null); if (q?.speech !== 'granted') return pilot.set({ mode: 'problem', problem: { title: 'I can’t hear you yet', text: 'Allow the microphone and speech recognition for Asku Pilot in System Settings. Typing always works.', page: 'Voice' } }); }
+    pilot.mic(true);
+  };
+
+  // Setup and settings
+
+  function change(c: Partial<Settings>): void {
+    const before = store.settings, now = store.set(c);
+    if (now.color !== before.color || now.surface !== before.surface || now.theme !== before.theme || now.position !== before.position) applyLook();
+    if (now.position !== before.position || c.position) place();
+    if (now.shortcut !== before.shortcut) { bindShortcut(); everyone('look', look()); }
+    if (now.openAtLogin !== before.openAtLogin) app.setLoginItemSettings({ openAtLogin: now.openAtLogin });
+  }
+  const handle = (name: string, f: (...args: any[]) => unknown) => ipcMain.handle(name, async (_e, ...args) => {
+    try { return { ok: await f(...args) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e), kind: e instanceof ProviderProblem ? e.kind : 'failed' }; }
+  });
+  const connection = (p: ProviderId, key?: string, base?: string) => ({ provider: p, model: '', key: key || store.key(p), base: p === 'custom' ? base || store.settings.customBase : undefined });
+  handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), hasKey: store.hasKey(), log: store.log }));
+  handle('settings:set', (c: Partial<Settings>) => { change(c); return store.settings; });
+  handle('key:check', async (p: ProviderId, key: string, base?: string) => { const models = await listModels(connection(p, String(key).trim(), base)); return { models }; });
+  handle('key:set', (p: ProviderId, key: string) => { store.setKey(p, String(key).trim()); return store.hasKey(); });
+  handle('models:list', (p: ProviderId) => listModels(connection(p)));
+  handle('ollama:state', async () => ({ ...(await ollamaState()), best: bestLocal(totalmem() / 2 ** 30) }));
+  handle('ollama:pull', async (model: string) => {
+    pulling?.abort(); pulling = new AbortController();
+    let last = 0;
+    await pull(model, pulling.signal, (done, total, text) => { if (Date.now() - last > 200 || done === total) { last = Date.now(); home?.webContents.send('ollama:progress', { model, done, total, text }); } });
+    return true;
+  });
+  handle('ollama:stop', () => { pulling?.abort(); });
+  handle('permissions', async (request?: string) => {
+    const p = await helper.call('permissions', request ? { request } : {}, 70_000);
+    // The system shows its own prompt only once; after that the person needs the right page of System Settings.
+    if (request && isMac && p[request] !== 'granted') {
+      const page = { screen: 'Privacy_ScreenCapture', control: 'Privacy_Accessibility', speech: 'Privacy_Microphone' }[request];
+      if (page) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${page}`);
+    }
+    return p;
+  });
+  handle('speed:check', async () => {
+    const s = store.settings, it = connect({ provider: s.provider, model: s.model, key: store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined });
+    const shot = await helper.call('snapshot', { maxEdge: 1280, quality: 0.68, image: true, elements: false, excludePids: [] });
+    const ask = () => it.complete({ system: 'You work on a computer through the act tool.', tools, turns: [{ role: 'user', text: 'Press cmd+f now, with one act call.', image: shot.image }], signal: AbortSignal.timeout(90_000) });
+    if (s.provider === 'ollama') await ask();   // the first answer also loads the model into memory
+    const t = Date.now(), r = await ask();
+    return { ms: Date.now() - t, works: r.calls.some((c) => c.name === 'act') };
+  });
+  handle('log:clear', () => { store.clearLog(); });
+  handle('route:save', (name: string) => { const t = pilot.lastTask(); change({ routes: [...store.settings.routes, { id: randomUUID(), name: String(name).trim().slice(0, 60) || 'My route', ...t }] }); pilot.set({ canSave: false }); return store.settings.routes; });
+  handle('route:delete', (id: string) => { change({ routes: store.settings.routes.filter((r) => r.id !== id) }); return store.settings.routes; });
+  handle('route:start', (id: string) => { const r = store.settings.routes.find((x) => x.id === id); if (r) { home?.hide(); showBar(false); pilot.submit(r.name); } });
+  handle('link', (url: string) => { if (/^https:\/\//.test(url) || Object.values(providers).some((p) => p.keyPage === url)) return shell.openExternal(url); });
+  handle('icon', (png: string) => { const i = nativeImage.createFromDataURL(png); if (isMac) app.dock?.setIcon(i); else for (const w of [home]) w?.setIcon(i); });
+  on('home:done', () => { change({ ready: true }); home?.close(); showBar(true); });
+  on('home:close', () => home?.close());
+}
+
+function menu(settings: () => void, open: () => void): void {
+  const edit: Electron.MenuItemConstructorOptions = { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] };
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: app.name, submenu: [{ role: 'about' }, { type: 'separator' }, { label: 'Settings…', accelerator: 'CommandOrControl+,', click: settings }, { label: 'Open the bar', click: open }, { type: 'separator' }, ...(isMac ? [{ role: 'hide' } as const] : []), { role: 'quit' }] },
+    edit, { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close' }] },
+  ]));
+  if (isMac) app.dock?.setMenu(Menu.buildFromTemplate([{ label: 'Open the bar', click: open }, { label: 'Settings…', click: settings }]));
+  else app.setUserTasks([]);
+}

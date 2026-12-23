@@ -1,0 +1,30 @@
+/* Rentuku's look: ink, quiet greys and one lime accent. Lime means "act here" or "this is live". */
+:root{--night:#0e0e0e;--lime:#c6f432;--limeink:#4f6a00;--fur:#f59a47;--red:#ff3b30;--settle:.32s cubic-bezier(.2,.9,.25,1);--pop:.34s cubic-bezier(.3,1.3,.5,1);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif}
+body[data-mode=light]{color-scheme:light;--pane:#fffffff2;--solid:#fff;--ink:#0e0e0e;--ink2:#5c5c61;--line:#0000001c;--fill:#0000000d;--fill2:#0000001a;--pos:var(--limeink);--hero:#eef7d0;--shadow:0 1px 2px #0000001f,0 18px 50px #00000030}
+body[data-mode=dark]{color-scheme:dark;--pane:#1b1b1bf5;--solid:#1b1b1b;--ink:#f5f5f5;--ink2:#a7a7ac;--line:#ffffff1f;--fill:#ffffff14;--fill2:#ffffff24;--pos:var(--lime);--hero:#2b3218;--shadow:0 1px 2px #0006,0 18px 50px #0009}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}body{font:15px/1.45 var(--font);color:var(--ink);-webkit-font-smoothing:antialiased;cursor:default;user-select:none;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}button{border:0;background:none;padding:0}h1,h2,h3,p{margin:0}
+:focus-visible{outline:2px solid var(--fur);outline-offset:2px}
+.b{height:38px;padding:0 17px;border-radius:19px;background:var(--fill);font-weight:600;font-size:14px;white-space:nowrap}.b:hover{background:var(--fill2)}.b.p{background:var(--lime);color:#0e0e0e}.b.p:hover{filter:brightness(.95)}.b:disabled{opacity:.45}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px}
+kbd{font:600 12px var(--font);padding:3px 7px;border-radius:6px;background:var(--fill2)}
+
+/* Asku, stacked pictures */
+.asku{display:block;aspect-ratio:1}.asku img{position:absolute;inset:0;width:100%;height:100%}
+.asku{animation:breathe 4.6s ease-in-out infinite;transform-origin:50% 100%}@keyframes breathe{50%{transform:scaleY(1.012) rotate(.6deg)}}
+body[data-tinted] .coat{filter:url(#coat)}
+
+/* Rentuku logo and motion: nothing bounces, a press dips, loops only mean "live" or "loading" */
+button{transition:transform .22s cubic-bezier(.2,.9,.25,1),background .18s}button:active{transform:scale(.96)}
+.knot{display:block;flex:none;overflow:visible}
+.draw .strand,.loop .strand{stroke-dasharray:1 2;animation:strand 1.25s cubic-bezier(.45,0,.35,1) both}.draw .over,.loop .over{stroke-dasharray:1 2;animation:strand .22s linear both;animation-delay:calc(1.25s*var(--t))}.draw .gap,.loop .gap{animation:show .05s linear both;animation-delay:calc(1.25s*var(--t))}
+.loop .strand{animation:strandloop 1.9s cubic-bezier(.45,0,.35,1) infinite}.loop .over{animation:overloop 1.9s linear infinite}
+@keyframes strand{from{stroke-dashoffset:1.03}to{stroke-dashoffset:0}}@keyframes show{from{opacity:0}}@keyframes strandloop{0%{stroke-dashoffset:1.03}60%,82%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}@keyframes overloop{0%,30%{opacity:0}55%,82%{opacity:1}100%{opacity:0}}
+.loop .over,.loop .gap{animation-delay:0s;stroke-dasharray:none}.loop .gap{animation:none}
+.lockup{display:inline-flex;align-items:center;gap:calc(var(--s)*.24)}.lockup b{font-size:calc(var(--s)*.68);font-weight:600;letter-spacing:-.02em;line-height:1}.lockup i{font-style:normal;display:inline-block}
+body[data-mode=dark] .lockup .knot{color:var(--lime)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-iteration-count:1!important;transition-duration:.01s!important}}
+.busy{display:inline-flex;gap:3px;margin-left:7px;vertical-align:middle}.busy i{width:4px;height:4px;border-radius:2px;background:currentColor;opacity:.8;animation:rise .42s ease-in-out infinite alternate}.busy i+i{animation-delay:.14s}.busy i+i+i{animation-delay:.28s}@keyframes rise{to{transform:translateY(-4px)}}
+@keyframes drop{from{opacity:0;transform:translateY(-10px)}}

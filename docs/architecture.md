@@ -1,0 +1,46 @@
+# Architecture
+
+```
+ bar, overlay, home        src/ui        what you see
+        │  messages        src/preload
+ main process              src/main      windows, settings, keys, and Pilot, which joins everything
+        │
+ agent ── providers        src/core      the loop, the safety rules, one file per API format
+        │  JSON lines
+ native helper             native/       sees the screen, clicks, types, listens
+```
+
+## One task
+
+1. `Pilot.run` takes the words, finds a saved route with that name if there is one, and starts `Agent.run`.
+2. The helper takes a snapshot: a picture of the display, and a numbered list of the controls in the front window.
+3. The model answers with one `act` call that holds as many steps as it is sure of. This is where most of the speed
+   comes from: opening an app, a shortcut, the text and Return cost one answer instead of four.
+4. The agent carries out each step. Before each one it checks the blocked apps, password fields, card numbers and
+   whether the step needs a yes. A control that appears only after an earlier step is found by its name.
+5. The model gets a new snapshot and goes on, until it answers in words.
+
+If the person moves the mouse or presses a key, the helper reports it and the agent waits for Continue. New words during
+a task are added to it. Escape twice ends it, including a request that is still waiting for the model.
+
+## The parts
+
+* **`src/core`** has no Electron in it, so its tests run anywhere. `Computer` and `Person` in `agent.ts` are the two
+  doors to the outside; the tests put pretend ones there.
+* **`src/core/providers`** has one file for each format: OpenAI's Responses, chat completions, Anthropic's Messages and
+  Ollama. When a server refuses a feature, the provider leaves it out and tries again. Models without tool support
+  write their calls as text (`text-tools.ts`).
+* **`src/main`** owns all state. Windows draw what they are sent and report what was pressed.
+* **`src/ui`** is three pages with no framework: the bar (Asku's head and words), the overlay (his pointer and
+  drawings) and home (first steps and settings).
+* **`native`** has one program for each system, with the same [protocol](helper-protocol.md).
+
+## Choices worth knowing
+
+* The pages have no network access and no Node. They reach the main process only through the names listed in
+  `src/preload/preload.ts`.
+* The bar is a panel on a Mac, so it can take typing without making your app lose its place.
+* The glass is drawn, not blurred. A window that floats over everything cannot blur what is behind it without costing
+  speed on every frame.
+* On Windows, Asku's windows are hidden from screen capture so he does not see himself. Your own screenshots leave him
+  out too.

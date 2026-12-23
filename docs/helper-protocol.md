@@ -1,0 +1,92 @@
+# Native helper protocol
+
+Asku Pilot's app is written in TypeScript. Everything that touches the operating system goes through a small native
+program that the app starts and talks to: `native/mac/AskuHelper.swift` on macOS and `native/win/AskuHelper.cs` on
+Windows. Both speak the protocol on this page, so the rest of the app does not know which system it runs on.
+
+## Transport
+
+* One JSON object per line, UTF-8, `\n` terminated, on stdin and stdout. Logs go to stderr.
+* Request: `{"id": 7, "method": "click", "params": {...}}`
+* Reply: `{"id": 7, "result": {...}}` or `{"id": 7, "error": {"code": "not_found", "message": "..."}}`
+* Event (no id): `{"event": "user_input", "kind": "mouse"}`
+* Requests run one at a time in the order they arrive, except `ping`, `speech_start` and `speech_stop`, which are
+  answered at once. The helper exits when stdin closes, so it can never outlive the app.
+
+## Coordinates
+
+Every point and rectangle is in the system's global screen coordinates, origin at the top left of the main display:
+points on macOS, physical pixels on Windows (the helper is per-monitor DPI aware). A rectangle is `[x, y, w, h]`.
+
+## Error codes
+
+`permission` (the system has not allowed this), `not_found` (no such app, element or window), `blocked` (a password
+field), `stale` (the element id is too old or unknown, or the element is gone), `bad_request`, `failed`.
+
+## Methods
+
+| Method | Params | Result |
+|---|---|---|
+| `ping` | | `{version, platform}` where platform is `mac` or `win` |
+| `permissions` | `{request?: "screen" \| "control" \| "speech"}` | `{screen, control, speech}` each `granted`, `denied` or `unknown`. With `request`, first asks the system to show its prompt. Windows has no such prompts: `granted` |
+| `snapshot` | `{maxEdge, image, quality, elements, limit, excludePids}` | see below |
+| `element_at` | `{x, y}` | `{role, name, secure}` of the deepest element there, empty strings when unknown |
+| `click` | `{element?, x?, y?, button: "left"\|"right", count: 1\|2, restorePointer}` | `{method: "action"\|"pointer", x, y}` |
+| `drag` | `{fromX, fromY, toX, toY}` | `{}` |
+| `scroll` | `{x, y, dx, dy}` in lines, positive `dy` shows content further down | `{}` |
+| `type` | `{text, element?}` | `{}` |
+| `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
+| `open_app` | `{name}` | `{app}` the name that was opened |
+| `open_url` | `{url}` http, https or mailto only | `{}` |
+| `apps` | | `{apps: [{name, pid, front}]}` visible apps only |
+| `focus` | `{pid}` | `{}` brings that app to the front |
+| `speech_start` | `{locale}` | `{}` then `speech` events |
+| `speech_stop` | | `{}` |
+
+### `snapshot`
+
+Looks at the app the person is using: the frontmost app that is not in `excludePids`. `maxEdge` is the longest side of
+the picture in pixels, `quality` its JPEG quality from 0 to 1, `limit` the most elements to return.
+
+```json
+{
+  "app": "Mail", "pid": 412, "window": "New Message",
+  "display": [0, 0, 1512, 982],
+  "image": {"jpeg": "<base64>", "w": 1280, "h": 831},
+  "elements": [
+    {"id": 12, "role": "button", "name": "Send", "value": "", "rect": [120, 84, 40, 28], "focused": false, "enabled": true}
+  ],
+  "ms": {"image": 41, "elements": 60}
+}
+```
+
+* The picture covers the whole display that holds the app's window. The app's own windows (`excludePids`) are left out.
+* `elements` are the things a person could use or read in the focused window, plus open menus and dialogs: buttons,
+  links, text fields, check boxes, radio buttons, pop-up buttons, sliders, menu items, tabs, rows, cells and visible
+  text. Only what is visible on the display is listed, in reading order.
+* `role` is one of `button link textfield textarea checkbox radio popup slider menuitem menu tab row cell text image
+  other`. `value` is what a field or check box holds, cut at 200 characters (`on` or `off` for check boxes, radio buttons and tabs), and is always empty for password fields,
+  whose `role` is `password`.
+* `id` stays valid across snapshots until at least 800 newer ids have been given out, or its element is gone. Reading the elements may take at most about 700 ms; whatever was found by
+  then is returned.
+
+### Acting
+
+* `click` with an `element` first tries the system's own accessibility action (press, open, select), which leaves the
+  person's pointer alone. If that is not possible it clicks the middle of the element. With `restorePointer` the pointer
+  goes back to where it was.
+* `type` with an `element` focuses it first. It never types into a password field: error `blocked`.
+* `keys` names: `cmd ctrl alt shift win`, `enter tab esc space backspace delete up down left right home end pageup
+  pagedown f1` to `f12`, and single characters. On Windows `cmd` means `ctrl`. On macOS `win` means `cmd`.
+* Everything the helper sends is marked, so its own clicks and keys are never reported as the person's.
+
+## Events
+
+| Event | Fields | When |
+|---|---|---|
+| `user_input` | `{kind: "mouse" \| "click" \| "key", x, y}` | The person moved the mouse at least 24 units within 250 ms, clicked, scrolled (also `click`) or pressed a key other than Escape or a bare modifier. At most one of each kind every 200 ms |
+| `escape` | | The person pressed Escape (their own key press, not ours) |
+| `front` | `{app, pid}` | Another app came to the front |
+| `speech` | `{text, final}` | Words heard so far; `final` when a phrase is complete |
+| `speech_level` | `{level}` 0 to 1 | About ten times a second while listening |
+| `speech_error` | `{code, message}` | Listening stopped because of a problem |

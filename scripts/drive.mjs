@@ -1,0 +1,42 @@
+// Starts the built app with a throwaway profile and talks to its windows, for the checks in smoke.mjs and tasks.mjs.
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import electron from 'electron';
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function until(f, ms = 5000) { const end = Date.now() + ms; for (;;) { const v = await f(); if (v || Date.now() > end) return v; await sleep(40); } }
+let failed = 0;
+export const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${more ? `  (${more})` : ''}`); };
+
+export function startApp(settings) {
+  const port = 9300 + Math.floor(Math.random() * 600), profile = mkdtempSync(join(tmpdir(), 'asku-pilot-check-')), windows = {};
+  mkdirSync('smoke', { recursive: true });
+  if (settings) writeFileSync(join(profile, 'settings.json'), JSON.stringify(settings));
+  const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+  return {
+    pid: app.pid,
+  async open(page) {
+  for (let i = 0; i < 80; i++) {
+    const t = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((x) => x.url.endsWith(`/${page}.html`)), () => null);
+    if (t) {
+      const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => { ws.onopen = r; });
+      let n = 0; const waiting = new Map(), problems = [];
+      ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { waiting.get(d.id)?.(d.result); waiting.delete(d.id); } else if (d.method === 'Runtime.exceptionThrown') problems.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text); };
+      const send = (method, params = {}) => new Promise((r) => { const id = ++n; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
+      await send('Runtime.enable');
+      return windows[page] = { problems, run: async (e) => (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true })).result?.value, picture: async (name) => writeFileSync(`smoke/${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')) };
+    }
+    await sleep(250);
+  }
+  throw new Error(`The ${page} window never opened.`);
+  },
+    async end() {
+      for (const [n, w] of Object.entries(windows)) check(`no errors in ${n}`, !w.problems.length, w.problems.join(' | '));
+      app.kill(); await Promise.race([new Promise((r) => app.on('exit', r)), sleep(3000)]);
+      try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Windows may still hold a file */ }
+      console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0);
+    },
+  };
+}

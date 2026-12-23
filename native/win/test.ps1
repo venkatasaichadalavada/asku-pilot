@@ -1,0 +1,249 @@
+# Drives asku-helper.exe over stdin and stdout against a small test window and Notepad.
+# Needs a signed-in desktop, which GitHub's windows-latest runner has. Do not touch the mouse while it runs.
+# On a runner:  powershell -NoProfile -ExecutionPolicy Bypass -File native/win/test.ps1
+$ErrorActionPreference = 'Stop'
+
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$exe = Join-Path $here 'bin\asku-helper.exe'
+$work = Join-Path ([IO.Path]::GetTempPath()) ('asku-test-' + [Guid]::NewGuid().ToString('N'))
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$script:failed = 0
+$script:nextId = 1
+$script:events = @()
+$script:pending = $null
+$helper = $null
+$bench = $null
+
+function Check([string]$name, $ok, [string]$more = '') {
+    if ($more) { $more = "  ($more)" }
+    if ($ok) { Write-Host "pass  $name$more" }
+    else { $script:failed++; Write-Host "FAIL  $name$more" -ForegroundColor Red }
+}
+
+function Send-Line([string]$line) {
+    # Straight to the stream: the console's own encoding would spoil anything beyond ASCII.
+    $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($line + "`n")
+    $helper.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $helper.StandardInput.BaseStream.Flush()
+}
+
+# The next reply. Events that arrive in between are kept aside.
+function Read-Reply([int]$seconds = 12) {
+    $until = [Math]::Min($clock.Elapsed.TotalSeconds + $seconds, 58)
+    while ($true) {
+        if ($null -eq $script:pending) { $script:pending = $helper.StandardOutput.ReadLineAsync() }
+        $left = [int](($until - $clock.Elapsed.TotalSeconds) * 1000)
+        if ($left -le 0 -or -not $script:pending.Wait($left)) { throw 'The helper did not answer in time.' }
+        $line = $script:pending.Result
+        $script:pending = $null
+        if ($null -eq $line) { throw 'The helper ended too early.' }
+        $message = $line | ConvertFrom-Json
+        if ($message.PSObject.Properties['event']) { $script:events += $message } else { return $message }
+    }
+}
+
+function Call([string]$method, $params = @{}) {
+    $id = $script:nextId++
+    Send-Line (@{ id = $id; method = $method; params = $params } | ConvertTo-Json -Compress -Depth 6)
+    $reply = Read-Reply
+    if ($reply.id -ne $id) { throw "Reply $($reply.id) came for request $id ($method)." }
+    return $reply
+}
+
+function Code($reply) { if ($reply.PSObject.Properties['error']) { return $reply.error.code } else { return 'no error' } }
+function Failure($reply) { if ($reply.PSObject.Properties['error']) { return "$($reply.error.code): $($reply.error.message)" } else { return '' } }
+
+function Look([bool]$image = $false) {
+    $reply = Call 'snapshot' @{ maxEdge = 1280; image = $image; quality = 0.7; elements = $true; limit = 200; excludePids = @() }
+    if ($reply.PSObject.Properties['error']) { throw "snapshot: $(Failure $reply)" }
+    return $reply.result
+}
+
+function Find($snapshot, [string]$role, [string]$name = '') {
+    return $snapshot.elements | Where-Object { $_.role -eq $role -and $_.name -like "*$name*" } | Select-Object -First 1
+}
+
+function Summary($snapshot) {
+    return (($snapshot.elements | Select-Object -First 12 | ForEach-Object { "$($_.role) '$($_.name)'" }) -join ', ')
+}
+
+$benchSource = @'
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+static class Bench
+{
+    [STAThread]
+    static void Main()
+    {
+        Form f = new Form();
+        f.Text = "Asku Test Bench";
+        f.StartPosition = FormStartPosition.Manual;
+        f.Location = new Point(80, 60);
+        f.ClientSize = new Size(420, 300);
+        Label label = new Label(); label.Text = "Message"; label.SetBounds(20, 20, 80, 22);
+        TextBox box = new TextBox(); box.AccessibleName = "Message"; box.SetBounds(110, 18, 260, 24);
+        Label secretLabel = new Label(); secretLabel.Text = "Secret"; secretLabel.SetBounds(20, 60, 80, 22);
+        TextBox secret = new TextBox(); secret.AccessibleName = "Secret"; secret.UseSystemPasswordChar = true; secret.Text = "hunter2"; secret.SetBounds(110, 58, 260, 24);
+        Button press = new Button(); press.Text = "Press me"; press.SetBounds(20, 100, 120, 34);
+        CheckBox tick = new CheckBox(); tick.Text = "Remind me"; tick.SetBounds(160, 100, 140, 34);
+        Label state = new Label(); state.Text = "Waiting"; state.SetBounds(20, 150, 360, 22);
+        Panel pad = new Panel(); pad.BackColor = Color.SteelBlue; pad.SetBounds(20, 190, 360, 80);
+        int presses = 0, taps = 0;
+        press.Click += delegate { presses++; state.Text = "Pressed " + presses; };
+        pad.MouseClick += delegate(object s, MouseEventArgs e) { taps++; state.Text = "Tapped " + e.Button + " " + taps; };
+        f.Controls.AddRange(new Control[] { label, box, secretLabel, secret, press, tick, state, pad });
+        // Never left behind when the test itself is stopped.
+        Timer end = new Timer(); end.Interval = 90000; end.Tick += delegate { f.Close(); }; end.Start();
+        Application.Run(f);
+    }
+}
+'@
+
+try {
+    if (-not (Test-Path -LiteralPath $exe)) { throw "$exe is missing. Run build.ps1 first." }
+
+    # Built with the same compiler, so this works from Windows PowerShell and from PowerShell 7.
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    $benchFile = Join-Path $work 'bench.cs'
+    $benchExe = Join-Path $work 'asku-bench.exe'
+    [IO.File]::WriteAllText($benchFile, $benchSource)
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    & $csc /nologo /target:winexe "/out:$benchExe" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $benchFile
+    if ($LASTEXITCODE -ne 0) { throw 'The test window did not compile.' }
+
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $exe
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+    $helper = [Diagnostics.Process]::Start($info)
+
+    # ---- Basics
+    $r = Call 'ping'
+    Check 'ping' ($r.result.platform -eq 'win' -and $r.result.version) "version $($r.result.version)"
+    $r = Call 'permissions'
+    Check 'permissions' ($r.result.screen -eq 'granted' -and $r.result.control -eq 'granted' -and $r.result.speech -eq 'granted')
+
+    # ---- Test window
+    $bench = Start-Process -FilePath $benchExe -PassThru
+    $r = $null
+    for ($i = 0; $i -lt 50; $i++) {
+        Start-Sleep -Milliseconds 150
+        $r = Call 'focus' @{ pid = $bench.Id }
+        if (-not $r.PSObject.Properties['error']) { break }
+    }
+    Check 'focus' (-not $r.PSObject.Properties['error']) (Failure $r)
+    $r = Call 'apps'
+    $mine = $r.result.apps | Where-Object { $_.pid -eq $bench.Id }
+    Check 'apps lists the front app' ($mine -and $mine.front) "$(@($r.result.apps).Count) apps"
+
+    $s = Look $true
+    Check 'snapshot sees the front window' ($s.window -eq 'Asku Test Bench' -and $s.pid -eq $bench.Id) "$($s.app) / $($s.window)"
+    $jpeg = [Convert]::FromBase64String($s.image.jpeg)
+    Check 'snapshot takes a picture' ($jpeg.Length -gt 2000 -and $jpeg[0] -eq 0xFF -and $jpeg[1] -eq 0xD8 -and [Math]::Max($s.image.w, $s.image.h) -le 1280) "$($s.image.w)x$($s.image.h), $($jpeg.Length) bytes, $($s.ms.image) ms"
+    $field = Find $s 'textfield'
+    $button = Find $s 'button' 'Press me'
+    $secret = Find $s 'password'
+    Check 'snapshot finds the controls' ($field -and $button -and (Find $s 'checkbox' 'Remind')) "$(@($s.elements).Count) in $($s.ms.elements) ms: $(Summary $s)"
+    Check 'snapshot keeps to its time' ($s.ms.elements -le 900) "$($s.ms.elements) ms"
+    Check 'password field shows no value' ($secret -and $secret.value -eq '' -and ($s | ConvertTo-Json -Depth 6) -notmatch 'hunter2')
+    if (-not $field -or -not $button) { throw 'Without those controls the rest cannot run.' }
+
+    # ---- Typing
+    $text = 'Maya Ch' + [char]0x00E9 + 'n ' + [char]::ConvertFromUtf32(0x1F44B) + ' + 100%'
+    $r = Call 'type' @{ element = $field.id; text = $text }
+    $s = Look
+    Check 'type into a field' ((Find $s 'textfield').value -ceq $text) "$(Failure $r) got '$((Find $s 'textfield').value)'"
+    $r = Call 'key' @{ keys = 'ctrl+a' }
+    $r2 = Call 'type' @{ text = 'replaced' }
+    $s = Look
+    Check 'key ctrl+a, then type over it' ((Find $s 'textfield').value -ceq 'replaced') "$(Failure $r)$(Failure $r2) got '$((Find $s 'textfield').value)'"
+
+    # ---- Clicking. The button's id is from the first snapshot and must still work.
+    $r = Call 'click' @{ element = $button.id; button = 'left'; count = 1; restorePointer = $true }
+    Start-Sleep -Milliseconds 100
+    $s = Look
+    Check 'click a button by an earlier id' ((Find $s 'text' 'Pressed 1') -and $r.result.method -eq 'action') "$(Failure $r)$($r.result.method): $(Summary $s)"
+    $tick = Find $s 'checkbox' 'Remind'
+    if ($tick) { $r = Call 'click' @{ element = $tick.id; button = 'left'; count = 1; restorePointer = $true } }
+    $s = Look
+    Check 'tick a check box' ((Find $s 'checkbox' 'Remind').value -eq 'on') (Failure $r)
+
+    $box = (Find $s 'button' 'Press me').rect
+    # The blue pad starts 90 units below the button, so scale that distance by the button's own height.
+    $x = $box[0] + [int]($box[2] / 2); $y = $box[1] + [int]($box[3] * 130 / 34)
+    $r = Call 'click' @{ x = $x; y = $y; button = 'right'; count = 1; restorePointer = $true }
+    Start-Sleep -Milliseconds 100
+    $s = Look
+    Check 'click with the pointer' ((Find $s 'text' 'Tapped Right 1') -and $r.result.method -eq 'pointer') "$(Failure $r) $(Summary $s)"
+    $r = Call 'element_at' @{ x = $box[0] + [int]($box[2] / 2); y = $box[1] + [int]($box[3] / 2) }
+    Check 'element_at' ($r.result.role -eq 'button' -and $r.result.name -eq 'Press me' -and -not $r.result.secure) ($r.result | ConvertTo-Json -Compress)
+
+    # ---- Refusals
+    if ($secret) {
+        $r = Call 'type' @{ element = $secret.id; text = 'x' }
+        Check 'type into a password field is refused' ((Code $r) -eq 'blocked') (Code $r)
+        $r = Call 'click' @{ element = $secret.id; button = 'left'; count = 1; restorePointer = $true }
+        Start-Sleep -Milliseconds 100
+        $r = Call 'type' @{ text = 'x' }
+        Check 'type while a password field has the keyboard is refused' ((Code $r) -eq 'blocked') (Code $r)
+        $r = Call 'element_at' @{ x = $secret.rect[0] + 20; y = $secret.rect[1] + 8 }
+        Check 'element_at marks a password field' ($r.result.secure -and $r.result.role -eq 'password') ($r.result | ConvertTo-Json -Compress)
+    }
+    Send-Line 'this is not json'
+    Check 'broken line gives bad_request' ((Code (Read-Reply)) -eq 'bad_request')
+    Check 'unknown method gives bad_request' ((Code (Call 'dance')) -eq 'bad_request')
+    Check 'missing params give bad_request' ((Code (Call 'click' @{ button = 'left' })) -eq 'bad_request')
+    Check 'unknown key gives bad_request' ((Code (Call 'key' @{ keys = 'ctrl+banana' })) -eq 'bad_request')
+    Check 'other links give bad_request' ((Code (Call 'open_url' @{ url = 'file:///C:/Windows/win.ini' })) -eq 'bad_request')
+    Check 'unknown app gives not_found' ((Code (Call 'open_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
+    Check 'unknown element gives stale' ((Code (Call 'click' @{ element = 999999; button = 'left'; count = 1 })) -eq 'stale')
+
+    $bench.Kill(); [void]$bench.WaitForExit(3000)
+    Check 'element of a closed window gives stale' ((Code (Call 'click' @{ element = $button.id; button = 'left'; count = 1 })) -eq 'stale')
+
+    # ---- Notepad
+    $before = @(Get-Process -Name notepad -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $r = Call 'open_app' @{ name = 'Notepad' }
+    Check 'open_app' ($r.PSObject.Properties['result'] -and $r.result.app -like '*Notepad*') "$(Failure $r)$($r.result.app)"
+    Start-Sleep -Milliseconds 500
+    $s = Look
+    $page = Find $s 'textarea'
+    # Someone's own open document is never typed into.
+    if ($before.Count -gt 0) { Write-Host 'skip  typing in Notepad (it was already open)' }
+    elseif (-not $page) { Write-Host "skip  typing in Notepad (no text area in '$($s.window)': $(Summary $s))" }
+    else {
+        $r = Call 'type' @{ element = $page.id; text = "first line`nsecond line" }
+        $s = Look
+        $value = "$((Find $s 'textarea').value)" -replace "`r`n?", "`n"
+        Check 'type two lines in Notepad' ($value.TrimEnd() -ceq "first line`nsecond line") "$(Failure $r) got '$value'"
+    }
+    Get-Process -Name notepad -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force
+
+    # ---- Events
+    Check 'front events arrive' (@($script:events | Where-Object { $_.event -eq 'front' }).Count -gt 0)
+    $own = @($script:events | Where-Object { $_.event -eq 'user_input' -or $_.event -eq 'escape' })
+    if ($env:CI) { Check 'never reports its own input' ($own.Count -eq 0) "$($own.Count) events" }
+    elseif ($own.Count -gt 0) { Write-Host "note  $($own.Count) input events, fine if you touched the mouse or keyboard" }
+
+    # ---- End
+    $helper.StandardInput.Close()
+    $ended = $helper.WaitForExit(4000)
+    Check 'ends when stdin closes' ($ended -and $helper.ExitCode -eq 0) $(if ($ended) { "code $($helper.ExitCode)" } else { 'still running' })
+}
+catch {
+    Check 'the test ran to the end' $false "$($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+}
+finally {
+    foreach ($p in $helper, $bench) { if ($p -and -not $p.HasExited) { try { $p.Kill() } catch { } } }
+    Start-Sleep -Milliseconds 200
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$seconds = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
+if ($script:failed) { Write-Host "$($script:failed) failed, $seconds s" -ForegroundColor Red; exit 1 }
+Write-Host "all passed, $seconds s"
+exit 0

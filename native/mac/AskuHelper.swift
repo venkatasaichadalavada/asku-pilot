@@ -1,0 +1,709 @@
+// Asku Pilot's hands and eyes on macOS. See docs/helper-protocol.md for the contract.
+//
+// Threads: stdin is read on its own thread, requests run one at a time on `work`, and the main thread runs the
+// event loop that the event tap, workspace notices and speech need. Output lines are written under one lock.
+
+import AppKit
+import ApplicationServices
+import AVFoundation
+import Carbon.HIToolbox
+import ScreenCaptureKit
+import Speech
+
+let helperVersion = "1.0.0"
+/// Stamped on every event this helper sends, so its own clicks and keys are never taken for the person's.
+let ownMark: Int64 = 0x41534B55
+
+struct Failure: Error { let code: String, message: String }
+typealias JSON = [String: Any]
+
+// MARK: - Output
+
+enum Out {
+    private static let lock = NSLock()
+    static func line(_ object: JSON) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else { return }
+        lock.lock(); defer { lock.unlock() }
+        FileHandle.standardOutput.write(data + Data([10]))
+    }
+    static func event(_ name: String, _ fields: JSON = [:]) { line(fields.merging(["event": name]) { a, _ in a }) }
+}
+
+// MARK: - Accessibility tree
+
+extension AXUIElement {
+    func value(_ name: String) -> CFTypeRef? {
+        var out: CFTypeRef?
+        return AXUIElementCopyAttributeValue(self, name as CFString, &out) == .success ? out : nil
+    }
+    func string(_ name: String) -> String { (value(name) as? String) ?? "" }
+    func bool(_ name: String) -> Bool { (value(name) as? Bool) ?? false }
+    func element(_ name: String) -> AXUIElement? {
+        guard let v = value(name), CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
+    }
+    func elements(_ name: String) -> [AXUIElement] { (value(name) as? [AXUIElement]) ?? [] }
+    var actions: [String] {
+        var out: CFArray?
+        return AXUIElementCopyActionNames(self, &out) == .success ? (out as? [String] ?? []) : []
+    }
+    /// Several attributes in one round trip: each separate read is a message to the other app.
+    func values(_ names: [String]) -> [Any?] {
+        var out: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(self, names as CFArray, [], &out) == .success, let list = out as? [Any] else {
+            return names.map { _ in nil }
+        }
+        return list.map { v in
+            let ref = v as CFTypeRef
+            if CFGetTypeID(ref) == AXValueGetTypeID(), AXValueGetType(ref as! AXValue) == .axError { return nil }
+            return v is NSNull ? nil : v
+        }
+    }
+}
+
+func point(_ v: Any?) -> CGPoint? {
+    guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
+    var p = CGPoint.zero
+    return AXValueGetValue(v as! AXValue, .cgPoint, &p) ? p : nil
+}
+func size(_ v: Any?) -> CGSize? {
+    guard let v, CFGetTypeID(v as CFTypeRef) == AXValueGetTypeID() else { return nil }
+    var s = CGSize.zero
+    return AXValueGetValue(v as! AXValue, .cgSize, &s) ? s : nil
+}
+
+struct Item {
+    let ax: AXUIElement, role: String, name: String, value: String, rect: CGRect, focused: Bool, enabled: Bool
+}
+
+enum Tree {
+    static let attributes = [
+        kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute,
+        kAXPositionAttribute, kAXSizeAttribute, kAXEnabledAttribute, kAXFocusedAttribute, kAXHelpAttribute,
+        kAXPlaceholderValueAttribute, kAXChildrenAttribute, kAXVisibleChildrenAttribute, kAXTitleUIElementAttribute,
+    ]
+    static let roles: [String: String] = [
+        "AXButton": "button", "AXLink": "link", "AXTextField": "textfield", "AXTextArea": "textarea", "AXComboBox": "textfield",
+        "AXCheckBox": "checkbox", "AXSwitch": "checkbox", "AXRadioButton": "radio", "AXPopUpButton": "popup", "AXMenuButton": "popup",
+        "AXSlider": "slider", "AXIncrementor": "slider", "AXMenuItem": "menuitem", "AXMenuBarItem": "menu", "AXTab": "tab",
+        "AXRow": "row", "AXCell": "cell", "AXStaticText": "text", "AXHeading": "text", "AXImage": "image",
+        "AXDisclosureTriangle": "button", "AXColorWell": "button", "AXDockItem": "button",
+    ]
+
+    /// Walks what is visible in `roots`, breadth first so a slow page still yields its main controls in time.
+    static func collect(_ roots: [AXUIElement], within screen: CGRect, limit: Int, deadline: Date) -> [Item] {
+        var queue = roots.map { ($0, screen, 0) }, head = 0, found: [Item] = []
+        while head < queue.count, found.count < limit, Date() < deadline {
+            let (ax, clip, depth) = queue[head]; head += 1
+            let v = ax.values(attributes)
+            let axRole = v[0] as? String ?? "", subrole = v[1] as? String ?? ""
+            var rect = CGRect.null
+            if let p = point(v[5]), let s = size(v[6]) { rect = CGRect(origin: p, size: s) }
+            let visible = rect.isNull ? clip : rect.intersection(clip)
+            // Groups can report an empty frame while their children are fine, so only sized things are cut.
+            if !rect.isNull, rect.width > 1, rect.height > 1, visible.isNull || visible.width < 2 || visible.height < 2 { continue }
+
+            let children = (v[12] as? [AXUIElement]) ?? (v[11] as? [AXUIElement]) ?? []
+            let secure = subrole == "AXSecureTextField"
+            var role = secure ? "password" : roles[axRole]
+            if axRole == "AXRadioButton", subrole == "AXTabButton" { role = "tab" }
+
+            var name = [v[2], v[3], v[10], v[9]].compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
+            if name.isEmpty, let label = v[13], CFGetTypeID(label as CFTypeRef) == AXUIElementGetTypeID() {
+                let l = label as! AXUIElement
+                name = l.string(kAXValueAttribute).isEmpty ? l.string(kAXTitleAttribute) : l.string(kAXValueAttribute)
+            }
+            var held = secure ? "" : text(v[4])
+            if role == "text" { if !held.isEmpty { name = held }; held = "" }
+            if role == "checkbox" || role == "radio" || role == "tab" { held = (v[4] as? NSNumber)?.intValue == 1 ? "on" : "off" }
+
+            var descend = depth < 60
+            if let role, rect.width > 1, rect.height > 1, !visible.isNull {
+                if name.isEmpty, ["button", "link", "menuitem", "row", "cell", "popup"].contains(role) {
+                    name = words(under: children, deadline: deadline)
+                    // The words now stand for the whole control. Rows and cells may still hold controls of their own.
+                    if role != "row", role != "cell", !name.isEmpty { descend = false }
+                }
+                let useful = !(name.isEmpty && held.isEmpty) || ["textfield", "textarea", "password", "button", "checkbox", "radio", "slider", "popup"].contains(role)
+                if useful, !(role == "row" && name.isEmpty) {
+                    found.append(Item(ax: ax, role: role, name: String(name.prefix(120)), value: String(held.prefix(200)),
+                                      rect: visible, focused: v[8] as? Bool ?? false, enabled: v[7] as? Bool ?? true))
+                }
+            }
+            if descend {
+                let next = rect.isNull || rect.width <= 1 || rect.height <= 1 ? clip : visible
+                for c in children.prefix(400) { queue.append((c, next, depth + 1)) }
+            }
+        }
+        // Reading order: rows about 12 points tall, then left to right.
+        return found.sorted { a, b in
+            let ra = Int(a.rect.midY / 12), rb = Int(b.rect.midY / 12)
+            return ra == rb ? a.rect.minX < b.rect.minX : ra < rb
+        }
+    }
+
+    static func text(_ v: Any?) -> String {
+        if let s = v as? String { return s }
+        if let n = v as? NSNumber { return n.stringValue }
+        return ""
+    }
+    /// The first words inside a control that has no name of its own, such as a web button wrapping a label.
+    static func words(under children: [AXUIElement], deadline: Date) -> String {
+        var queue = children, out: [String] = [], steps = 0
+        while !queue.isEmpty, steps < 14, out.count < 4, Date() < deadline {
+            let e = queue.removeFirst(); steps += 1
+            let v = e.values([kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXChildrenAttribute, kAXSubroleAttribute])
+            if v[5] as? String == "AXSecureTextField" { continue }
+            let t = [v[0] as? String == "AXStaticText" ? text(v[1]) : "", v[2] as? String ?? "", v[3] as? String ?? ""].first { !$0.isEmpty } ?? ""
+            if !t.isEmpty { out.append(t.trimmingCharacters(in: .whitespacesAndNewlines)) } else { queue += (v[4] as? [AXUIElement]) ?? [] }
+        }
+        return out.joined(separator: " ")
+    }
+}
+
+// MARK: - The app being used
+
+final class Front {
+    static let shared = Front()
+    private let lock = NSLock()
+    private var last: NSRunningApplication?
+    private var excluded: Set<pid_t> = []
+    /// Chromium and Electron apps build their accessibility tree only once asked.
+    private var woken: Set<pid_t> = []
+
+    func start() {
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            Front.shared.note(app)
+            Out.event("front", ["app": app.localizedName ?? "", "pid": Int(app.processIdentifier)])
+        }
+        if let app = NSWorkspace.shared.frontmostApplication { note(app) }
+    }
+    private func note(_ app: NSRunningApplication) {
+        lock.lock(); defer { lock.unlock() }
+        if !excluded.contains(app.processIdentifier) { last = app }
+    }
+    func exclude(_ pids: [pid_t]) { lock.lock(); excluded = Set(pids); lock.unlock() }
+
+    func current() throws -> NSRunningApplication {
+        lock.lock(); defer { lock.unlock() }
+        if let app = NSWorkspace.shared.frontmostApplication, !excluded.contains(app.processIdentifier) { last = app }
+        if let app = last, !app.isTerminated, !excluded.contains(app.processIdentifier) { return app }
+        // Our own window is in front and nothing was noted yet: take the app that owns the topmost normal window.
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [JSON] ?? []
+        for w in list where w[kCGWindowLayer as String] as? Int == 0 {
+            if let pid = w[kCGWindowOwnerPID as String] as? pid_t, !excluded.contains(pid), let app = NSRunningApplication(processIdentifier: pid) { last = app; return app }
+        }
+        throw Failure(code: "not_found", message: "No app is open.")
+    }
+    func wake(_ app: NSRunningApplication, _ ax: AXUIElement) {
+        let pid = app.processIdentifier
+        guard !woken.contains(pid) else { return }
+        woken.insert(pid)
+        AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        let id = app.bundleIdentifier?.lowercased() ?? ""
+        if ["chrome", "chromium", "brave", "edgemac", "vivaldi", "thebrowser", "opera"].contains(where: id.contains) {
+            AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
+        usleep(150_000)
+    }
+}
+
+// MARK: - Permissions
+
+enum Allowed {
+    static func state(_ ok: Bool) -> String { ok ? "granted" : "denied" }
+    static var speech: String {
+        let mic = AVCaptureDevice.authorizationStatus(for: .audio), rec = SFSpeechRecognizer.authorizationStatus()
+        if mic == .authorized, rec == .authorized { return "granted" }
+        if mic == .denied || mic == .restricted || rec == .denied || rec == .restricted { return "denied" }
+        return "unknown"
+    }
+    static func all() -> JSON { ["screen": state(CGPreflightScreenCaptureAccess()), "control": state(AXIsProcessTrusted()), "speech": speech] }
+    static func ask(_ what: String) throws {
+        switch what {
+        case "screen": CGRequestScreenCaptureAccess()
+        case "control": _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        case "speech":
+            // Asking without a usage text in the host's Info.plist ends the process, so a bare command line run is refused.
+            guard hostExplainsSpeech else { throw Failure(code: "permission", message: "This copy of the app cannot ask for the microphone.") }
+            let done = DispatchSemaphore(value: 0)
+            AVCaptureDevice.requestAccess(for: .audio) { _ in SFSpeechRecognizer.requestAuthorization { _ in done.signal() } }
+            _ = done.wait(timeout: .now() + 60)
+        default: throw Failure(code: "bad_request", message: "Unknown permission.")
+        }
+    }
+    /// The app passes this flag when its own bundle carries the microphone and speech texts.
+    static let hostExplainsSpeech = CommandLine.arguments.contains("--speech")
+    static func needControl() throws {
+        if !AXIsProcessTrusted() { throw Failure(code: "permission", message: "Accessibility is off for Asku Pilot.") }
+    }
+}
+
+// MARK: - Seeing
+
+final class Eyes {
+    private var items: [Int: Item] = [:]
+    private var nextID = 1
+
+    func item(_ id: Int) throws -> Item {
+        guard let i = items[id] else { throw Failure(code: "stale", message: "Element \(id) is from an older look at the screen.") }
+        return i
+    }
+    /// Where the element is now; it may have moved since the snapshot.
+    func place(_ id: Int) throws -> CGRect {
+        let i = try item(id), v = i.ax.values([kAXPositionAttribute, kAXSizeAttribute])
+        guard let p = point(v[0]), let s = size(v[1]) else { throw Failure(code: "stale", message: "Element \(id) is gone.") }
+        let now = CGRect(origin: p, size: s)
+        let shown = now.intersection(display(holding: now))
+        return shown.isNull ? now : shown
+    }
+
+    func snapshot(_ p: JSON) throws -> JSON {
+        let pids = (p["excludePids"] as? [Int] ?? []).map { pid_t($0) }
+        Front.shared.exclude(pids)
+        let app = try Front.shared.current(), pid = app.processIdentifier
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.6)
+        var window: AXUIElement?, bounds = CGDisplayBounds(CGMainDisplayID())
+        if AXIsProcessTrusted() {
+            Front.shared.wake(app, axApp)
+            window = axApp.element(kAXFocusedWindowAttribute) ?? axApp.element(kAXMainWindowAttribute) ?? axApp.elements(kAXWindowsAttribute).first
+        }
+        if let w = window, let o = point(w.value(kAXPositionAttribute)), let s = size(w.value(kAXSizeAttribute)) { bounds = display(holding: CGRect(origin: o, size: s)) }
+
+        var out: JSON = ["app": app.localizedName ?? "", "pid": Int(pid), "window": window?.string(kAXTitleAttribute) ?? "", "display": rect(bounds)]
+        var ms: JSON = [:]
+
+        // The picture and the elements come from different places, so they are read side by side.
+        let shot = DispatchGroup()
+        nonisolated(unsafe) var picture: Result<JSON, Failure>?
+        if p["image"] as? Bool ?? true {
+            shot.enter()
+            let t = Date(), edge = p["maxEdge"] as? Int ?? 1280, quality = p["quality"] as? Double ?? 0.7
+            Task.detached {
+                do { picture = .success(try await Eyes.capture(bounds, excluding: pids, maxEdge: edge, quality: quality)) }
+                catch let f as Failure { picture = .failure(f) }
+                catch { picture = .failure(Failure(code: "failed", message: error.localizedDescription)) }
+                ms["image"] = Int(-t.timeIntervalSinceNow * 1000)
+                shot.leave()
+            }
+        }
+        if p["elements"] as? Bool ?? true, AXIsProcessTrusted() {
+            let t = Date(), limit = p["limit"] as? Int ?? 180
+            var roots = [AXUIElement]()
+            if let w = window { roots.append(w) }
+            // An open menu is a child of the app or of its menu bar, not of the window.
+            roots += axApp.elements(kAXChildrenAttribute).filter { $0.string(kAXRoleAttribute) == "AXMenu" }
+            if let bar = axApp.element(kAXMenuBarAttribute) { roots.append(bar) }
+            let found = Tree.collect(roots, within: bounds, limit: limit, deadline: t.addingTimeInterval(0.7))
+            // Several steps may be planned from one look, so recent ids live on; only old ones are let go.
+            let oldest = nextID - 800
+            if items.count > 1200 { items = items.filter { $0.key >= oldest } }
+            out["elements"] = found.map { i -> JSON in
+                let id = nextID; nextID += 1; items[id] = i
+                return ["id": id, "role": i.role, "name": i.name, "value": i.value, "rect": rect(i.rect), "focused": i.focused, "enabled": i.enabled]
+            }
+            let took = Int(-t.timeIntervalSinceNow * 1000)
+            shot.wait(); ms["elements"] = took
+        } else { out["elements"] = [JSON]() }
+        shot.wait()
+        switch picture {
+        case .success(let i): out["image"] = i
+        case .failure(let f): throw f
+        case nil: break
+        }
+        out["ms"] = ms
+        return out
+    }
+
+    static func capture(_ bounds: CGRect, excluding pids: [pid_t], maxEdge: Int, quality: Double) async throws -> JSON {
+        guard CGPreflightScreenCaptureAccess() else { throw Failure(code: "permission", message: "Screen recording is off for Asku Pilot.") }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.frame == bounds }) ?? content.displays.first else { throw Failure(code: "failed", message: "No display.") }
+        let own = content.applications.filter { pids.contains($0.processID) }
+        let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+        let config = SCStreamConfiguration(), scale = min(1, Double(maxEdge) / max(bounds.width, bounds.height) / Double(filter.pointPixelScale))
+        config.width = Int(bounds.width * Double(filter.pointPixelScale) * scale)
+        config.height = Int(bounds.height * Double(filter.pointPixelScale) * scale)
+        config.showsCursor = false
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else { throw Failure(code: "failed", message: "Could not encode the picture.") }
+        return ["jpeg": jpeg.base64EncodedString(), "w": image.width, "h": image.height]
+    }
+
+    func at(_ x: Double, _ y: Double) -> JSON {
+        var out: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(x), Float(y), &out) == .success, let hit = out else { return ["role": "", "name": "", "secure": false] }
+        // The deepest element is often an unnamed picture or label inside the control, so look a few steps up.
+        var e: AXUIElement? = hit
+        for _ in 0..<4 {
+            guard let c = e else { break }
+            let role = Tree.roles[c.string(kAXRoleAttribute)] ?? "other", secure = c.string(kAXSubroleAttribute) == "AXSecureTextField"
+            let name = [c.string(kAXTitleAttribute), c.string(kAXDescriptionAttribute)].first { !$0.isEmpty } ?? (role == "text" ? c.string(kAXValueAttribute) : Tree.words(under: c.elements(kAXChildrenAttribute), deadline: Date().addingTimeInterval(0.15)))
+            if secure || (role != "other" && role != "image" && !name.isEmpty) { return ["role": secure ? "password" : role, "name": String(name.prefix(120)), "secure": secure] }
+            e = c.element(kAXParentAttribute)
+        }
+        return ["role": Tree.roles[hit.string(kAXRoleAttribute)] ?? "other", "name": "", "secure": false]
+    }
+}
+
+func rect(_ r: CGRect) -> [Int] { [r.minX, r.minY, r.width, r.height].map { Int($0.rounded()) } }
+func display(holding r: CGRect) -> CGRect {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 16), n: UInt32 = 0
+    CGGetActiveDisplayList(16, &ids, &n)
+    let all = ids.prefix(Int(n)).map { CGDisplayBounds($0) }
+    func area(_ d: CGRect) -> CGFloat { let i = d.intersection(r); return i.isNull ? 0 : i.width * i.height }
+    let best = all.max { area($0) < area($1) } ?? CGDisplayBounds(CGMainDisplayID())
+    return area(best) > 0 ? best : CGDisplayBounds(CGMainDisplayID())
+}
+
+// MARK: - Acting
+
+final class Hands {
+    let eyes: Eyes
+    private let source = CGEventSource(stateID: .privateState)
+    init(_ eyes: Eyes) { self.eyes = eyes }
+
+    private func post(_ e: CGEvent?) { e?.setIntegerValueField(.eventSourceUserData, value: ownMark); e?.post(tap: .cghidEventTap) }
+
+    func click(_ p: JSON) throws -> JSON {
+        try Allowed.needControl()
+        let right = p["button"] as? String == "right", count = p["count"] as? Int ?? 1
+        var at = CGPoint(x: p["x"] as? Double ?? 0, y: p["y"] as? Double ?? 0)
+        if let id = p["element"] as? Int {
+            let item = try eyes.item(id), r = try eyes.place(id)
+            at = CGPoint(x: r.midX, y: r.midY)
+            if count == 1, act(on: item.ax, role: item.role, right: right) { return ["method": "action", "x": at.x, "y": at.y] }
+        } else if p["x"] == nil || p["y"] == nil { throw Failure(code: "bad_request", message: "click needs an element or a point.") }
+        pointer(at, right: right, count: count, restore: p["restorePointer"] as? Bool ?? true)
+        return ["method": "pointer", "x": at.x, "y": at.y]
+    }
+
+    private func act(on ax: AXUIElement, role: String, right: Bool) -> Bool {
+        let can = ax.actions
+        if right { return can.contains(kAXShowMenuAction) && AXUIElementPerformAction(ax, kAXShowMenuAction as CFString) == .success }
+        // A text field wants the caret, not a press. Setting focus is enough and keeps the pointer still.
+        if ["textfield", "textarea", "password"].contains(role) {
+            AXUIElementSetAttributeValue(ax, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            return ax.bool(kAXFocusedAttribute)
+        }
+        guard ["button", "link", "checkbox", "radio", "popup", "menuitem", "menu", "tab"].contains(role), can.contains(kAXPressAction) else { return false }
+        // An app that opens a menu or a dialog while handling the press answers late; the press still went through.
+        let r = AXUIElementPerformAction(ax, kAXPressAction as CFString)
+        return r == .success || r == .cannotComplete
+    }
+
+    func pointer(_ at: CGPoint, right: Bool = false, count: Int = 1, restore: Bool) {
+        let before = CGEvent(source: nil)?.location ?? at
+        post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)); usleep(12_000)
+        for n in 1...max(1, count) {
+            for type in right ? [CGEventType.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
+                let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: right ? .right : .left)
+                e?.setIntegerValueField(.mouseEventClickState, value: Int64(n)); post(e); usleep(14_000)
+            }
+        }
+        if restore, !right { usleep(25_000); post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: before, mouseButton: .left)) }
+    }
+
+    func drag(_ p: JSON) throws {
+        try Allowed.needControl()
+        guard let a = p["fromX"] as? Double, let b = p["fromY"] as? Double, let c = p["toX"] as? Double, let d = p["toY"] as? Double else { throw Failure(code: "bad_request", message: "drag needs two points.") }
+        let from = CGPoint(x: a, y: b), to = CGPoint(x: c, y: d)
+        func send(_ t: CGEventType, _ at: CGPoint) { post(CGEvent(mouseEventSource: source, mouseType: t, mouseCursorPosition: at, mouseButton: .left)) }
+        send(.mouseMoved, from); usleep(20_000); send(.leftMouseDown, from); usleep(60_000)
+        for i in 1...16 { let k = Double(i) / 16; send(.leftMouseDragged, CGPoint(x: a + (c - a) * k, y: b + (d - b) * k)); usleep(9_000) }
+        usleep(60_000); send(.leftMouseUp, to)
+    }
+
+    func scroll(_ p: JSON) throws {
+        try Allowed.needControl()
+        let at = CGPoint(x: p["x"] as? Double ?? 0, y: p["y"] as? Double ?? 0), dy = p["dy"] as? Double ?? 0, dx = p["dx"] as? Double ?? 0
+        let before = CGEvent(source: nil)?.location ?? at
+        post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)); usleep(10_000)
+        let steps = 6
+        for _ in 0..<steps {
+            post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: Int32(-dy * 16 / Double(steps)), wheel2: Int32(-dx * 16 / Double(steps)), wheel3: 0)); usleep(8_000)
+        }
+        usleep(30_000); post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: before, mouseButton: .left))
+    }
+
+    func type(_ p: JSON) throws {
+        try Allowed.needControl()
+        guard let text = p["text"] as? String else { throw Failure(code: "bad_request", message: "type needs text.") }
+        let app = AXUIElementCreateApplication(try Front.shared.current().processIdentifier)
+        if let id = p["element"] as? Int {
+            let item = try eyes.item(id)
+            if item.role == "password" { throw Failure(code: "blocked", message: "That is a password field.") }
+            if !act(on: item.ax, role: item.role, right: false) { let r = try eyes.place(id); pointer(CGPoint(x: r.midX, y: r.midY), restore: true) }
+            usleep(40_000)
+        }
+        let focus = app.element(kAXFocusedUIElementAttribute)
+        if focus?.string(kAXSubroleAttribute) == "AXSecureTextField" || IsSecureEventInputEnabled() { throw Failure(code: "blocked", message: "A password field has the keyboard.") }
+        // Unicode in short runs: long ones are dropped by some apps. New lines go as Return so editors and forms react.
+        for (i, line) in text.components(separatedBy: "\n").enumerated() {
+            if i > 0 { press(36, []) ; usleep(12_000) }
+            var rest = Substring(line)
+            while !rest.isEmpty {
+                let run = Array(String(rest.prefix(16)).utf16); rest = rest.dropFirst(16)
+                for down in [true, false] {
+                    let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                    e?.flags = []; e?.keyboardSetUnicodeString(stringLength: run.count, unicodeString: run); post(e)
+                }
+                usleep(6_000)
+            }
+        }
+        // Keys travel through the window server, a press through accessibility: without this the press could overtake them.
+        usleep(45_000)
+    }
+
+    static let codes: [String: CGKeyCode] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+        "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33,
+        "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "`": 50,
+        "enter": 36, "return": 36, "tab": 48, "space": 49, "backspace": 51, "esc": 53, "escape": 53, "delete": 117, "home": 115, "end": 119,
+        "pageup": 116, "pagedown": 121, "left": 123, "right": 124, "down": 125, "up": 126,
+        "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
+    ]
+    static let modifiers: [String: CGEventFlags] = ["cmd": .maskCommand, "command": .maskCommand, "win": .maskCommand, "ctrl": .maskControl, "control": .maskControl, "alt": .maskAlternate, "option": .maskAlternate, "shift": .maskShift]
+
+    func key(_ p: JSON) throws {
+        try Allowed.needControl()
+        guard var keys = (p["keys"] as? String)?.lowercased(), !keys.isEmpty else { throw Failure(code: "bad_request", message: "key needs keys.") }
+        if keys.hasSuffix("++") { keys = String(keys.dropLast(2)) + "+shift+=" } else if keys == "+" { keys = "shift+=" }
+        var flags: CGEventFlags = [], code: CGKeyCode?
+        for part in keys.split(separator: "+").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if let m = Hands.modifiers[part] { flags.insert(m) } else if let c = Hands.codes[part] { code = c } else { throw Failure(code: "bad_request", message: "Unknown key \(part).") }
+        }
+        guard let code else { throw Failure(code: "bad_request", message: "No key in \(keys).") }
+        press(code, flags)
+        usleep(30_000)
+    }
+    private func press(_ code: CGKeyCode, _ flags: CGEventFlags) {
+        var f = flags
+        if (123...126).contains(code) { f.insert([.maskNumericPad, .maskSecondaryFn]) }
+        for down in [true, false] { let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down); e?.flags = f; post(e); usleep(10_000) }
+    }
+
+    func open(app name: String) throws -> JSON {
+        let wanted = name.lowercased().replacingOccurrences(of: ".app", with: "").trimmingCharacters(in: .whitespaces)
+        guard !wanted.isEmpty else { throw Failure(code: "bad_request", message: "open_app needs a name.") }
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        if let app = running.first(where: { $0.localizedName?.lowercased() == wanted }) ?? running.first(where: { $0.localizedName?.lowercased().contains(wanted) ?? false }), let url = app.bundleURL {
+            return try launch(url)
+        }
+        var best: (Int, URL)?
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for dir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", home + "/Applications", "/System/Library/CoreServices"] {
+            for f in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] {
+                let path = dir + "/" + f
+                var apps = f.hasSuffix(".app") ? [path] : []
+                if apps.isEmpty, dir.hasSuffix("/Applications") { apps = ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).filter { $0.hasSuffix(".app") }.map { path + "/" + $0 } }
+                for a in apps {
+                    let url = URL(fileURLWithPath: a), shown = FileManager.default.displayName(atPath: a).lowercased().replacingOccurrences(of: ".app", with: "")
+                    let file = url.deletingPathExtension().lastPathComponent.lowercased()
+                    let score = shown == wanted || file == wanted ? 3 : shown.hasPrefix(wanted) || file.hasPrefix(wanted) ? 2 : shown.contains(wanted) || file.contains(wanted) ? 1 : 0
+                    if score > (best?.0 ?? 0) { best = (score, url) }
+                }
+            }
+        }
+        guard let url = best?.1 else { throw Failure(code: "not_found", message: "No app called \(name) on this computer.") }
+        return try launch(url)
+    }
+    private func launch(_ url: URL) throws -> JSON {
+        let done = DispatchSemaphore(value: 0), config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        nonisolated(unsafe) var opened: NSRunningApplication?, problem: Error?
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { a, e in opened = a; problem = e; done.signal() }
+        _ = done.wait(timeout: .now() + 12)
+        if let problem { throw Failure(code: "failed", message: problem.localizedDescription) }
+        // Ready once it is in front and has a window, or after three seconds.
+        if let app = opened {
+            let ax = AXUIElementCreateApplication(app.processIdentifier), end = Date().addingTimeInterval(3)
+            while Date() < end, !(app.isActive && app.isFinishedLaunching && ax.value(kAXFocusedWindowAttribute) != nil) { usleep(40_000) }
+        }
+        return ["app": opened?.localizedName ?? url.deletingPathExtension().lastPathComponent]
+    }
+    func open(url text: String) throws {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { throw Failure(code: "bad_request", message: "Only web and mail links can be opened.") }
+        guard NSWorkspace.shared.open(url) else { throw Failure(code: "failed", message: "That link would not open.") }
+        usleep(400_000)
+    }
+    func focus(_ pid: pid_t) throws {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { throw Failure(code: "not_found", message: "That app is closed.") }
+        app.activate(options: [])
+        let end = Date().addingTimeInterval(0.5)
+        while Date() < end, !app.isActive { usleep(15_000) }
+    }
+    func apps() -> [JSON] {
+        let front = (try? Front.shared.current().processIdentifier) ?? 0
+        return NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            .map { ["name": $0.localizedName ?? "", "pid": Int($0.processIdentifier), "front": $0.processIdentifier == front] }
+    }
+}
+
+// MARK: - The person's own mouse and keys
+
+final class Watch {
+    private var tap: CFMachPort?
+    private var lastSent: [String: Date] = [:], trail: (Date, CGPoint)?
+
+    /// Listening only: the tap can never change or hold back what the person does.
+    func start() {
+        guard tap == nil, AXIsProcessTrusted() else { return }
+        let types: [CGEventType] = [.mouseMoved, .leftMouseDown, .rightMouseDown, .leftMouseDragged, .scrollWheel, .keyDown]
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, me in
+            Unmanaged<Watch>.fromOpaque(me!).takeUnretainedValue().saw(type, event)
+            return Unmanaged.passUnretained(event)
+        }, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        guard let tap else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+    private func saw(_ type: CGEventType, _ event: CGEvent) {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let tap { CGEvent.tapEnable(tap: tap, enable: true) }; return }
+        guard event.getIntegerValueField(.eventSourceUserData) != ownMark else { return }
+        switch type {
+        case .keyDown:
+            if event.getIntegerValueField(.keyboardEventKeycode) == 53 { Out.event("escape") } else { send("key", event.location) }
+        case .mouseMoved, .leftMouseDragged:
+            // A nudge of the desk is not a takeover: it takes a real movement in a short time.
+            let now = Date(), at = event.location
+            guard let (since, from) = trail, now.timeIntervalSince(since) < 0.25 else { trail = (now, at); return }
+            if hypot(at.x - from.x, at.y - from.y) >= 24 { trail = nil; send("mouse", at) }
+        default: send("click", event.location)
+        }
+    }
+    private func send(_ kind: String, _ at: CGPoint) {
+        let now = Date()
+        if let l = lastSent[kind], now.timeIntervalSince(l) < 0.2 { return }
+        lastSent[kind] = now
+        Out.event("user_input", ["kind": kind, "x": Int(at.x), "y": Int(at.y)])
+    }
+}
+
+// MARK: - Listening
+
+final class Ears {
+    private var engine: AVAudioEngine?, request: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?, turn = 0, words = "", quiet: Timer?, lastLevel = Date.distantPast
+
+    func start(_ locale: String) {
+        stop()
+        guard Allowed.speech == "granted" else { return Out.event("speech_error", ["code": "permission", "message": "The microphone or speech recognition is off for Asku Pilot."]) }
+        let r = SFSpeechRecognizer(locale: Locale(identifier: locale)) ?? SFSpeechRecognizer()
+        guard let r, r.isAvailable else { return Out.event("speech_error", ["code": "failed", "message": "Speech recognition is not available for this language."]) }
+        recognizer = r
+        let e = AVAudioEngine(), format = e.inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { return Out.event("speech_error", ["code": "failed", "message": "No microphone was found."]) }
+        e.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            guard let self else { return }
+            self.request?.append(buffer)
+            self.level(buffer)
+        }
+        listen(r)
+        do { try e.start(); engine = e } catch { Out.event("speech_error", ["code": "failed", "message": error.localizedDescription]); stop() }
+    }
+    private func listen(_ r: SFSpeechRecognizer) {
+        turn += 1; words = ""
+        let mine = turn, q = SFSpeechAudioBufferRecognitionRequest()
+        q.shouldReportPartialResults = true
+        // Speech stays on this Mac whenever the language allows it.
+        q.requiresOnDeviceRecognition = r.supportsOnDeviceRecognition
+        request = q
+        task = r.recognitionTask(with: q) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self, self.turn == mine else { return }
+                if let t = result?.bestTranscription.formattedString, !t.isEmpty, t != self.words {
+                    self.words = t
+                    Out.event("speech", ["text": t, "final": false])
+                    self.quiet?.invalidate()
+                    self.quiet = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: false) { [weak self] _ in self?.phraseDone() }
+                }
+                if result?.isFinal == true || error != nil { self.phraseDone() }
+            }
+        }
+    }
+    /// A pause ends the phrase; listening goes on with a fresh request so the next one starts clean.
+    private func phraseDone() {
+        quiet?.invalidate(); quiet = nil
+        if !words.isEmpty { Out.event("speech", ["text": words, "final": true]) }
+        request?.endAudio(); task?.cancel()
+        if engine != nil, let r = recognizer { listen(r) }
+    }
+    func stop() {
+        quiet?.invalidate(); quiet = nil; turn += 1
+        engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil
+        request?.endAudio(); request = nil; task?.cancel(); task = nil; words = ""
+    }
+    private func level(_ b: AVAudioPCMBuffer) {
+        guard Date().timeIntervalSince(lastLevel) > 0.09, let d = b.floatChannelData?[0], b.frameLength > 0 else { return }
+        lastLevel = Date()
+        var sum: Float = 0
+        for i in 0..<Int(b.frameLength) { sum += d[i] * d[i] }
+        let db = 20 * log10(max(1e-6, (sum / Float(b.frameLength)).squareRoot()))
+        Out.event("speech_level", ["level": Double(max(0, min(1, (db + 55) / 45)))])
+    }
+}
+
+// MARK: - Requests
+
+final class Server {
+    let eyes = Eyes(), watch = Watch(), ears = Ears()
+    lazy var hands = Hands(eyes)
+    private let work = DispatchQueue(label: "asku.work", qos: .userInteractive)
+
+    func start() {
+        Front.shared.start(); watch.start()
+        Thread.detachNewThread {
+            while let line = readLine(strippingNewline: true) { if !line.isEmpty { self.take(line) } }
+            exit(0)   // the app is gone
+        }
+    }
+    private func take(_ line: String) {
+        guard let r = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? JSON, let id = r["id"] as? Int, let method = r["method"] as? String else {
+            return Out.line(["id": 0, "error": ["code": "bad_request", "message": "Not a request."]])
+        }
+        let p = r["params"] as? JSON ?? [:]
+        switch method {
+        case "ping": Out.line(["id": id, "result": ["version": helperVersion, "platform": "mac"]])
+        case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US") }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
+        default: work.async { self.answer(id, method, p) }
+        }
+    }
+    private func answer(_ id: Int, _ method: String, _ p: JSON) {
+        do { Out.line(["id": id, "result": try run(method, p)]) }
+        catch let f as Failure { Out.line(["id": id, "error": ["code": f.code, "message": f.message]]) }
+        catch { Out.line(["id": id, "error": ["code": "failed", "message": error.localizedDescription]]) }
+    }
+    private func run(_ method: String, _ p: JSON) throws -> JSON {
+        switch method {
+        case "permissions":
+            if let what = p["request"] as? String { try Allowed.ask(what) }
+            DispatchQueue.main.async { self.watch.start() }   // the person may have just allowed it
+            return Allowed.all()
+        case "snapshot": return try eyes.snapshot(p)
+        case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
+        case "click": return try hands.click(p)
+        case "drag": try hands.drag(p); return [:]
+        case "scroll": try hands.scroll(p); return [:]
+        case "type": try hands.type(p); return [:]
+        case "key": try hands.key(p); return [:]
+        case "open_app": return try hands.open(app: p["name"] as? String ?? "")
+        case "open_url": try hands.open(url: p["url"] as? String ?? ""); return [:]
+        case "apps": return ["apps": hands.apps()]
+        case "focus": try hands.focus(pid_t(p["pid"] as? Int ?? 0)); return [:]
+        default: throw Failure(code: "bad_request", message: "Unknown method \(method).")
+        }
+    }
+}
+
+setvbuf(stdout, nil, _IONBF, 0)
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+let server = Server()
+server.start()
+app.run()

@@ -1,0 +1,10 @@
+body{background:transparent;--say:var(--lime)}
+#cursor{position:fixed;left:0;top:0;width:34px;z-index:3;opacity:0;transition:transform .2s cubic-bezier(.3,.05,.15,1),opacity .15s;pointer-events:none}#cursor.on{opacity:1}
+#cursor svg{display:block;width:34px;filter:drop-shadow(0 3px 5px #00000066)}#cursor path{fill:var(--lime);stroke:#0e0e0e;stroke-width:2.6;stroke-linejoin:round}#cursor .fold{fill:#9fca12}
+#cursor.tap svg{animation:tap .22s;transform-origin:4px 4px}@keyframes tap{50%{transform:scale(.76)}}
+.ring{position:fixed;border:3.5px solid var(--say);border-radius:12px;box-shadow:0 0 0 1.5px #0e0e0e,inset 0 0 0 1.5px #0e0e0e;animation:drop var(--settle)}.ring.circle{border-radius:50%}
+.note{position:fixed;max-width:380px;padding:13px 20px 14px;border-radius:20px;background:var(--say);color:#0e0e0e;font-size:22px;line-height:1.28;letter-spacing:-.01em;box-shadow:0 10px 30px #00000059;animation:drop var(--settle);user-select:text}
+.note.writing span::after{content:"";display:inline-block;width:14px;height:14px;border-radius:7px;background:#0e0e0e;margin-left:7px;vertical-align:-1px}
+.note button{position:absolute;left:-9px;top:-9px;width:26px;height:26px;border-radius:13px;background:#0e0e0e;color:#fff;display:grid;place-items:center}.note button svg{width:13px}
+#ink{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}#ink path{fill:none;stroke:var(--say);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 2;stroke-dashoffset:1.05;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);transition:stroke-dashoffset .45s cubic-bezier(.4,0,.2,1)}
+#ink.on path{stroke-dashoffset:0}#ink .tip{transition-delay:.38s!important}

@@ -1,0 +1,118 @@
+import type { Guard, Step, ToolSpec } from './types.ts';
+
+const n = (description: string) => ({ type: 'number', description }), s = (description: string) => ({ type: 'string', description });
+
+export const tools: ToolSpec[] = [
+  {
+    name: 'act',
+    description: 'Do one or more things on the computer, in order. Put every step you are already sure of in ONE call: it is much faster. You get the new screen back.',
+    parameters: {
+      type: 'object',
+      properties: {
+        say: s('What you are doing, for the person watching. Two to five words, such as "Opening the calendar".'),
+        steps: {
+          type: 'array', minItems: 1, maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              do: { type: 'string', enum: ['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'key', 'open_app', 'open_url', 'wait', 'wait_for'] },
+              id: { type: 'integer', description: 'The number of a listed control. The best way to choose what to click or type into.' },
+              name: s('The words on a control that is not on screen yet, such as a menu item that appears after the step before. For open_app: the app.'),
+              x: n('Only when the thing has no number'), y: n('Goes with x'), to_x: n('drag: where it ends'), to_y: n('drag: where it ends'),
+              text: s('type: the text. open_url: the address. wait_for: words to wait for'),
+              enter: { type: 'boolean', description: 'type: press Return afterwards' },
+              keys: s('key: such as cmd+s, enter, esc, tab, down'),
+              dy: n('scroll: lines, positive for further down (10 is most of a screen)'), dx: n('scroll sideways'), seconds: n('wait or wait_for: at most 10'),
+            },
+            required: ['do'],
+          },
+        },
+      },
+      required: ['say', 'steps'],
+    },
+  },
+  {
+    name: 'ask_approval',
+    description: 'Ask for a yes before anything that sends, posts, deletes, pays, installs or changes a system setting. Call it when everything is ready and only the last press is left, and show exactly what will happen. After a yes, press the button right away.',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: ['send', 'delete', 'pay', 'system', 'install'] },
+        title: s('A short question, such as "Send this to Maya Chen?"'), detail: s('Who or what it goes to, or what it costs'),
+        preview: s('The full message, or the exact list of what will be deleted or bought'),
+      },
+      required: ['kind', 'title', 'preview'],
+    },
+  },
+  {
+    name: 'ask_user',
+    description: 'Ask the person one short question when you truly cannot go on without the answer. Never ask what you can see or find yourself.',
+    parameters: { type: 'object', properties: { question: s('The question'), choices: { type: 'array', items: { type: 'string' }, maxItems: 4 } }, required: ['question'] },
+  },
+  {
+    name: 'draw',
+    description: 'Write and draw on top of the screen to show the person how to do something themselves, or to point something out. Use it for "how do I" and "show me" instead of clicking. Drawing nothing clears it.',
+    parameters: {
+      type: 'object',
+      properties: {
+        marks: {
+          type: 'array', maxItems: 8,
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['note', 'box', 'circle', 'arrow'] }, text: s('note: one or two short sentences'),
+              id: { type: 'integer', description: 'The listed control this is about' }, x: n('note: where it starts. arrow: where it starts'), y: n('Goes with x'),
+              to_x: n('arrow: what it points at, if that has no number'), to_y: n('Goes with to_x'), w: n('box or circle without a number: its width'), h: n('and height'),
+            },
+            required: ['kind'],
+          },
+        },
+        color: s('A color for the marks if the person asked for one, such as pink or #ffc4dd'),
+      },
+      required: ['marks'],
+    },
+  },
+  {
+    name: 'remember',
+    description: 'Keep one lasting fact about how this person likes things done, for later tasks. Only what they told you or clearly prefer. Never passwords, codes or card numbers.',
+    parameters: { type: 'object', properties: { fact: s('One short sentence') }, required: ['fact'] },
+  },
+];
+
+const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
+const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
+
+/** Reads steps leniently: models leave out wrappers, use other names for a thing and send numbers as text. */
+export function readSteps(args: Record<string, unknown>): { steps: Step[]; problem?: string } {
+  let list: unknown = args.steps ?? args.actions ?? (args.do ? [args] : undefined);
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { /* reported below */ } }
+  if (list && !Array.isArray(list)) list = [list];
+  if (!Array.isArray(list) || !list.length) return { steps: [], problem: 'steps is missing. Send {"say": "...", "steps": [{"do": "click", "id": 12}]}.' };
+  const steps: Step[] = [];
+  for (const raw of list.slice(0, 20)) {
+    if (!raw || typeof raw !== 'object') return { steps, problem: 'Each step must be an object with "do".' };
+    const r = raw as Record<string, unknown>;
+    let kind = String(r.do ?? r.action ?? r.type ?? '').toLowerCase().replace(/[ -]/g, '_');
+    kind = aliases[kind] ?? kind;
+    if (!kinds.has(kind)) return { steps, problem: `"${kind}" is not something you can do. Use: ${[...kinds].join(', ')}.` };
+    const step: Step = { do: kind as Step['do'] };
+    for (const k of ['id', 'x', 'y', 'to_x', 'to_y', 'dy', 'dx', 'seconds'] as const) {
+      const v = r[k] ?? (k === 'id' ? r.element ?? r.element_id : undefined);
+      if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))) step[k] = Number(v);
+    }
+    for (const k of ['name', 'text', 'keys'] as const) if (typeof r[k] === 'string') step[k] = r[k];
+    if (step.do === 'key') step.keys ??= typeof r.key === 'string' ? r.key : step.text;
+    if (step.do === 'open_app') step.name ??= typeof r.app === 'string' ? r.app : step.text;
+    if (step.do === 'open_url') step.text ??= typeof r.url === 'string' ? r.url : step.name;
+    if (r.enter === true || r.enter === 'true') step.enter = true;
+    const need = (step.do === 'type' || step.do === 'open_url' || step.do === 'wait_for') && step.text === undefined ? 'text'
+      : step.do === 'key' && !step.keys ? 'keys' : step.do === 'open_app' && !step.name ? 'name'
+      : (step.do.endsWith('click')) && step.id === undefined && !step.name && (step.x === undefined || step.y === undefined) ? 'id, name, or x and y'
+      : step.do === 'drag' && (step.to_x === undefined || step.to_y === undefined) ? 'to_x and to_y' : '';
+    if (need) return { steps, problem: `The ${step.do} step needs ${need}.` };
+    steps.push(step);
+  }
+  return { steps };
+}
+
+export const guards: Guard[] = ['send', 'delete', 'pay', 'system', 'install'];

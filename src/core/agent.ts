@@ -1,0 +1,381 @@
+import { costOf, pointScale } from './models.ts';
+import { ProviderProblem } from './providers/http.ts';
+import { guardFor, guardNames, hasCardNumber, isBlockedApp } from './safety.ts';
+import { Space, describe, findByName, middle } from './screen.ts';
+import { guards, readSteps, tools } from './tools.ts';
+import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, Turn } from './types.ts';
+
+/** What the agent needs from the computer. The app gives it the native helper; tests give it a pretend one. */
+export interface Computer {
+  look(o: { image: boolean }): Promise<Snapshot>;
+  at(x: number, y: number): Promise<{ role: string; name: string; secure: boolean }>;
+  /** Moves Asku's own pointer there first, so the person can follow. */
+  point(x: number, y: number): Promise<void>;
+  click(o: { element?: number; x?: number; y?: number; button: 'left' | 'right'; count: 1 | 2 }): Promise<void>;
+  drag(from: [number, number], to: [number, number]): Promise<void>;
+  scroll(x: number, y: number, dx: number, dy: number): Promise<void>;
+  type(text: string, element?: number): Promise<void>;
+  key(keys: string): Promise<void>;
+  openApp(name: string): Promise<string>;
+  openUrl(url: string): Promise<void>;
+}
+
+/** How the agent talks to the person. */
+export interface Person {
+  status(text: string): void;
+  saying(text: string): void;
+  approve(a: Approval, signal: AbortSignal): Promise<{ yes: boolean; words: string }>;
+  ask(question: string, choices: string[], signal: AbortSignal): Promise<string>;
+  draw(marks: Mark[], color: string | undefined): void;
+  remember(fact: string): void;
+  keepGoing(steps: number, signal: AbortSignal): Promise<boolean>;
+}
+
+export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number }
+
+export interface Outcome {
+  outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((done, stop) => {
+  if (signal?.aborted) return stop(signal.reason);
+  const t = setTimeout(done, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); stop(signal.reason); }, { once: true });
+});
+
+class StepProblem extends Error {}
+
+export class Agent {
+  private readonly computer: Computer;
+  private readonly person: Person;
+  private turns: Turn[] = [];
+  private stopper: AbortController | null = null;
+  private added: string[] = [];
+  private held: { wait: Promise<void>; go: () => void } | null = null;
+  private pass: { guard: Guard; until: number } | null = null;
+  private drafting = false;
+
+  constructor(computer: Computer, person: Person) { this.computer = computer; this.person = person; }
+
+  get running(): boolean { return this.stopper !== null; }
+  get paused(): boolean { return this.held !== null; }
+
+  stop(): void { this.stopper?.abort(new Error('stopped')); this.resume(); }
+
+  /** Something said or typed while the task is running. It is read before the next step. */
+  add(words: string): void { this.added.push(words); this.resume(); }
+
+  /** The person took the mouse or keyboard: nothing more happens until they hand it back. */
+  pause(): void {
+    if (!this.running || this.held) return;
+    let go = () => {};
+    const wait = new Promise<void>((r) => { go = r; });
+    this.held = { wait, go };
+  }
+  resume(): void { const h = this.held; this.held = null; h?.go(); }
+
+  /** Starts a new conversation. */
+  forget(): void { this.turns = []; }
+
+  async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
+    if (this.running) throw new Error('already running');
+    const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
+    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false;
+    const steps: LogStep[] = [];
+    let input = 0, output = 0, billed = 0;
+    const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
+      ({ outcome, reply, steps, ms: Date.now() - started, input, output, cost: costOf(model, billed, output), problem });
+    try {
+      this.person.status('Looking at the screen');
+      let shot = await this.look(rules), space = new Space(shot, scale);
+      this.trim();
+      this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
+
+      let before = '', same = 0, nudged = false;
+      for (let round = 1; ; round++) {
+        await this.gate(signal);
+        if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
+        this.keepLastPictures(2);
+        const reply = await provider.complete({ system, turns: this.turns, tools, signal, onText: (t) => this.person.saying(t) });
+        input += reply.usage.input; output += reply.usage.output;
+        billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
+        signal.throwIfAborted();
+        this.turns.push({ role: 'assistant', text: reply.text, calls: reply.calls, raw: reply.raw });
+
+        if (!reply.calls.length) {
+          if (this.added.length) { this.turns.push({ role: 'user', text: this.takeAdded() }); continue; }
+          if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
+          return end('done', reply.text.trim() || 'Done.');
+        }
+
+        const results: { id: string; name: string; text: string }[] = [];
+        let acted = false;
+        for (const call of reply.calls) {
+          await this.gate(signal);
+          const r = await this.use(call, { space, shot, rules, signal, steps });
+          acted ||= r.acted;
+          results.push({ id: call.id, name: call.name, text: r.text });
+        }
+        let image: Snapshot['image'];
+        if (acted) {
+          const next = await this.look(rules);
+          shot = next; space = new Space(shot, scale); image = shot.image;
+          const now = describe(shot, space), did = JSON.stringify(reply.calls.map((c) => c.args));
+          same = now === before.slice(before.indexOf('\n\n') + 2) && did === before.slice(0, before.indexOf('\n\n')) ? same + 1 : 0;
+          before = `${did}\n\n${now}`;
+          const last = results.at(-1)!;
+          last.text += `\n\n[The screen now]\n${now}`;
+          if (same >= 2) last.text += '\n\nYou have done this three times and nothing changed. Try a different way, or say what is in the way.';
+        }
+        if (this.added.length) results.at(-1)!.text += `\n\n${this.takeAdded()}`;
+        this.turns.push({ role: 'results', results, image });
+      }
+    } catch (e) {
+      if (signal.aborted) return end('stopped', '');
+      if (e instanceof ProviderProblem) return end('failed', e.message, e);
+      return end('failed', e instanceof Error ? e.message : 'Something went wrong.');
+    } finally {
+      this.closeOpenCalls();
+      this.stopper = null; this.resume();
+    }
+  }
+
+  private takeAdded(): string { const words = this.added.join('\n'); this.added = []; return `[The person adds, while you work: ${words}]`; }
+
+  private async gate(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    while (this.held) { await this.held.wait; signal.throwIfAborted(); }
+  }
+
+  private async look(rules: Rules): Promise<Snapshot> {
+    const shot = await this.computer.look({ image: true });
+    if (!isBlockedApp(shot.app, rules.blockedApps)) return shot;
+    // Not even a picture of a blocked app leaves the computer.
+    return { ...shot, window: '', image: undefined, elements: [] };
+  }
+
+  private async use(call: ToolCall, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal; steps: LogStep[] }): Promise<{ text: string; acted: boolean }> {
+    const a = call.args, t = Date.now();
+    switch (call.name) {
+      case 'act': {
+        const { steps, problem } = readSteps(a);
+        if (problem && !steps.length) return { text: problem, acted: false };
+        const say = String(a.say ?? '').trim() || 'Working';
+        this.person.status(say.replace(/[.…]+$/, ''));
+        const done: string[] = [];
+        let failed = '';
+        for (const [i, step] of steps.entries()) {
+          await this.gate(c.signal);
+          try { await this.step(step, c); done.push(name(step)); }
+          catch (e) {
+            if (c.signal.aborted) throw e;
+            failed = `Step ${i + 1} (${name(step)}) did not work: ${e instanceof Error ? e.message : e}${i + 1 < steps.length ? ` The ${steps.length - i - 1} after it were not done.` : ''}`;
+            break;
+          }
+        }
+        c.steps.push({ text: say, ms: Date.now() - t });
+        return { text: [done.length ? `Did: ${done.join(', ')}.` : '', failed || problem || ''].filter(Boolean).join(' '), acted: done.length > 0 || !!failed };
+      }
+      case 'ask_approval': {
+        const guard = guards.includes(a.kind as Guard) ? (a.kind as Guard) : 'send';
+        const r = await this.approve({ guard, title: String(a.title || guardNames[guard]), detail: String(a.detail ?? ''), preview: String(a.preview ?? '') }, c.signal);
+        c.steps.push({ text: r.yes ? 'You said yes' : 'You said no', ms: Date.now() - t });
+        return { text: r.yes ? 'Yes. Do it now.' : `No.${r.words ? ` They said: "${r.words}"` : ' Leave it as it is and finish.'}`, acted: false };
+      }
+      case 'ask_user': {
+        const answer = await this.person.ask(String(a.question ?? 'What should I do?'), Array.isArray(a.choices) ? a.choices.map(String).slice(0, 4) : [], c.signal);
+        // They may have changed the screen while answering, so look again.
+        return { text: `They answered: "${answer}"`, acted: true };
+      }
+      case 'draw': {
+        const list = Array.isArray(a.marks) ? (a.marks as Record<string, unknown>[]) : [];
+        const marks = list.map((m) => toMark(m, c)).filter((m): m is Mark => m !== null);
+        this.person.draw(marks, typeof a.color === 'string' ? a.color : undefined);
+        c.steps.push({ text: marks.length ? 'Drew on the screen' : 'Cleared the screen', ms: Date.now() - t });
+        return { text: marks.length ? 'It is on their screen and stays until they close it. If that answers them, finish with one short sentence.' : 'Cleared.', acted: false };
+      }
+      case 'remember': {
+        const fact = String(a.fact ?? '').trim().slice(0, 200);
+        if (fact && !hasCardNumber(fact) && !/password|passcode|\bpin\b/i.test(fact)) this.person.remember(fact);
+        return { text: 'Kept.', acted: false };
+      }
+      default: return { text: `There is no tool called ${call.name}. Use: ${tools.map((x) => x.name).join(', ')}.`, acted: false };
+    }
+  }
+
+  private async approve(a: Approval, signal: AbortSignal): Promise<{ yes: boolean; words: string }> {
+    const r = await this.person.approve(a, signal);
+    signal.throwIfAborted();
+    this.pass = r.yes ? { guard: a.guard, until: Date.now() + 90_000 } : null;
+    return r;
+  }
+
+  /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
+  private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
+    const guard = guardFor(step, { app: c.shot.app, window: c.shot.window, element, drafting: this.drafting });
+    if (!guard || !(c.rules.askFor[guard] || guard === 'pay')) return;
+    if (this.pass?.guard === guard && Date.now() < this.pass.until) { this.pass = null; return; }
+    const what = element?.name ? `Press “${element.name}” in ${c.shot.app}` : step.do === 'key' ? `Press ${step.keys} in ${c.shot.app}` : `Do this in ${c.shot.app}`;
+    const r = await this.approve({ guard, title: guardNames[guard], detail: what, preview: step.do === 'type' ? step.text ?? '' : '' }, c.signal);
+    this.pass = null;
+    if (!r.yes) throw new StepProblem(`the person said no.${r.words ? ` They said: "${r.words}"` : ''} Leave it as it is.`);
+  }
+
+  private async step(step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
+    const pc = this.computer;
+    if (step.do !== 'open_app' && step.do !== 'open_url' && step.do !== 'wait' && isBlockedApp(c.shot.app, c.rules.blockedApps)) throw new StepProblem(`${c.shot.app} is off limits. The person must do that part.`);
+    switch (step.do) {
+      case 'click': case 'double_click': case 'right_click': case 'type': {
+        const target = await this.target(step, c);
+        if (step.do === 'type') {
+          if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
+          if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
+          if (target?.at) await pc.point(...target.at);
+          if (target && target.id === undefined && target.at) await pc.click({ x: target.at[0], y: target.at[1], button: 'left', count: 1 });
+          if (/\n./.test(step.text ?? '')) await this.check({ do: 'type', text: step.text }, undefined, c);
+          // The words go in before the yes, so the person approves what is really there.
+          await pc.type(step.text ?? '', target?.id);
+          this.drafting = true;
+          if (step.enter) { await this.check(step, undefined, c); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
+          return;
+        }
+        if (!target?.at) throw new StepProblem('nothing to click there.');
+        await pc.point(...target.at);
+        await this.check(step, target, c);
+        await this.gate(c.signal);
+        await pc.click({ ...(target.id !== undefined ? { element: target.id } : { x: target.at[0], y: target.at[1] }), button: step.do === 'right_click' ? 'right' : 'left', count: step.do === 'double_click' ? 2 : 1 });
+        await sleep(target.role === 'textfield' || target.role === 'textarea' ? 40 : 170, c.signal);
+        return;
+      }
+      case 'key': {
+        await this.check(step, undefined, c);
+        await pc.key(step.keys!);
+        if (/enter|return/i.test(step.keys!)) this.drafting = false;
+        await sleep(/enter|return|cmd|ctrl|win/i.test(step.keys!) ? 160 : 30, c.signal);
+        return;
+      }
+      case 'drag': {
+        const from = await this.target(step, c), to = c.space.toScreen(step.to_x!, step.to_y!);
+        if (!from?.at) throw new StepProblem('nothing to drag there.');
+        await pc.point(...from.at); await pc.drag(from.at, to); await sleep(120, c.signal);
+        return;
+      }
+      case 'scroll': {
+        const t = await this.target(step, c), at = t?.at ?? middle(c.shot.elements.find((e) => e.focused)?.rect ?? c.shot.display).map(Math.round) as [number, number];
+        await pc.scroll(at[0], at[1], step.dx ?? 0, step.dy ?? 10); await sleep(120, c.signal);
+        return;
+      }
+      case 'open_app': {
+        if (isBlockedApp(step.name!, c.rules.blockedApps)) throw new StepProblem(`${step.name} is off limits.`);
+        await pc.openApp(step.name!);
+        c.shot = await this.computer.look({ image: false });   // later steps in this list act in the new app
+        return;
+      }
+      case 'open_url': {
+        const url = /^(https?:|mailto:)/i.test(step.text!) ? step.text! : `https://${step.text}`;
+        await pc.openUrl(url); await this.settle(c.signal);
+        c.shot = await this.computer.look({ image: false });
+        return;
+      }
+      case 'wait': return sleep(Math.min(10, Math.max(0, step.seconds ?? 1)) * 1000, c.signal);
+      case 'wait_for': {
+        const until = Date.now() + Math.min(10, step.seconds ?? 6) * 1000;
+        while (Date.now() < until) {
+          const s = await pc.look({ image: false });
+          if (s.window.toLowerCase().includes(step.text!.toLowerCase()) || findByName(s.elements, step.text!)) return;
+          await sleep(200, c.signal);
+        }
+        throw new StepProblem(`“${step.text}” did not appear.`);
+      }
+    }
+  }
+
+  /** Finds what a step is about: a listed control, a named one that may still be appearing, or a point. */
+  private async target(step: Step, c: { space: Space; shot: Snapshot; signal: AbortSignal }): Promise<{ id?: number; at?: [number, number]; role: string; name: string } | undefined> {
+    const of = (e: ScreenElement) => ({ id: e.id, at: middle(e.rect).map(Math.round) as [number, number], role: e.role, name: e.name });
+    if (step.id !== undefined) {
+      const e = c.shot.elements.find((x) => x.id === step.id);
+      if (e) return of(e);
+      if (!step.name && step.x === undefined) throw new StepProblem(`there is no control ${step.id} on the screen now.`);
+    }
+    if (step.name && step.do !== 'open_app') {
+      const until = Date.now() + 2500;
+      do {
+        const s = await this.computer.look({ image: false }), e = findByName(s.elements, step.name);
+        if (e) { c.shot = s; return of(e); }
+        await sleep(120, c.signal);
+      } while (Date.now() < until);
+      if (step.x === undefined) throw new StepProblem(`nothing named “${step.name}” is on the screen.`);
+    }
+    if (step.x !== undefined && step.y !== undefined) {
+      const at = c.space.toScreen(step.x, step.y), under = await this.computer.at(...at);
+      return { at, role: under.secure ? 'password' : under.role, name: under.name };
+    }
+    return undefined;
+  }
+
+  /** Waits for a page or window to stop changing, at most four seconds. */
+  private async settle(signal: AbortSignal): Promise<void> {
+    const until = Date.now() + 4000;
+    let last = -1, calm = 0;
+    while (Date.now() < until && calm < 2) {
+      await sleep(250, signal);
+      const n = (await this.computer.look({ image: false })).elements.length;
+      calm = n === last && n > 4 ? calm + 1 : 0; last = n;
+    }
+  }
+
+  /** Old pictures cost time and say nothing new; the lists of controls stay until the conversation is trimmed. */
+  private keepLastPictures(count: number): void {
+    let left = count;
+    for (let i = this.turns.length - 1; i >= 0; i--) {
+      const t = this.turns[i]!;
+      if (t.role === 'assistant' || !t.image) continue;
+      if (left-- <= 0) delete t.image;
+    }
+    // Lists of controls from further back are shortened for the same reason.
+    this.turns.slice(0, -6).forEach((t) => {
+      if (t.role === 'results') for (const r of t.results) r.text = r.text.replace(/\n\n\[The screen now\][\s\S]*$/, '');
+      else if (t.role === 'user') t.text = t.text.replace(/\n\n\[The screen right now[\s\S]*$/, '');
+    });
+  }
+  /** Keeps the last few exchanges of the conversation, always starting at something the person said. */
+  private trim(): void {
+    if (this.turns.length <= 40) return;
+    const cut = this.turns.findIndex((t, i) => i >= this.turns.length - 30 && t.role === 'user');
+    this.turns = cut > 0 ? this.turns.slice(cut) : [];
+  }
+  /** After a stop, every call still needs a result or the provider refuses the conversation. */
+  private closeOpenCalls(): void {
+    const last = this.turns.at(-1);
+    if (last?.role === 'assistant' && last.calls.length) this.turns.push({ role: 'results', results: last.calls.map((c) => ({ id: c.id, name: c.name, text: 'Stopped by the person.' })) });
+  }
+}
+
+function name(s: Step): string {
+  return [s.do, s.id ?? s.name ?? (s.x !== undefined ? `${s.x},${s.y}` : ''), s.keys ?? ''].filter((x) => x !== '').join(' ');
+}
+
+function toMark(m: Record<string, unknown>, c: { space: Space; shot: Snapshot }): Mark | null {
+  const e = c.shot.elements.find((x) => x.id === Number(m.id)), num = (v: unknown) => (v === undefined || v === null || !Number.isFinite(Number(v)) ? undefined : Number(v));
+  const x = num(m.x), y = num(m.y), at = x !== undefined && y !== undefined ? c.space.toScreen(x, y) : undefined;
+  switch (m.kind) {
+    case 'note': {
+      const text = String(m.text ?? '').slice(0, 300);
+      if (!text) return null;
+      return { kind: 'note', text, from: at, rect: e?.rect };
+    }
+    case 'box': case 'circle': {
+      if (e) return { kind: m.kind, rect: e.rect };
+      const w = num(m.w), h = num(m.h);
+      if (!at || !w || !h) return null;
+      const far = c.space.toScreen(x! + w, y! + h);
+      return { kind: m.kind, rect: [at[0], at[1], far[0] - at[0], far[1] - at[1]] as Rect };
+    }
+    case 'arrow': {
+      const tx = num(m.to_x), ty = num(m.to_y), to = e ? (middle(e.rect).map(Math.round) as [number, number]) : tx !== undefined && ty !== undefined ? c.space.toScreen(tx, ty) : undefined;
+      return to ? { kind: 'arrow', to, from: at, rect: e?.rect } : null;
+    }
+    default: return null;
+  }
+}

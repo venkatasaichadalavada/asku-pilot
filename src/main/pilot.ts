@@ -1,0 +1,219 @@
+import { screen, type BrowserWindow } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { Agent, type Computer, type Person } from '../core/agent.ts';
+import { systemPrompt } from '../core/prompt.ts';
+import { ProviderProblem, connect } from '../core/providers/index.ts';
+import type { Provider, Snapshot } from '../core/types.ts';
+import { findRoute, restingBar, type BarState } from '../core/state.ts';
+import type { Helper } from './helper.ts';
+import type { Store } from './store.ts';
+import { isMac, toDip } from './windows.ts';
+
+const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 230, wait: 150 }, fast: { ms: 110, wait: 0 } };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const yes = /^(yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|approve|confirm|please do|correct|haan|avunu)\b/i, no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
+
+/** Joins the agent, the helper and the windows: what the person says goes in, what they see comes out. */
+export class Pilot {
+  state: BarState = structuredClone(restingBar);
+  private readonly agent: Agent;
+  private readonly helper: Helper;
+  private readonly store: Store;
+  private readonly bar: BrowserWindow;
+  private readonly overlay: BrowserWindow;
+  private provider: { key: string; it: Provider } | null = null;
+  private task = '';
+  private typing = false;
+  private startedAt = 0;
+  private hideCursor: NodeJS.Timeout | null = null;
+  private settleApproval: ((r: { yes: boolean; words: string }) => void) | null = null;
+  private settleQuestion: ((answer: string) => void) | null = null;
+  private settleMore: ((go: boolean) => void) | null = null;
+  onDone: () => void = () => {};
+
+  constructor(helper: Helper, store: Store, bar: BrowserWindow, overlay: BrowserWindow) {
+    this.helper = helper; this.store = store; this.bar = bar; this.overlay = overlay;
+    this.agent = new Agent(this.computer(), this.person());
+    let lastEscape = 0;
+    helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
+    helper.on('user_input', (e) => this.touched(e));
+    helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
+    helper.on('speech_level', (e) => this.send(this.bar, 'bar:level', e.level));
+    helper.on('speech_error', (e) => { this.set({ listening: false, heard: '' }); if (!this.agent.running) this.set({ mode: 'problem', problem: { title: 'I can’t hear you', text: String(e.message), page: 'Voice' } }); });
+  }
+
+  // What the person does
+
+  /** Words typed or spoken. What they mean depends on what Asku is waiting for. */
+  submit(words: string): void {
+    const text = words.trim();
+    if (!text) return;
+    if (this.settleApproval) return this.answerApproval(yes.test(text) && text.split(/\s+/).length <= 4, text);
+    if (this.settleQuestion) return this.answerQuestion(text);
+    if (this.agent.running) {
+      if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
+      if (this.settleMore) this.more(true);
+      this.agent.add(text); this.set({ mode: 'work', status: 'Got it, adding that' });
+      return;
+    }
+    if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
+    void this.run(text);
+  }
+  answerApproval(ok: boolean, words = ''): void {
+    const s = this.settleApproval;
+    // "Make it shorter" is neither yes nor no: it goes back to the model as a no with words.
+    this.settleApproval = null; this.set({ mode: 'work', approval: null, status: ok ? 'On it' : 'Leaving it' });
+    s?.({ yes: ok, words: ok || no.test(words) && words.split(/\s+/).length < 3 ? '' : words });
+  }
+  answerQuestion(text: string): void { const s = this.settleQuestion; this.settleQuestion = null; this.set({ mode: 'work', question: '', choices: [], status: 'Thanks' }); s?.(text); }
+  more(go: boolean): void { const s = this.settleMore; this.settleMore = null; s?.(go); }
+  resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
+  stop(): void {
+    this.mic(false);
+    if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar) }); }
+    this.agent.stop();
+    this.settleApproval?.({ yes: false, words: '' }); this.settleQuestion?.(''); this.settleMore?.(false);
+    this.settleApproval = this.settleQuestion = this.settleMore = null;
+  }
+  mic(on = !this.state.listening): void {
+    if (on === this.state.listening) return;
+    this.set({ listening: on, heard: '' });
+    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language } : {}).catch(() => {});
+  }
+  setTyping(on: boolean): void { this.typing = on; }
+  clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
+
+  private heard(text: string, final: boolean): void {
+    if (!this.state.listening) return;
+    this.set({ heard: text });
+    if (final) { this.set({ heard: '' }); this.submit(text); }
+  }
+
+  /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
+  private touched(e: { kind: string; x: number; y: number }): void {
+    if (!this.agent.running || this.agent.paused || this.state.mode !== 'work' || Date.now() - this.startedAt < 700) return;
+    if (e.kind === 'key' && this.bar.isFocused()) return;
+    const p = toDip(e.x, e.y), b = this.bar.getBounds();
+    if (p.x >= b.x - 20 && p.x <= b.x + b.width + 20 && p.y >= b.y - 40 && p.y <= b.y + 170) return;
+    this.agent.pause();
+    this.set({ mode: 'paused', status: 'You have control' });
+  }
+
+  // A task
+
+  private async run(words: string): Promise<void> {
+    const s = this.store.settings, route = findRoute(s.routes, words);
+    this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
+    const front = this.releaseKeyboard();
+    let result;
+    try {
+      const c = { provider: s.provider, model: s.model, key: this.store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined }, id = JSON.stringify(c);
+      if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
+      await front;
+      const system = systemPrompt({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory });
+      const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
+      result = await this.agent.run(task, this.provider.it, s.model, system, { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: 60 });
+    } catch (e) {
+      result = { outcome: 'failed' as const, reply: e instanceof Error ? e.message : 'Something went wrong.', steps: [], ms: 0, input: 0, output: 0, cost: null, problem: e instanceof ProviderProblem ? e : undefined };
+    }
+    this.settleApproval = this.settleQuestion = this.settleMore = null;
+    this.cursor(null);
+    if (result.steps.length || result.outcome !== 'stopped') {
+      this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: s.model, input: result.input, output: result.output, cost: s.provider === 'ollama' ? 0 : result.cost });
+      this.onDone();
+    }
+    const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: s.provider === 'ollama' ? 0 : result.cost };
+    if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, s.provider) } });
+    else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
+    else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
+  }
+  /** The words and steps of the last task, for saving it as a route. */
+  lastTask(): { task: string; hints: string[] } { return { task: this.task, hints: this.state.steps.map((x) => x.text) }; }
+
+  private person(): Person {
+    return {
+      status: (status) => this.set({ status }),
+      saying: (reply) => this.set({ reply }),
+      approve: (approval, signal) => new Promise((done) => { this.settleApproval = done; signal.addEventListener('abort', () => done({ yes: false, words: '' }), { once: true }); this.set({ mode: 'approve', approval }); }),
+      ask: (question, choices, signal) => new Promise((done) => { this.settleQuestion = done; signal.addEventListener('abort', () => done(''), { once: true }); this.set({ mode: 'ask', question, choices }); }),
+      keepGoing: (steps, signal) => new Promise((done) => {
+        const go = (v: boolean) => { this.set({ mode: 'work' }); done(v); };
+        this.settleMore = go; signal.addEventListener('abort', () => done(false), { once: true });
+        this.set({ mode: 'more', status: `${steps} steps so far` });
+      }),
+      draw: (marks, color) => {
+        const flat = marks.map((m) => ({ ...m, rect: m.rect && this.localRect(m.rect), from: m.from && this.local(...m.from), to: m.to && this.local(...m.to) }));
+        this.send(this.overlay, 'overlay:marks', flat, color);
+      },
+      remember: (fact) => { const m = this.store.settings.memory; if (!m.includes(fact)) this.store.set({ memory: [...m, fact] }); },
+    };
+  }
+
+  private computer(): Computer {
+    const h = this.helper;
+    return {
+      look: async ({ image }) => {
+        const s = await h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid] });
+        this.coverDisplay(s.display);
+        return s;
+      },
+      at: (x, y) => h.call('element_at', { x, y }),
+      point: async (x, y) => {
+        const f = flight[this.store.settings.speed];
+        this.cursor([x, y], f.ms);
+        if (f.wait) await sleep(f.wait);
+      },
+      click: async (o) => { await h.call('click', { ...o, restorePointer: true }); this.send(this.overlay, 'overlay:cursor', { tap: true }); },
+      drag: async (a, b) => { this.cursor(b, 300); await h.call('drag', { fromX: a[0], fromY: a[1], toX: b[0], toY: b[1] }); },
+      scroll: async (x, y, dx, dy) => { await h.call('scroll', { x, y, dx, dy }); },
+      type: async (text, element) => { await this.releaseKeyboard(); await h.call('type', { text, element }, 60_000); this.takeKeyboardBack(); },
+      key: async (keys) => { await this.releaseKeyboard(); await h.call('key', { keys }); this.takeKeyboardBack(); },
+      openApp: async (name) => (await h.call<{ app: string }>('open_app', { name })).app,
+      openUrl: async (url) => { await h.call('open_url', { url }); },
+    };
+  }
+
+  /** Keys go to whoever has the keyboard, so the bar lets go of it while Asku types. */
+  private async releaseKeyboard(): Promise<void> {
+    if (!this.bar.isFocused()) return;
+    this.bar.setFocusable(false);
+    if (isMac) { this.bar.hide(); this.bar.showInactive(); } else this.bar.blur();
+    try { const { apps } = await this.helper.call<{ apps: { pid: number; front: boolean }[] }>('apps'); const f = apps.find((a) => a.front && a.pid !== process.pid); if (f) await this.helper.call('focus', { pid: f.pid }); } catch { /* the next step says so */ }
+    this.bar.setFocusable(true);
+  }
+  private takeKeyboardBack(): void { if (this.typing && this.store.settings.keepTyping) { this.bar.focus(); this.bar.webContents.focus(); } }
+
+  // Drawing
+
+  private coverDisplay(d: [number, number, number, number]): void {
+    const a = toDip(d[0] + 1, d[1] + 1), b = screen.getDisplayNearestPoint(a).bounds, now = this.overlay.getBounds();
+    if (now.x !== b.x || now.y !== b.y || now.width !== b.width || now.height !== b.height) this.overlay.setBounds(b);
+    if (!this.overlay.isVisible()) this.overlay.showInactive();
+  }
+  private local(x: number, y: number): [number, number] { const p = toDip(x, y), b = this.overlay.getBounds(); return [p.x - b.x, p.y - b.y]; }
+  private localRect(r: [number, number, number, number]): [number, number, number, number] { const a = this.local(r[0], r[1]), b = this.local(r[0] + r[2], r[1] + r[3]); return [a[0], a[1], b[0] - a[0], b[1] - a[1]]; }
+  private cursor(at: [number, number] | null, ms = 200): void {
+    if (this.hideCursor) clearTimeout(this.hideCursor);
+    if (!at) { this.send(this.overlay, 'overlay:cursor', { home: this.barHome() }); return; }
+    const [x, y] = this.local(...at);
+    this.send(this.overlay, 'overlay:cursor', { x, y, ms, from: this.barHome() });
+  }
+  /** Where Asku's head sits, in the overlay's space: the pointer leaves from there and goes back to it. */
+  private barHome(): [number, number] { const b = this.bar.getBounds(), o = this.overlay.getBounds(), p = this.store.settings.position; return [b.x - o.x + (p === 'left' ? 34 : p === 'right' ? b.width - 34 : b.width / 2), b.y - o.y + 34]; }
+
+  set(change: Partial<BarState>): void { this.state = { ...this.state, ...change }; this.send(this.bar, 'bar:state', this.state); }
+  private send(w: BrowserWindow, name: string, ...args: unknown[]): void { if (!w.isDestroyed()) w.webContents.send(name, ...args); }
+}
+
+function advice(p: ProviderProblem | undefined, provider: string): { text: string; page: string } {
+  switch (p?.kind) {
+    case 'key': return { text: 'Asku needs a working key, or a model on this computer, to think.', page: 'Model' };
+    case 'offline': return { text: provider === 'ollama' ? 'Open Ollama, then try again.' : 'Check your internet connection, then try again.', page: 'Model' };
+    case 'missing': return { text: 'Choose another model in Settings.', page: 'Model' };
+    case 'busy': return { text: 'Try again in a moment, or use another model.', page: 'Model' };
+    case 'credit': return { text: 'Add credit with your provider, or use a model on this computer.', page: 'Model' };
+    case 'refused': return { text: 'This model may not work with pictures or tools. Try one of the suggested ones.', page: 'Model' };
+    default: return { text: 'Try again. The details are in the logbook.', page: 'Logbook' };
+  }
+}
