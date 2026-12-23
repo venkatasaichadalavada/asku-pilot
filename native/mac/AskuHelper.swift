@@ -169,7 +169,7 @@ final class Front {
     private var last: NSRunningApplication?
     private var excluded: Set<pid_t> = []
     /// Chromium and Electron apps build their accessibility tree only once asked.
-    private var woken: Set<pid_t> = []
+    private var woken: [pid_t: Date] = [:]
 
     func start() {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
@@ -198,14 +198,20 @@ final class Front {
     }
     func wake(_ app: NSRunningApplication, _ ax: AXUIElement) {
         let pid = app.processIdentifier
-        guard !woken.contains(pid) else { return }
-        woken.insert(pid)
+        guard woken[pid] == nil else { return }
+        woken[pid] = Date()
         AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        let id = app.bundleIdentifier?.lowercased() ?? ""
-        if ["chrome", "chromium", "brave", "edgemac", "vivaldi", "thebrowser", "opera"].contains(where: id.contains) {
-            AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        }
+        if Front.browser(app) { AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
         usleep(150_000)
+    }
+    private static func browser(_ app: NSRunningApplication) -> Bool {
+        let id = app.bundleIdentifier?.lowercased() ?? ""
+        return ["chrome", "chromium", "brave", "edgemac", "vivaldi", "thebrowser", "opera"].contains(where: id.contains)
+    }
+    /// A Chromium page needs two seconds or so after waking before it lists what is on it.
+    func stillWaking(_ app: NSRunningApplication) -> Bool {
+        guard let at = woken[app.processIdentifier], Date().timeIntervalSince(at) < 4 else { return false }
+        return Front.browser(app) || FileManager.default.fileExists(atPath: (app.bundleURL?.path ?? "") + "/Contents/Frameworks/Electron Framework.framework")
     }
 }
 
@@ -296,7 +302,12 @@ final class Eyes {
             // An open menu is a child of the app or of its menu bar, not of the window.
             roots += axApp.elements(kAXChildrenAttribute).filter { $0.string(kAXRoleAttribute) == "AXMenu" }
             if let bar = axApp.element(kAXMenuBarAttribute) { roots.append(bar) }
-            let found = Tree.collect(roots, within: bounds, limit: limit, deadline: t.addingTimeInterval(0.7))
+            var found = Tree.collect(roots, within: bounds, limit: limit, deadline: t.addingTimeInterval(0.7))
+            // Only the window's own buttons and menus so far: the page is still waking up.
+            while !found.contains(where: { $0.role != "menu" && $0.role != "menuitem" && !($0.role == "button" && $0.rect.height < 20) }), Front.shared.stillWaking(app) {
+                usleep(150_000)
+                found = Tree.collect(roots, within: bounds, limit: limit, deadline: Date().addingTimeInterval(0.7))
+            }
             // Several steps may be planned from one look, so recent ids live on; only old ones are let go.
             let oldest = nextID - 800
             if items.count > 1200 { items = items.filter { $0.key >= oldest } }
@@ -730,6 +741,7 @@ final class Server {
             if let what = p["request"] as? String { try Allowed.ask(what) }
             DispatchQueue.main.async { self.watch.start() }   // the person may have just allowed it
             return Allowed.all()
+        case "wake": if AXIsProcessTrusted(), let app = try? Front.shared.current() { Front.shared.wake(app, AXUIElementCreateApplication(app.processIdentifier)) }; return [:]
         case "snapshot": return try eyes.snapshot(p)
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
         case "click": return try hands.click(p)

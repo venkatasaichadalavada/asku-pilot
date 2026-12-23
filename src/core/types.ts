@@ -16,7 +16,7 @@ export interface Snapshot {
 
 /** One thing to do on the computer. A single flat shape, because small models handle it better than a union. */
 export interface Step {
-  do: 'click' | 'double_click' | 'right_click' | 'drag' | 'scroll' | 'type' | 'key' | 'open_app' | 'open_url' | 'wait' | 'wait_for';
+  do: 'click' | 'double_click' | 'right_click' | 'drag' | 'scroll' | 'type' | 'fill' | 'key' | 'open_app' | 'open_url' | 'wait' | 'wait_for';
   id?: number; name?: string; x?: number; y?: number; to_x?: number; to_y?: number;
   text?: string; keys?: string; dy?: number; dx?: number; seconds?: number; enter?: boolean;
 }

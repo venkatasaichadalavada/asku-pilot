@@ -41,6 +41,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `apps` | | `{apps: [{name, pid, front}]}` visible apps only |
 | `focus` | `{pid}` | `{}` brings that app to the front |
 | `speech_start` | `{locale, hints?, file?}` hints are words likely to be said, such as app names; file is a recording to use instead of the microphone, for tests (macOS) | `{}` then `speech` events |
+| `wake` | | `{}` asks the app in front to get its list of controls ready, so the first look is not empty (macOS browsers) |
 | `speech_next` | | `{}` the app has used the words so far; the next ones start a new phrase |
 | `speech_stop` | | `{}` |
 

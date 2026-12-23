@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Asku practice form</title>
+<style>body{font:15px system-ui;margin:20px;width:520px}label{display:block;margin:9px 0 3px}input:not([type=checkbox],[type=radio]),select,textarea{width:100%;font:inherit;padding:5px;box-sizing:border-box}</style>
+<h2>Event registration</h2>
+<form onsubmit="event.preventDefault();document.title='Asku practice form: submitted'">
+<label for="n">Full name *</label><input id="n" value="Old name" required>
+<label for="e">Email *</label><input id="e" type="email" required>
+<label for="c">Country</label><select id="c"><option>Choose one<option>Indonesia<option>India<option>Ireland<option>United States</select>
+<label for="b">Date of birth</label><input id="b" type="date">
+<p>Ticket <label style="display:inline"><input type="radio" name="t" id="t1" checked> Standard</label> <label style="display:inline"><input type="radio" name="t" id="t2"> Student</label></p>
+<p><label style="display:inline"><input type="checkbox" id="w" checked> Send me news</label> <label style="display:inline"><input type="checkbox" id="v"> Vegetarian meal</label></p>
+<label for="m">Notes</label><textarea id="m" rows="2"></textarea>
+<p><button>Submit</button></p></form>

@@ -58,7 +58,7 @@ export class Pilot {
     void scriptable().then((a) => { this.apps = a; });
     let lastEscape = 0;
     helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
-    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) this.front = Number(e.pid); });
+    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); } });
     helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
     helper.on('user_input', (e) => this.touched(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
@@ -225,6 +225,7 @@ export class Pilot {
   private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
+    void this.helper.call('wake').catch(() => {});
     void this.installed.refresh();
     const who = this.pick('');
     if (who.provider !== 'local' || this.agent.running || !this.engine.has(who.model)) return;

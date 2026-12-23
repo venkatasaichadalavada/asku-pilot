@@ -342,6 +342,7 @@ export class Agent {
         await sleep(target.role === 'textfield' || target.role === 'textarea' ? 40 : 170, c.signal);
         return;
       }
+      case 'fill': return this.fill(step, c);
       case 'key': {
         await this.check(step, undefined, c);
         await pc.key(step.keys!);
@@ -385,9 +386,51 @@ export class Agent {
     }
   }
 
+  /** Sets one field of a form the way its kind needs, and makes sure a choice really took. */
+  private async fill(step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
+    const pc = this.computer, value = step.text ?? '', target = await this.target(step, c), label = target?.name || 'this field';
+    if (!target?.at) throw new StepProblem('there is no field there.');
+    if (target.role === 'password') throw new StepProblem('that is a password field. The person types those.');
+    if (hasCardNumber(value)) throw new StepProblem('that looks like a card number. The person types those.');
+    const press = () => pc.click({ ...(target.id !== undefined ? { element: target.id } : { x: target.at![0], y: target.at![1] }), button: 'left', count: 1 });
+    // The same control after something changed: by its number, or by its name when the page was drawn again.
+    const again = async () => { const s = await this.see(false); c.shot = s; return s.elements.find((e) => e.handle === target.id || (step.id !== undefined && e.id === step.id && e.role === target.role)) ?? s.elements.find((e) => e.role === target.role && e.name === target.name); };
+    await pc.point(...target.at);
+    await this.gate(c.signal);
+    if (target.role === 'checkbox' || target.role === 'radio') {
+      const on = !/^(off|no|false|0|unchecked|none|)$/i.test(value.trim());
+      if (target.role === 'radio' && !on) throw new StepProblem('a radio button is turned off by choosing another one.');
+      if ((target.value === 'on') === on) return;
+      await this.check({ do: 'click' }, target, c);
+      await press(); await sleep(120, c.signal);
+      const now = await again();
+      if (now && (now.value === 'on') !== on) throw new StepProblem(`“${label}” did not change.`);
+      return;
+    }
+    if (target.role === 'popup') {
+      if (same(target.value, value)) return;
+      const before = new Set(c.shot.elements.map((e) => `${e.role}|${e.name}`));
+      await press(); await sleep(260, c.signal);
+      const open = await this.see(false), options = open.elements.filter((e) => e.name && e.role !== 'textfield' && e.role !== 'popup' && !before.has(`${e.role}|${e.name}`));
+      const pick = options.find((e) => same(e.name, value)) ?? options.find((e) => plainly(e.name).startsWith(plainly(value)));
+      if (pick) await pc.click({ element: pick.handle ?? pick.id, button: 'left', count: 1 });
+      else { await pc.type(value); await sleep(180, c.signal); await pc.key('enter'); }   // open menus jump to what is typed
+      await sleep(260, c.signal);
+      const now = await again(), shows = now ? `${now.value} ${now.name}` : '';
+      if (now && !plainly(shows).includes(plainly(value))) { await pc.key('esc').catch(() => {}); throw new StepProblem(`“${label}” ${now.value ? `shows “${now.value}”` : 'did not take it'}, not “${value}”.${options.length ? ` The choices are: ${options.slice(0, 25).map((e) => e.name).join(', ')}.` : ''}`); }
+      return;
+    }
+    await press(); await sleep(50, c.signal);
+    // Parts of a date take digits as they are; everything else is replaced as a whole.
+    if (target.role !== 'slider') { await pc.key('cmd+a'); if (!value) await pc.key('backspace'); }
+    if (value) await pc.type(value);
+    this.drafting = true;
+    if (step.enter) { await this.check(step, undefined, c); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
+  }
+
   /** Finds what a step is about: a listed control, a named one that may still be appearing, or a point. */
-  private async target(step: Step, c: { space: Space; shot: Snapshot; signal: AbortSignal }): Promise<{ id?: number; at?: [number, number]; role: string; name: string } | undefined> {
-    const of = (e: ScreenElement) => ({ id: e.handle ?? e.id, at: middle(e.rect).map(Math.round) as [number, number], role: e.role, name: e.name });
+  private async target(step: Step, c: { space: Space; shot: Snapshot; signal: AbortSignal }): Promise<{ id?: number; at?: [number, number]; role: string; name: string; value?: string } | undefined> {
+    const of = (e: ScreenElement) => ({ id: e.handle ?? e.id, at: middle(e.rect).map(Math.round) as [number, number], role: e.role, name: e.name, value: e.value });
     if (step.id !== undefined) {
       const e = c.shot.elements.find((x) => x.id === step.id);
       if (e) return of(e);
@@ -451,6 +494,9 @@ export class Agent {
 function isQuestion(task: string): boolean {
   return /\?\s*$/.test(task) || /^(what|which|who|whose|where|when|why|how|is|are|was|were|does|did|do i|has|have|can i|should|tell me|explain|describe|read|summari[sz]e|translate|hi|hello|hey|thanks|thank you|good (morning|evening|night)|no|yes|ok(ay)?|never ?mind)\b/i.test(task.trim());
 }
+
+const plainly = (s: string) => s.toLowerCase().replace(/[\u2026*:✓]+/g, '').replace(/\s+/g, ' ').trim();
+const same = (a: string | undefined, b: string) => a !== undefined && plainly(a) === plainly(b);
 
 function name(s: Step): string {
   return [s.do, s.id ?? s.name ?? (s.x !== undefined ? `${s.x},${s.y}` : ''), s.keys ?? ''].filter((x) => x !== '').join(' ');

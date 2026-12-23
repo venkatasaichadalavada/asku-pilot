@@ -25,7 +25,7 @@
     "test:helper": "node scripts/test-helper.mjs",
     "check": "npm run typecheck && npm test",
     "package": "npm run build && electron-builder --publish never",
-    "test:tasks": "node scripts/tasks.mjs",
+    "test:tasks": "node scripts/tasks.mjs && node scripts/form.mjs",
     "smoke": "node scripts/smoke.mjs",
     "test:local": "node scripts/local.mjs"
   },

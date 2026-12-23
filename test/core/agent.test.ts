@@ -174,3 +174,28 @@ test('a small model that is done skips the closing sentence, unless a step faile
   const n = script({ calls: [{ id: 'a', name: 'act', args: { say: 'x', done: true, steps: [{ do: 'click', id: 99 }] } }] }, { text: 'It is not there.' });
   assert.equal((await run(setup(), n.provider, 'attach it', { ...rules, small: true })).reply, 'It is not there.');
 });
+
+test('fills a whole form in one go', async () => {
+  const country = el(3, 'popup', 'Country', { value: 'Choose one' }), news = el(4, 'checkbox', 'Newsletter', { value: 'on' }), terms = el(5, 'checkbox', 'Reminders', { value: 'on' });
+  const form = [el(1, 'textfield', 'Full name', { value: 'old' }), country, news, terms, el(6, 'slider', 'Day')];
+  const s = setup({ app: 'Safari', elements: form, onDo: (d) => {
+    if (d === 'click 3') s.state.elements = [...form, el(20, 'menuitem', 'Indonesia'), el(21, 'menuitem', 'India')];
+    if (d === 'click 21') { country.value = 'India'; s.state.elements = form; }
+    if (d === 'click 4') news.value = 'off';
+  } });
+  const m = script(act({ do: 'fill', name: 'Full name', text: 'Maya Chen' }, { do: 'fill', name: 'Country', text: 'india' }, { do: 'fill', name: 'Newsletter', text: 'off' }, { do: 'fill', name: 'Reminders', text: 'on' }, { do: 'fill', name: 'Day', text: '14' }), { text: 'Filled in.' });
+  const r = await run(s, m.provider);
+  assert.deepEqual(s.did, ['click 1', 'key cmd+a', 'type Maya Chen', 'click 3', 'click 21', 'click 4', 'click 6', 'type 14']); assert.equal(r.outcome, 'done');
+});
+test('says which choices a menu has when the asked one is not there', async () => {
+  const form = [el(1, 'popup', 'Size', { value: 'Small' })];
+  const s = setup({ app: 'Safari', elements: form, onDo: (d) => { if (d === 'click 1') s.state.elements = [...form, el(8, 'menuitem', 'Medium'), el(9, 'menuitem', 'Large')]; if (d === 'key enter') s.state.elements = form; } });
+  const m = script(act({ do: 'fill', name: 'Size', text: 'Huge' }), { text: 'No such size.' });
+  await run(s, m.provider);
+  assert.match(JSON.stringify(m.seen[1]!.turns.at(-1)), /shows “Small”, not “Huge”.*Medium, Large/);
+});
+test('never fills a password or a card number', async () => {
+  const s = setup({ app: 'Safari', elements: [el(1, 'password', 'Password'), el(2, 'textfield', 'Card')] });
+  await run(s, script(act({ do: 'fill', name: 'Password', text: 'x' }), act({ do: 'fill', name: 'Card', text: '4242 4242 4242 4242' }), { text: 'You do those.' }).provider);
+  assert.deepEqual(s.did, []);
+});

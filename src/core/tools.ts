@@ -15,11 +15,11 @@ export const tools: ToolSpec[] = [
           items: {
             type: 'object',
             properties: {
-              do: { type: 'string', enum: ['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'key', 'open_app', 'open_url', 'wait', 'wait_for'] },
+              do: { type: 'string', enum: ['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'key', 'open_app', 'open_url', 'wait', 'wait_for'], description: 'fill sets one field of a form, whatever kind it is, and replaces what was there. Use it for every field of a form, all in one call' },
               id: { type: 'integer', description: 'The number of a listed control. The best way to choose what to click or type into.' },
               name: s('The words on a control that is not on screen yet, such as a menu item that appears after the step before. For open_app: the app, or a folder such as Downloads.'),
               x: n('Only when the thing has no number'), y: n('Goes with x'), to_x: n('drag: where it ends'), to_y: n('drag: where it ends'),
-              text: s('type: the text. open_url: the address. wait_for: words to wait for'),
+              text: s('type: the text. fill: the value, the option to choose, or on/off for a checkbox or radio button. open_url: the address. wait_for: words to wait for'),
               enter: { type: 'boolean', description: 'type: press Return afterwards' },
               keys: s('key: such as cmd+s, enter, esc, tab, down'),
               dy: n('scroll: lines, positive for further down (10 is most of a screen)'), dx: n('scroll sideways'), seconds: n('wait or wait_for: at most 10'),
@@ -99,8 +99,8 @@ export const scriptTool = (apps: string[]): ToolSpec => ({
   parameters: { type: 'object', properties: { say: s('Two to five words for the person'), app: { type: 'string', enum: apps }, code: s('The script') }, required: ['say', 'app', 'code'] },
 });
 
-const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
-const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
+const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
+const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', set: 'fill', select: 'fill', select_option: 'fill', choose: 'fill', check: 'fill', fill_in: 'fill', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
 
 /** Reads steps leniently: models leave out wrappers, use other names for a thing and send numbers as text. */
 export function readSteps(args: Record<string, unknown>): { steps: Step[]; problem?: string } {
@@ -121,13 +121,14 @@ export function readSteps(args: Record<string, unknown>): { steps: Step[]; probl
       if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))) step[k] = Number(v);
     }
     for (const k of ['name', 'text', 'keys'] as const) if (typeof r[k] === 'string') step[k] = r[k];
+    if (step.do === 'fill') { const v = step.text ?? r.value ?? r.option ?? r.checked ?? (kind === 'fill' && r.do === 'check' ? 'on' : undefined); if (v !== undefined && v !== null) step.text = v === true ? 'on' : v === false ? 'off' : String(v); }
     if (step.do === 'key') step.keys ??= typeof r.key === 'string' ? r.key : step.text;
     if (step.do === 'open_app') step.name ??= typeof r.app === 'string' ? r.app : step.text;
     if (step.do === 'open_url') step.text ??= typeof r.url === 'string' ? r.url : step.name;
     if (r.enter === true || r.enter === 'true') step.enter = true;
-    const need = (step.do === 'type' || step.do === 'open_url' || step.do === 'wait_for') && step.text === undefined ? 'text'
+    const need = (step.do === 'type' || step.do === 'fill' || step.do === 'open_url' || step.do === 'wait_for') && step.text === undefined ? 'text'
       : step.do === 'key' && !step.keys ? 'keys' : step.do === 'open_app' && !step.name ? 'name'
-      : (step.do.endsWith('click')) && step.id === undefined && !step.name && (step.x === undefined || step.y === undefined) ? 'id, name, or x and y'
+      : (step.do.endsWith('click') || step.do === 'fill') && step.id === undefined && !step.name && (step.x === undefined || step.y === undefined) ? 'id, name, or x and y'
       : step.do === 'drag' && (step.to_x === undefined || step.to_y === undefined) ? 'to_x and to_y' : '';
     if (need) return { steps, problem: `The ${step.do} step needs ${need}.` };
     steps.push(step);

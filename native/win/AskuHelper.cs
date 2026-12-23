@@ -507,6 +507,7 @@ namespace AskuPilot
                     if (ask != "screen" && ask != "control" && ask != "speech")
                         throw new HelperError("bad_request", "\"request\" must be screen, control or speech.");
                     return Wire.Obj("screen", "granted", "control", "granted", "speech", "granted");
+                case "wake": return nothing;   // Windows apps list their controls when asked
                 case "snapshot": return Eyes.Snapshot(p);
                 case "element_at": return Eyes.ElementAt(p.Int("x"), p.Int("y"));
                 case "click": return Hands.Click(p);

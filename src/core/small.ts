@@ -18,9 +18,9 @@ export const smallTools: ToolSpec[] = [
           items: {
             type: 'object',
             properties: {
-              do: { type: 'string', enum: ['open_app', 'open_url', 'click', 'double_click', 'right_click', 'type', 'key', 'scroll', 'wait'] },
+              do: { type: 'string', enum: ['open_app', 'open_url', 'click', 'double_click', 'right_click', 'type', 'fill', 'key', 'scroll', 'wait'] },
               id: { type: 'integer', description: 'the number of a listed control' }, name: { type: 'string', description: 'app or folder name, or the words on a control that is not listed yet' },
-              text: { type: 'string', description: 'text to type, or a web address' }, enter: { type: 'boolean', description: 'press Return after typing' }, keys: { type: 'string', description: 'such as cmd+n' },
+              text: { type: 'string', description: 'text to type, a web address, or for fill the value, the option, or on/off' }, enter: { type: 'boolean', description: 'press Return after typing' }, keys: { type: 'string', description: 'such as cmd+n' },
               x: { type: 'number' }, y: { type: 'number' }, dy: { type: 'number', description: 'lines to scroll, 10 is a screen' },
             },
             required: ['do'],
@@ -43,6 +43,7 @@ export function smallPrompt(p: PromptInput & { poster?: boolean }): string {
 
 Rules
 - Do exactly what they ask, nothing more. Use the numbers of listed controls.
+- A form: one fill step for each field, with its id. It works for text boxes, menus (popup), checkboxes and dates, and replaces what is there. Only fill what they told you.
 - To put text in a field: type with its id. To press a button or tick a box: click with its id.
 - Websites: open_url with the full address. A search is an address too.
 - Do the whole task in one act when you can: open the app AND write the text, not only open the app.
@@ -54,6 +55,7 @@ Rules
 
 Examples (the ids here are made up)
 "write hello in the title and press Add" -> act {"say":"Adding the title","done":true,"steps":[{"do":"type","id":4,"text":"hello"},{"do":"click","id":9}]}
+"fill it in: Ana Ruiz, Spain, no newsletter" -> act {"say":"Filling the form","done":true,"steps":[{"do":"fill","id":3,"text":"Ana Ruiz"},{"do":"fill","id":5,"text":"Spain"},{"do":"fill","id":8,"text":"off"}]}
 "make a note that says buy milk" -> act {"say":"Writing the note","done":true,"steps":[{"do":"open_app","name":"${p.platform === 'mac' ? 'Notes' : 'Notepad'}"},{"do":"key","keys":"${cmd}+n"},{"do":"type","text":"buy milk"}]}
 "find pasta recipes on youtube" -> act {"say":"Searching YouTube","done":true,"steps":[{"do":"open_url","text":"https://www.youtube.com/results?search_query=pasta+recipes"}]}
 "search the web for flights to Delhi" -> act {"say":"Searching the web","done":true,"steps":[{"do":"open_url","text":"https://www.google.com/search?q=flights+to+Delhi"}]}
