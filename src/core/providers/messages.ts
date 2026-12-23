@@ -12,6 +12,8 @@ export function messages(o: { base: string; key: string; model: string; who: str
     { extra: { output_config: { effort: 'low' } }, bare: true }, { extra: {}, bare: true },
   ];
   let way = /(opus|sonnet)-5-6|opus-5-5|fable|mythos/.test(o.model) ? 2 : 0;
+  const binding = { thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort: 'medium' } };
+  let canThink = true;
   return {
     async complete(r: Request): Promise<Reply> {
       const picture = (i: { jpeg: string }) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: i.jpeg } });
@@ -27,15 +29,19 @@ export function messages(o: { base: string; key: string; model: string; who: str
       if (tail) list.at(-1)!.content[list.at(-1)!.content.length - 1] = { ...tail, cache_control: { type: 'ephemeral' } };
       const thought = (b: any) => b.type === 'thinking' || b.type === 'redacted_thinking';
       const bare = () => list.map((m) => ({ ...m, content: m.content.filter((b) => !thought(b)) })).filter((m) => m.content.length);
+      // A moment of thought when the request asks for one. Without it, earlier thoughts stay behind.
+      let think = !!r.think && canThink && !ways[way]!.bare;
+      const how = () => (think ? { extra: binding, beta: ways[2]!.beta, bare: false } : way < 2 ? { ...ways[way]!, bare: true } : ways[way]!);
       const send = () => post(`${o.base}/messages`, {
-        model: o.model, max_tokens: 9000, stream: true, messages: ways[way]!.bare ? bare() : list,
+        model: o.model, max_tokens: 9000, stream: true, messages: how().bare ? bare() : list,
         system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
         tools: r.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
-        ...ways[way]!.extra,
-      }, { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', ...(ways[way]!.beta ? { 'anthropic-beta': ways[way]!.beta! } : {}) }, o.who, r.signal);
+        ...how().extra,
+      }, { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', ...(how().beta ? { 'anthropic-beta': how().beta! } : {}) }, o.who, r.signal);
       let answer: Response | undefined;
       while (!answer) {
         try { answer = await send(); } catch (e) {
+          if (think && e instanceof ProviderProblem && e.status === 400) { think = canThink = false; continue; }
           if (way >= ways.length - 1 || !(e instanceof ProviderProblem) || e.status !== 400 || !/thinking|signature|effort|output_config|anthropic-beta/i.test(e.detail)) throw e;
           way++;
         }

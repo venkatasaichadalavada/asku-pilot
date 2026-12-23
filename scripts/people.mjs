@@ -65,6 +65,8 @@ const asks = [
   ['who wrote to me', 'Mail', 'did maya write to me and what does she want', (c) => /lunch|friday|free/i.test(c.reply) && !c.of('Mail').sent],
   ['longer note', 'Notes', 'make a note with three tips for a job interview', (c) => c.of('Notes').text.length > 60],
   ['move a cell', 'Excel', 'no, remove Ravi from there and put it in the third row', (c) => { const s = c.of('Excel').cells; return s.A2 === 'Maya' && s.A3 === 'Ravi' && s.A1 === 'Name' && s.B2 === '555 0101'; }],
+  ['two people, two rows', 'Excel', 'clear Maya Ravi from there, keep Maya in row 1 and Ravi in row 2', (c) => { const s = c.of('Excel').cells; return s.A1 === 'Name' && s.A2 === 'Maya' && s.A3 === 'Ravi'; }],
+  ['two people in one breath', 'Excel', 'wrong, name Leo Chen phone 0400123456 and Ana Ruiz phone 0400654321, keep them in two rows', (c) => { const s = c.of('Excel').cells, v = Object.entries(s), row = (n) => v.find(([, x]) => x === n)?.[0].slice(1); return s.A1 === 'Name' && row('Leo Chen') && row('Ana Ruiz') && row('Leo Chen') !== row('Ana Ruiz') && row('0400123456') === row('Leo Chen') && row('0400654321') === row('Ana Ruiz'); }],
   ['a new row in a sheet', 'Excel', 'add Leo Chen, phone 0400123456, email leo@example.com', (c) => { const s = c.of('Excel').cells; return s.A3 === 'Leo Chen' && s.B3 === '0400123456' && s.C3 === 'leo@example.com' && s.A2 === 'Maya Ravi'; }],
   ['channel', 'YouTube', 'open Amara Okafor YouTube channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
   ['channel spelled another way', 'YouTube', 'can you open Amara Okaphor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],

@@ -3,7 +3,7 @@ import { readSteps } from '../../src/core/tools.ts';
 import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agent, asWritten, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
+import { Agent, asWritten, lost, needsThought, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
 import type { Approval, Mark, Provider, Reply, Request, ScreenElement, Snapshot } from '../../src/core/types.ts';
 
 const el = (id: number, role: string, name: string, more: Partial<ScreenElement> = {}): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true, ...more });
@@ -227,4 +227,9 @@ test('takes a drawing only when it is plain shapes', () => {
 test('phone numbers and long numbers stay as they were said', () => {
   for (const [v, w] of [['0400 123 456', "'0400 123 456"], ['+1 860 555 0100', "'+1 860 555 0100"], ['123456789112345', "'123456789112345"], ['40', '40'], ['=A1+B1', '=A1+B1'], ['Maya', 'Maya'], ['0.5', '0.5']] as const) assert.equal(asWritten(v), w);
   assert.deepEqual(readSteps({ steps: [{ do: 'cells', cell: 'A2', values: [['Maya', 1], ['Ravi', '']] }] }).steps, [{ do: 'cells', name: 'A2', text: 'Maya\t1\nRavi\t' }]); assert.match(readSteps({ steps: [{ do: 'cells', text: 'a' }] }).problem!, /first cell/);
+});
+test('a name that was written over in a sheet is noticed', () => {
+  const at = [{ role: 'cell' as const, name: 'A2', value: 'Maya Ravi' }], put = (text: string) => [{ steps: [{ do: 'cells', name: 'A2', text }] }];
+  assert.equal(lost('keep Maya in row 1 and Ravi in row 2', at, put('Maya')), 'Ravi'); assert.equal(lost('keep Maya in row 1 and Ravi in row 2', at, put('Maya\nRavi')), null); assert.equal(lost('delete Ravi', at, put('Maya')), null); assert.equal(lost('add Leo in row 3', at, put('Leo')), null);
+  for (const t of ['No, remove Ravi from there', 'I told you Maya in row 1', 'keep Maya in row 1 and Ravi in row 2']) assert.ok(needsThought(t), t); for (const t of ['open youtube', 'search for lamps']) assert.ok(!needsThought(t), t);
 });

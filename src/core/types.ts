@@ -44,6 +44,8 @@ export interface Reply { text: string; calls: ToolCall[]; usage: Usage; raw?: un
 
 export interface Request {
   system: string; turns: Turn[]; tools: ToolSpec[]; signal?: AbortSignal; onText?: (soFar: string) => void;
+  /** Worth a moment of thought first: several people or things in one breath, a correction, or a step that went wrong. */
+  think?: boolean;
   /** The longest answer, in tokens. */
   max?: number;
 }

@@ -130,13 +130,13 @@ export class Agent {
       if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task), image: this.unclear(shot) ? shot.image : undefined });
       else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
 
-      let before = '', same = 0, nudged = false, doubted = false, told = false;
+      let before = '', same = 0, puzzled = !rules.small && needsThought(task), nudged = false, doubted = false, told = false;
       for (let round = 1; ; round++) {
         await this.gate(signal);
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
+        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
         const reply = await ask().catch(async (e: unknown) => { if (signal.aborted || !(e instanceof ProviderProblem) || e.detail !== 'cut off') throw e; await sleep(500, signal); return ask(); });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
@@ -161,6 +161,7 @@ export class Agent {
           return end('done', this.last.reply);
         }
 
+        puzzled = false;
         const results: { id: string; name: string; text: string }[] = [];
         let acted = false;
         for (const call of reply.calls) {
@@ -169,6 +170,8 @@ export class Agent {
           acted ||= r.acted;
           results.push({ id: call.id, name: call.name, text: r.text });
         }
+        const gone = lost(task, shot.elements, reply.calls.map((x) => x.args)); if (gone && results[0]) results[0].text += ` That did not work: “${gone}” was in the sheet and is not in what you wrote. Write it where they want it.`;
+        puzzled = !rules.small && results.some((x) => / did not work: /.test(x.text));
         if (rules.small && this.leftAlone && !this.added.length) { this.last = { task, reply: this.leftAlone }; this.turns.push({ role: 'results', results }); return end('done', this.leftAlone); }
         // "Tell Mom I'm home": typing it is not sending it.
         const chat = rules.small && this.drafting && acted && wantsSent.test(task) && guardFor({ do: 'key', keys: 'enter' }, { app: shot.app, window: shot.window, drafting: true }) === 'send';
@@ -623,3 +626,14 @@ function toMark(m: Record<string, unknown>, c: { space: Space; shot: Snapshot })
 
 /** A phone number, a long number and one that starts with a zero stay the way they were said. */
 export const asWritten = (v: string) => (/^(?:0\d|\+\d)[\d ()-]*$/.test(v) || (/^[\d ]+$/.test(v) && v.replace(/ /g, '').length > 11) ? `'${v}` : v);
+
+/** Requests a person would stop to think about for a second: corrections, and several people or things in one breath. */
+export const needsThought = (task: string) => task.trim().split(/\s+/).length > 12 || /^(?:no|not|wrong|oh no|wait)\b|\b(?:instead|i (?:said|told|meant|mean)|not that|rows?|columns?|each|respectively|except|swap|undo that)\b/i.test(task);
+
+/** A name they want kept that a new value in a sheet wrote over. */
+export function lost(task: string, elements: Pick<ScreenElement, 'role' | 'name' | 'value'>[], args: Record<string, unknown>[]): string | null {
+  const wrote = args.flatMap((a) => readSteps(a).steps).filter((s) => s.do === 'cells').map((s) => s.text ?? '').join(' ').toLowerCase();
+  if (!wrote.trim() || !/\b(?:keep|put|move|place|in (?:the )?(?:row|\w+ row)|rows?)\b/i.test(task)) return null;
+  const cells = elements.filter((e) => e.role === 'cell').map((e) => e.value ?? '').filter((v) => v.includes(' ') && wrote.includes(v.split(' ')[0]!.toLowerCase()));
+  return (task.match(/\p{Lu}[\p{L}]{2,}/gu) ?? []).find((w) => cells.some((v) => v.split(/\s+/).includes(w)) && !wrote.includes(w.toLowerCase())) ?? null;
+}

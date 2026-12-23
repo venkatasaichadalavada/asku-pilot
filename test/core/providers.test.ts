@@ -87,3 +87,10 @@ test('a dropped connection is tried again before giving up', async () => {
     await assert.rejects(post('https://x.test', {}, {}, 'Anthropic'), /can’t reach Anthropic/);
   } finally { globalThis.fetch = real; }
 });
+test('Anthropic: a moment of thought when a request asks for one', async () => {
+  const ok = () => sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }), p = messages(o());
+  ready(ok(), ok()); const r = request(), said = r.turns.find((t) => t.role === 'assistant') as any; said.raw = [{ type: 'thinking', thinking: '', signature: 's' }, ...said.calls.map((c: any) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args }))];
+  await p.complete({ ...r, think: true }); assert.deepEqual(bodies[0].output_config, { effort: 'medium' }); assert.equal(bodies[0].thinking.type, 'adaptive'); assert.match(JSON.stringify(bodies[0].messages), /"thinking"/);
+  await p.complete(r); assert.deepEqual(bodies[1].thinking, { type: 'disabled' }); assert.doesNotMatch(JSON.stringify(bodies[1].messages), /"thinking"/);
+  ready({ status: 400, body: 'nope' }, ok(), ok()); const n = messages(o()); assert.equal((await n.complete({ ...r, think: true })).text, 'ok'); assert.deepEqual(bodies[1].thinking, { type: 'disabled' });
+});
