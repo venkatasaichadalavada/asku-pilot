@@ -8,6 +8,7 @@ import { against, siteName } from './orders.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
 import { sheetHelp, smallTools } from './small.ts';
+import { asks, noRequest } from './speech.ts';
 import { guards, readSteps, tools } from './tools.ts';
 import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, ToolSpec, Turn } from './types.ts';
 
@@ -47,7 +48,7 @@ export interface Person {
 own?(tool: string, args: Record<string, unknown>): Promise<string | { text: string; image?: Snapshot['image'] } | null>;
 }
 
-export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
+export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; /** Said out loud, so it may not have been meant for Asku. */ heard?: boolean; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
 
 export interface Outcome {
   outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
@@ -72,6 +73,7 @@ export class Agent {
   private drafting = false;
   private numbers = new Map<string, number>();
   private last: { task: string; reply: string } | null = null;
+  private was: { turns: Turn[]; last: { task: string; reply: string } | null } | null = null;
   private warming: AbortController | null = null;
   private speaker: Provider | null = null;
   private readonly trusted = new Set<string>();
@@ -101,6 +103,8 @@ export class Agent {
 
   /** Starts a new conversation. */
   forget(): void { this.turns = []; this.last = null; }
+  /** What was said was not meant for him: the talk goes on from where it was before. */
+  ignore(): void { if (this.was && !this.running) { this.turns = this.was.turns; this.last = this.was.last; this.was = null; } }
 
   /** Reads the screen to a model on this computer before the person has finished asking, so only their words are left to read. */
   async warm(provider: Provider, system: string, rules: Rules, scale: 'pixels' | 'thousand'): Promise<void> {
@@ -126,6 +130,7 @@ export class Agent {
     const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
+    this.was = { turns: this.turns.slice(), last: this.last };
     this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
@@ -166,6 +171,8 @@ export class Agent {
           if (reply.text.trim() && !plainAnswer(reply.text) && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'That was not an answer a person can read. Use the tool itself, or answer in plain English words.' }); continue; }
           if (this.added.length) { told = true; this.turns.push({ role: 'user', text: this.takeAdded() }); continue; }
           if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
+          // A voice in the room that asked for nothing is not talked into a task.
+          if (rules.heard && !steps.length && noRequest(reply.text) && !asks(task)) return end('done', reply.text);
           // Asked to do something, answered with advice: he is here to do it.
           if (!steps.length && !told && !isQuestion(task)) { told = true; this.turns.push({ role: 'user', text: 'Don\'t explain it: do it now on the computer with the act tool. Answer in words only if it was a question or it truly cannot be done.' }); continue; }
           // "I cannot perform this action" to a plain question: it only had to be answered.

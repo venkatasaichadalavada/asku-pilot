@@ -27,16 +27,24 @@ export function sameTab(site: Site | null, url: string): boolean {
   try { return new RegExp(`(^|\\.)${site}\\.(com|org)$`).test(new URL(url).hostname) && !/^studio\./.test(new URL(url).hostname); } catch { return false; }
 }
 
-const pointing = /^(?:it|this|that|these|those|them|one|something|anything|more|another)\b|^(?:the |my |a )?(?:first|second|third|fourth|fifth|last|next|previous|other|same)\b|^(?:the |this |that |my )?(?:video|videos|song|music|channel|playlist)$/i;
+const pointing = /^(?:it|this|that|these|those|them|one|any ?one|something|anything|more|another)\b|^(?:the |my |a )?(?:first|second|third|fourth|fifth|last|next|previous|other|same)\b|^(?:the |this |that |my )?(?:video|videos|song|music|channel|playlist)$/i;
 const elsewhere = / (?:on|in|from) (?:spotify|netflix|apple music|music|amazon music|prime(?: video)?|soundcloud|vlc|hotstar|jio\w*|my \w+)$/i;
 const more = /\b(?:and|then) (?:then |also )?(?:like|subscribe|pause|stop|play|open|send|share|add|download|write|save|comment|tell|click|press|turn|make)\b/i;
+/** What to search for, without the words people only say around it: "latest songs right now which is trending". */
+export function query(s: string): string {
+  const asked = s.trim().replace(/[.!?…]+$/, '').replace(/ (?:which|that) (?:is|are) (?=(?:now |currently )?(?:trending|popular|latest|new|hot|viral|famous|best|good|recent)\b)/gi, ' ').replace(/[, ]+(?:please|for me)$/i, '').trim();
+  // "Restaurants open right now" needs its "right now". "Latest songs right now" says it twice.
+  return /\b(?:latest|newest|new|trending|popular|viral|recent)\b/i.test(asked) ? asked.replace(/ (?:right now|currently|at the moment|these days)\b/gi, '') : asked;
+}
+/** A second request inside the words, as in "cats and send it to mom". It must never end up in a search box. */
+export const twoThings = (s: string) => /(?:[,;]| and| then|[.!?])\s+(?:(?:then|also|please|now|just|can you|could you) )*(?:open|close|go to|go back|search|google|look (?:for|up|at)|find|play|pause|stop|type|write|send|share|post|reply|add|remove|delete|clear|buy|order|book|call|message|email|text|tell|ask|remind|show me|save|download|upload|click|press|scroll|create|make|like (?:it|this|that|them)|subscribe|comment|(?:copy|paste|cut|print|read|turn|put|set|move|change|translate|summari[sz]e|explain) (?:it|this|that|them|on|off|up|down|the|a|my|me)|give me|take (?:a|me)|mute|quit|start|launch|switch to|fill|sign (?:in|up)|log ?in)\b/i.test(s);
 const tidy = (s: string) => s.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:hey|hi|ok|okay|asku|also|then|and|now|please|can you|could you|will you|would you|just|i want you to|i want to)[, ]+)+/i, '').replace(/[, ]+(?:please|now|for me)$/i, '').trim();
 
 /** "Search for lamps" while Amazon is in front. Null when they named another place, or when it points at something they see. */
 export function searchHere(words: string, site: Site | null): string | null {
   if (!site || site === 'new tab') return null;
-  const m = /^(?:search for|search|look up|look for) (.+)$/i.exec(tidy(words)), what = m?.[1]!.trim();
-  return what && !pointing.test(what) && !more.test(what) && !/ (?:on|in|from|inside) \S+(?: \S+)?$/i.test(what) ? what : null;
+  const m = /^(?:search for|search|look up|look for) (.+)$/i.exec(tidy(words)), what = m && query(m[1]!);
+  return what && !twoThings(what) && !pointing.test(what) && !more.test(what) && !/ (?:on|in|from|inside) \S+(?: \S+)?$/i.test(what) ? what : null;
 }
 
 export interface Lead { url: string; what: string; note: string; say: string; /** Set when it is a name, and what to try when nothing by that name is there. */ shorter?: Lead[] }
@@ -54,8 +62,8 @@ export function lead(words: string, site: Site | null): Lead | null {
     const w = what.split(/\s+/), fewer = w.length > 2 ? [w.slice(0, -1), [w[0]!, w.at(-1)!], w.slice(1)].map((x) => x.join(' ')) : [];
     return { ...channels(what, what), shorter: [...new Set(fewer)].map((x) => ({ ...channels(x, what), shorter: [] })) };
   }
-  const video = /^(?:play|watch|put on) (.+)$/i.exec(s); what = video?.[1]!.trim() ?? '';
-  if (video && what && !elsewhere.test(what) && !pointing.test(what) && !more.test(what) && !/\byou ?tube\b/i.test(what)) return {
+  const video = /^(?:play|watch|put on) (.+)$/i.exec(s); what = query(video?.[1] ?? '');
+  if (video && what && !twoThings(what) && !elsewhere.test(what) && !pointing.test(what) && !more.test(what) && !/\byou ?tube\b/i.test(what)) return {
     url: `https://www.youtube.com/results?search_query=${q(what)}`, what, say: 'Searching YouTube',
     note: `\n\n(YouTube is already open and shows the videos found for "${what}". Play the first one that fits, not an ad: click its title. Stay on YouTube.)`,
   };
@@ -73,3 +81,33 @@ export function listed(name: string, elements: Pick<ScreenElement, 'role' | 'nam
   const want = letters(name);
   return elements.some((e) => e.role === 'link' && !/^(?:search instead|showing results|did you mean)/i.test(e.name) && want.every((w) => letters(e.name).slice(0, 12).some((x) => sameWord(w, x))));
 }
+
+const nth = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'], digits = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const thing = '(?:songs?|videos?|results?|links?|tracks?|clips?|trailers?|movies?|ones?)', tail = "(?: (?:here|there|(?:from|of|on|in) (?:here|there|them|these|those|(?:the|this|that) (?:list|results?|page|screen|songs?|videos?|search|you ?tube))))?";
+const anyOne = new RegExp(`^(?:just )?(?:(?:any|some|random)(?: ?one)?(?: random)?|an?(?: random)? (?=\\S)|one|whichever|anything) ?(?:(?:of|from) (?:the|these|those|them|this|that))? ?(?:${thing})?${tail}$`, 'i');
+const thatOne = new RegExp(`^(?:the )?(?:very )?(${nth.join('|')}|1st|2nd|3rd|\\d+th|top)(?: ${thing})?${tail}$|^(?:the )?(?:${thing} )?(?:number|no\\.?|#) ?(\\d+|${digits.join('|')})${tail}$|^(?:the )?(?:song|video|result|link) (\\d+|${digits.join('|')})${tail}$`, 'i');
+/** "Play any one of the songs", "open the second one": which of the results in front they mean, counted from 0. */
+export function pick(words: string, site: Site | null): number | null {
+  if (!site || site === 'new tab') return null;
+  const m = /^(?:play|open|watch|start|select|choose|pick|put on|go to|click(?: on)?)(?: me)? (.+)$/i.exec(tidy(words)); if (!m) return null;
+  if (anyOne.test(m[1]!)) return 0;
+  const n = thatOne.exec(m[1]!), w = (n?.[1] ?? n?.[2] ?? n?.[3])?.toLowerCase(); if (!w) return null;
+  const at = w === 'top' ? 0 : nth.includes(w) ? nth.indexOf(w) : digits.includes(w) ? digits.indexOf(w) : parseInt(w, 10) - 1;
+  return at >= 0 && at < 20 ? at : null;
+}
+type Seen = Pick<ScreenElement, 'id' | 'role' | 'name' | 'rect'>;
+/** The results on the page from top to bottom, without ads. Only for pages whose links say clearly what they are. */
+export function results(site: Site | null, elements: Seen[]): Seen[] {
+  // A video's link says how long it is or how often it was seen, a page's link shows its address.
+  const bare = (n: string) => n.replace(/\d[\d,.:]*[KMB]?|\b(?:views?|hours?|minutes?|seconds?|days?|weeks?|months?|years?|ago|now playing|live|watched)\b|[^\p{L}]/giu, '');
+  const is = site === 'youtube' ? /\b\d[\d,.]*[KMB]? (?:views|(?:hours?|minutes?|seconds?)(?! ago))\b/i : site === 'web' ? /https?:\/\/| › / : null; if (!is) return [];
+  const ads = elements.filter((e) => /^(?:sponsored|ad)\b/i.test(e.name)), found: Seen[] = [];
+  for (const e of elements.filter((x) => x.role === 'link' && bare(x.name).length > 2 && is.test(x.name) && !/play short$|^(?:sponsored|ad)\b/i.test(x.name)).sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0])) {
+    const [x, y, w, h] = e.rect, inside = (o: Seen) => o.rect[0] < x + w && o.rect[0] + o.rect[2] > x;
+    if (ads.some((a) => inside(a) && (site === 'web' ? y >= a.rect[1] && y - a.rect[1] < 90 : a.rect[1] >= y - 4 && a.rect[1] < y + h + 90))) continue;
+    if (!found.some((f) => f.name === e.name)) found.push(e);
+  }
+  return found;
+}
+/** The title alone, without the channel, the views and the length that follow it. */
+export const titleOf = (name: string) => name.replace(/ (?:by .{1,60}? )?\d[\d,.]*[KMB]? views\b.*$/i, '').replace(/,? \d+ (?:hours?|minutes?|seconds?)\b.*$/i, '').replace(/ https?:\/\/.*$/, '').trim().slice(0, 80) || name.slice(0, 80);

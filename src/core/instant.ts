@@ -1,5 +1,5 @@
 import { distance } from './words.ts';
-import { browsers, searchHere, type Site } from './sites.ts';
+import { browsers, query, searchHere, twoThings, type Site } from './sites.ts';
 
 /**
  * Commands that need no model at all. "Open Photoshop" has one meaning, so Asku does it the moment he hears it.
@@ -32,6 +32,19 @@ function appNamed(words: string, apps: string[]): string | null {
   return near.length === 1 ? near[0]! : null;
 }
 
+const makers = /^(?:adobe|microsoft|google|apple|mozilla) /;
+/** What the recognizer writes for a few names it does not know well. */
+const misheard: Record<string, string> = { brav: 'brave', breve: 'brave', rave: 'brave', braves: 'brave', 'brave brother': 'brave', crome: 'chrome', krome: 'chrome', 'whats up': 'whatsapp', 'what sup': 'whatsapp', 'whats app': 'whatsapp', 'photo shop': 'photoshop', 'spot if i': 'spotify', spotifi: 'spotify', 'note ion': 'notion', 'fig ma': 'figma', 'tell a gram': 'telegram', 'vs coat': 'vs code' };
+// Things people open that are not apps, so "open bar" never becomes Bartender.
+const ordinary = new Set('act add all app art bar book box bank call cam camera cap card car cart case cat chat check code com con control day desk doc document door face file fire first folder form free game group home image info insta key last less letter light line link list local mail map mark menu message mic mini mod new next not note old one open pack page paint paper part pass pay phone photo pic picture play post present pro program quick rec record red remote safe screen script second see set share shop short show side sign site smart sound stop store sub sun system tab task team tele test text the this that tick tim time tool top trans two user video view voice watch web win window word work you'.split(' '));
+/** A name that was cut short, "calcul", when only one app starts that way. */
+function appBegun(words: string, apps: string[]): string | null {
+  const want = plain(words), known = misheard[want]; if (known) return appNamed(known, apps);
+  if (want.length < 3 || ordinary.has(want) || !/^[\p{L}\d ]+$/u.test(want) || Object.keys(sites).some((s) => s.startsWith(want) && !apps.some((a) => plain(a).includes(s)))) return null;
+  const fit = apps.filter((a) => plain(a).startsWith(want) || plain(a).replace(makers, '').startsWith(want));
+  return fit.length === 1 ? fit[0]! : null;
+}
+
 /** "48 times 17", "12.5% of 80" and "(3+4)*2", worked out by hand instead of with eval. */
 export function sum(text: string): number | null {
   const t = text.toLowerCase().replace(/,(?=\d{3})/g, '').replace(/\b(multiplied by|times|into|x)\b|×/g, '*').replace(/\b(divided by|over)\b|÷/g, '/').replace(/\bplus\b/g, '+').replace(/\bminus\b|−/g, '-').replace(/(\d(?:\.\d+)?) ?(?:%|percent) of/g, '$1/100*').replace(/\s+/g, '');
@@ -43,7 +56,7 @@ export function sum(text: string): number | null {
   try { const v = add(); return i === t.length && Number.isFinite(v) ? Number(v.toPrecision(12)) : null; } catch { return null; }
 }
 
-const q = encodeURIComponent;
+const q = encodeURIComponent, qs = (s: string) => q(query(s));
 /** Pages inside a site that people ask for by name. */
 const pages: Record<string, string> = { 'facebook marketplace': 'https://www.facebook.com/marketplace', 'linkedin jobs': 'https://www.linkedin.com/jobs', 'youtube shorts': 'https://www.youtube.com/shorts', 'youtube history': 'https://www.youtube.com/feed/history', 'youtube studio': 'https://studio.youtube.com', 'instagram messages': 'https://www.instagram.com/direct/inbox', 'instagram reels': 'https://www.instagram.com/reels', 'amazon orders': 'https://www.amazon.com/gp/css/order-history', 'google translate': 'https://translate.google.com', 'google news': 'https://news.google.com', 'google flights': 'https://www.google.com/travel/flights', 'google meet': 'https://meet.google.com', 'google keep': 'https://keep.google.com' };
 const titled = (w: string) => ({ youtube: 'YouTube', linkedin: 'LinkedIn', github: 'GitHub', ebay: 'eBay', bestbuy: 'Best Buy', 'amazon.in': 'Amazon India', 'google maps': 'Google Maps', maps: 'Google Maps', 'google images': 'Google Images' } as Record<string, string>)[w] ?? w[0]!.toUpperCase() + w.slice(1);
@@ -69,16 +82,18 @@ function one(raw: string, k: Known): Quick[] | null {
   let m: RegExpExecArray | null;
   if (/^(?:(?:open|show|go to|where (?:is|are)|wheres|where's|so where is) )?(?:the |your |my )?(?:asku(?:'?s)?(?: pilot)?(?:'?s)? (?:settings|preferences)|settings (?:for|of) asku(?: pilot)?|settings icon)\??$/.exec(s)) return [{ do: 'settings' }];
   const at = (n: number) => said.slice(said.toLowerCase().indexOf(m![n]!), said.toLowerCase().indexOf(m![n]!) + m![n]!.length).trim();
-  if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(at(1))}`, name: 'YouTube' }];
+  // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
+  if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
+  if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${qs(at(1))}`, name: 'YouTube' }];
   if ((m = /^(?:search for|search|look for|find|show me|look up) (.+?) (?:on|in|from) (amazon(?:\.in| india)?|flipkart|ebay|walmart|google|bing|wikipedia|reddit|github|netflix|spotify|linkedin|google maps|maps|google images|instagram|x|twitter|etsy|best ?buy|target)$/.exec(s)) || (m = /^(?:search|look on) (amazon(?:\.in| india)?|flipkart|ebay|walmart|wikipedia|reddit|github|spotify|linkedin|etsy|best ?buy|target) for (.+)$/.exec(s))) {
     const first = m[1]! in finders || /^amazon/.test(m[1]!), where = (first && !(m[2]! in finders) ? m[1]! : m[2]!).replace('best buy', 'bestbuy').replace('amazon india', 'amazon.in'), what = first && !(m[2]! in finders) ? at(2) : at(1);
-    if (finders[where]) return [{ do: 'url', url: finders[where] + q(what), name: titled(where) }];
+    if (finders[where]) return [{ do: 'url', url: finders[where] + qs(what), name: titled(where) }];
   }
   if ((m = /^(?:open|go to) (amazon(?:\.in| india)?|flipkart|ebay|walmart|google|bing|wikipedia|reddit|github|netflix|spotify|linkedin|youtube|google maps|maps|etsy|best ?buy|target) and (?:then )?(?:search for|search|look for|look up|find) (.+)$/.exec(s)) && !/ (?:and|then) /.test(m[2]!)) {
     const where = m[1]!.replace('best buy', 'bestbuy').replace('amazon india', 'amazon.in'), to = where === 'youtube' ? 'https://www.youtube.com/results?search_query=' : finders[where];
-    if (to) return [{ do: 'url', url: to + q(at(2)), name: titled(where) }];
+    if (to) return [{ do: 'url', url: to + qs(at(2)), name: titled(where) }];
   }
-  if ((m = /^(?:google|search (?:the web|the internet|online|google)(?: for)?|look up)\s+(.+)$/.exec(s)) && !/^(for|in|on|my|this|here|maps|docs|drive|sheets|photos|calendar)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(at(1))}`, name: 'the web' }];
+  if ((m = /^(?:google|search (?:the web|the internet|online|google)(?: for)?|look up)\s+(.+)$/.exec(s)) && !/^(for|in|on|my|this|here|maps|docs|drive|sheets|photos|calendar)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/search?q=${qs(at(1))}`, name: 'the web' }];
   if ((m = /^(?:search for|find) (.+)$/.exec(s)) && sites[m[1]!]) return [{ do: 'url', url: sites[m[1]!]!, name: titled(m[1]!) }];
   // On YouTube, "search for" means on YouTube.
   const here = searchHere(said, k.site ?? null), finder = k.site === 'youtube' ? 'https://www.youtube.com/results?search_query=' : k.site === 'web' ? finders.google : finders[k.site ?? ''];
@@ -92,6 +107,7 @@ function one(raw: string, k: Known): Quick[] | null {
     if (pages[what]) return [{ do: 'url', url: pages[what], name: what }];
     if (sites[what]) return [{ do: 'url', url: sites[what], name: titled(what) }];
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|ai|app|co|dev|edu|gov|uk|me|tv|so)(\/\S*)?$/.test(what)) return [{ do: 'url', url: `https://${what}`, name: what }];
+    const begun = /^(?:open|launch)\b/.test(s) ? appBegun(what, k.apps) : null; if (begun) return [{ do: 'app', name: begun }];
     return null;
   }
   const answer = talk(s.replace(/['’?]/g, '')); if (answer) return [{ do: 'say', text: answer }];
@@ -121,25 +137,24 @@ function one(raw: string, k: Known): Quick[] | null {
   return null;
 }
 
-/** All of what was asked as quick steps, or null when any part of it needs thought. */
+/** All of what was asked as quick steps, or null when any part of it needs thought. No part is ever left out. */
 export function instant(words: string, k: Known): Quick[] | null {
   const text = words.trim();
   if (!text || text.length > 160 || /\n/.test(text)) return null;
   const whole = one(text, k); if (whole) return whole;
-  const m = /^(.*?\S)(?:,? and then | then |,? and |, )(.+)$/i.exec(text); if (!m) return null;
+  const m = /^(.*?\S)(?:,? and then | then |,? and |, |[.;] )(.+)$/i.exec(text); if (!m) return null;
   const first = one(m[1]!, k); if (!first) return null;
   // "Open calculator and work out 48 times 17": the sum also goes into the app they asked for.
   const work = /^(?:please )?(?:calculate|work out|compute|do|solve|type)?\s*(.+?)[.!]?$/i.exec(m[2]!.trim()), opened = first[0]!, v = work ? sum(work[1]!) : null;
   if (v !== null && opened.do === 'app' && /calculator/i.test(opened.name)) return [...first, { do: 'keys', keys: 'esc', say: '' }, { do: 'type', text: toKeys(work![1]!), enter: true }, { do: 'say', text: `${work![1]!.trim()} = ${v.toLocaleString('en-US', { maximumFractionDigits: 10 })}` }];
-  // "Open Brave and search for shoes": a search right after a browser or YouTube has only one place to go.
   // "Open WhatsApp and Photoshop"
   const also = one(`open ${m[2]!}`, k); if (also && /^(?:please |can you |could you |hey asku |asku )*(?:open|launch|start)\b/i.test(m[1]!) && !/^(?:open|go|search|play|type|write|send|make|create|find|close|show)\b/i.test(m[2]!)) return [...first, ...also];
-  const find = /^(?:please )?(?:search|look|find)(?: for)?\s+(.+?)[.!?]?$/i.exec(m[2]!.trim());
-  if (find && !/ (?:on|in|and|then) /i.test(` ${find[1]} `)) {
-    const site = sites[find[1]!.toLowerCase()];
-    if (opened.do === 'url' && opened.name === 'YouTube') return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(find[1]!)}`, name: 'YouTube' }];
-    if (opened.do === 'app' && browsers.test(opened.name)) return [...first, { do: 'url', url: site ?? `https://www.google.com/search?q=${q(find[1]!)}`, name: site ? find[1]! : 'the web' }];
-  }
-  const rest = instant(m[2]!, k); return rest && [...first, ...rest];
+  // "Open Brave and search for YouTube and search for songs": each search goes to what the part before it opened.
+  const last = first.at(-1)!, home = last.do === 'url' ? starts[last.url] : undefined, site: Site | null = last.do === 'app' ? (browsers.test(last.name) ? 'web' : null) : last.do === 'url' ? home ?? null : k.site ?? null;
+  const rest = instant(m[2]!, { ...k, site }); if (!rest) return null;
+  const next = rest[0]!, same = home && next.do === 'url' && next.name === (last as { name: string }).name && next.url !== (last as { url: string }).url;
+  return [...(same ? first.slice(0, -1) : first), ...rest];
 }
+/** Front pages that a search on the same site takes the place of. */
+const starts: Record<string, Site> = { 'https://www.youtube.com': 'youtube', 'https://www.google.com': 'web', 'https://www.amazon.com': 'amazon', 'https://www.wikipedia.org': 'wikipedia', 'https://www.reddit.com': 'reddit', 'https://www.linkedin.com': 'linkedin', 'https://www.netflix.com': 'netflix' };
 const toKeys = (t: string) => t.toLowerCase().replace(/,(?=\d{3})/g, '').replace(/\b(multiplied by|times|into|x)\b|×/g, '*').replace(/\b(divided by|over)\b|÷/g, '/').replace(/\bplus\b/g, '+').replace(/\bminus\b/g, '-').replace(/ ?(%|percent) of/g, '%*').replace(/\s+/g, '');

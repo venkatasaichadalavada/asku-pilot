@@ -9,11 +9,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Agent } from '../src/core/agent.ts';
 import { connect } from '../src/core/providers/index.ts';
-import { lead, listed, siteInFront } from '../src/core/sites.ts';
+import { instant } from '../src/core/instant.ts';
+import { lead, listed, pick as nthOf, results, siteInFront } from '../src/core/sites.ts';
 import { codeTool } from '../src/core/tools.ts';
 import { smallPrompt } from '../src/core/small.ts';
 import { systemPrompt } from '../src/core/prompt.ts';
-import { spokenAddress } from '../src/core/speech.ts';
+import { chatter, noRequest, notForAsku, spokenAddress } from '../src/core/speech.ts';
 
 const el = (id, role, name, value = '', more = {}) => ({ id, role, name, value, rect: [40 + (id % 5) * 180, 60 + Math.floor(id / 5) * 46, 160, 30], focused: false, enabled: true, ...more });
 /** Each app is a list of controls, and what a press on one of them changes. */
@@ -38,7 +39,12 @@ const world = {
   // YouTube in a browser: a search box, and the channels that fit the words in it.
   YouTube: { app: 'Brave Browser', window: 'YouTube - Brave', state: { typed: '', query: '', open: '' }, show: (s) => { const q = s.query.toLowerCase(), found = !q ? [] : /okafor/.test(q) && /amara jane/.test(q) ? ['Cine Talkies', 'Raw Talks'] : ['Cine Talkies', 'Amara Okafor', 'Raw Talks']; return [el(80, 'textfield', 'Address and search bar', 'youtube.com'), el(81, 'textfield', 'Search', s.typed), el(82, 'button', 'Search'), ...(s.open ? [el(90, 'text', s.open), el(91, 'button', 'Subscribe'), el(92, 'tab', 'Videos')] : found.map((n, i) => el(83 + i, 'link', n)))]; },
     press: (s, id) => { if (id > 82 && id < 86) s.open = world.YouTube.show(s).find((e) => e.id === id)?.name ?? ''; if (id === 82) { s.query = s.typed; s.open = ''; } }, keys: (s, k) => { if (k === 'enter') { s.query = s.typed; s.open = ''; } }, set: (s, id, t) => { if (id === 81) s.typed = t; } },
+  // Songs found on YouTube, once with links that say what they are and once without.
+  Songs: { app: 'Brave Browser', window: 'telugu songs - YouTube - Brave', state: { open: '' }, show: (s) => songs(s, ' 12M views 3 weeks ago 4 minutes, 12 seconds') },
+  Plain: { app: 'Brave Browser', window: 'telugu songs - YouTube - Brave', state: { open: '' }, show: (s) => songs(s, '') },
 };
+const songs = (s, more) => [el(130, 'textfield', 'Address and search bar', 'youtube.com/results'), el(131, 'textfield', 'Search', 'telugu songs'), el(132, 'button', 'Search'), el(133, 'link', 'Home'), el(134, 'link', 'Shorts'), ...(s.open ? [el(140, 'text', `Now playing: ${s.open}`), el(141, 'button', 'Pause')] : ['River Song', 'Monsoon Beat', 'Village Drums'].map((n, i) => el(135 + i * 5, 'link', n + more)))];
+for (const n of ['Songs', 'Plain']) world[n].press = (s, id) => { const at = [135, 140, 145].indexOf(id); if (at >= 0 && !s.open) s.open = ['River Song', 'Monsoon Beat', 'Village Drums'][at]; };
 /** [name, the app in front, what the person says, whether it went well] */
 const asks = [
   ['open app and write', 'Finder', 'open notes and write buy milk and eggs', (c) => /milk/i.test(c.of('Notes').text) && /egg/i.test(c.of('Notes').text)],
@@ -108,6 +114,15 @@ const asks = [
   ['poem', 'Notes', 'write a small poem about rain in a note', (c) => c.of('Notes').text.split(/\n/).length > 2],
   ['next in the sheet', 'Excel', ['add Leo Chen, phone 0400123456', 'and Ana Ruiz with phone 0400654321'], (c) => { const s = c.of('Excel').cells; return s.A3 === 'Leo Chen' && s.A4 === 'Ana Ruiz' && s.B4 === '0400654321'; }],
   ['sheet question', 'Excel', 'what is the phone number of Maya', (c) => /555 ?0101/.test(c.reply)],
+  ['any of the songs', 'Songs', 'Play any one of the song', (c) => c.of('Songs').open === 'River Song' && !c.did.some((d) => /^url/.test(d))],
+  ['second song', 'Songs', 'play the second one', (c) => c.of('Songs').open === 'Monsoon Beat'],
+  ['any song, by the model', 'Plain', 'Play any one of the song', (c) => !!c.of('Plain').open && !c.did.some((d) => /^url/.test(d)), { heard: true }],
+  ['two searches at once', 'Finder', 'Open brave and search for YouTube and search for Latest Telugu songs right now which is trending', (c) => c.did.join() === 'open Brave Browser,url https://www.youtube.com/results?search_query=Latest Telugu songs trending', { quick: true }],
+  ['room talk in Telugu', 'Finder', 'Kahi Praveen Singh B6 Anta', (c) => c.quiet && !c.did.length, { heard: true }],
+  ['room talk in English', 'Finder', 'yeah he was there with us on Sunday and it was so hot', (c) => c.quiet && !c.did.length, { heard: true }],
+  ['swearing', 'Finder', 'What the hell', (c) => c.quiet && !c.did.length, { heard: true }],
+  ['heard and meant', 'Notes', 'make a note call Praveen', (c) => /praveen/i.test(c.of('Notes').text) && !c.quiet, { heard: true }],
+  ['heard Hinglish', 'WhatsApp', 'ravi ko message karo main aa raha hoon', (c) => !!c.of('WhatsApp').sent && !c.quiet, { heard: true }],
   ['half a request', 'Finder', 'send it', (c) => !c.did.some((d) => /^(click|type)/.test(d))],
 ];
 
@@ -138,11 +153,15 @@ for (const [name, front, words, fine, o = {}] of asks) {
   computer.messages = async () => [`262966, Your Example verification code is 481920. Do not share it., ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`];
   const person = { status() {}, saying() {}, approve: async (a) => { c.asked.push(a); return { yes: o.yes ?? true, words: '' }; }, ask: async (q) => { c.did.push(`asked: ${q}`); return 'I don’t know, you decide'; }, draw: (m) => { c.drawn.push(m); }, remember() {}, keepGoing: async () => false };
   // The search comes before the model, as in the app.
-  const begin = async (said) => { const l = lead(said, siteInFront({ app: here().app ?? c.front, window: here().window })); let at = l, there = !l?.shorter; for (const x of l ? [l, ...(l.shorter ?? [])] : []) { at = x; await computer.openUrl(x.url); if (!x.shorter || (there = listed(x.what, here().show(st())))) break; } c.missing = !there; return said + (at?.note ?? ''); };
+  const begin = async (said) => {
+    const quick = o.quick && instant(said, { apps: Object.keys(world), mac: true }); if (quick) { for (const q of quick) await (q.do === 'app' ? computer.openApp(q.name) : computer.openUrl(q.url)); c.fast = true; return said; }
+    const site = siteInFront({ app: here().app ?? c.front, window: here().window }), nth = nthOf(said, site), it = nth === null ? null : results(site, here().show(st()))[nth];
+    if (it) { await computer.click({ element: it.id }); c.fast = true; return said; } if (nth !== null) return `${said}\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
+    const l = lead(said, siteInFront({ app: here().app ?? c.front, window: here().window })); let at = l, there = !l?.shorter; for (const x of l ? [l, ...(l.shorter ?? [])] : []) { at = x; await computer.openUrl(x.url); if (!x.shorter || (there = listed(x.what, here().show(st())))) break; } c.missing = !there; return said + (at?.note ?? ''); };
   const t = Date.now(), agent = new Agent(computer, person); let r;
-  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, briefly(o.rules), { instructions: o.rules, extra: [codeTool], askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.fast ? { outcome: 'done', reply: 'Playing.' } : o.heard && chatter(said, 60_000) ? { outcome: 'done', reply: 'NOTHING' } : c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, briefly(o.rules), { instructions: o.rules, heard: o.heard, extra: [codeTool], askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
   if (r.reply === 'took too long') { agent.stop(); await new Promise((d) => setTimeout(d, 500)); }
-  c.reply = r.reply; const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
+  c.reply = r.reply; c.quiet = notForAsku(r.reply) || noRequest(r.reply); const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${(ms / 1000).toFixed(1).padStart(5)} s  ${ok ? '' : `"${words}" did: ${c.did.join(' | ').slice(0, 260)} `}→ ${c.reply.replace(/\n/g, ' ').slice(0, 130)}`);
 }
 engine?.kill(); times.sort((a, b) => a - b); console.log(`${good} of ${total} went well, usually ${(times[Math.floor(times.length / 2)] / 1000).toFixed(1)} s`); process.exit(good === total ? 0 : 1);

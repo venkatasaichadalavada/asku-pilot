@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { instant } from '../../src/core/instant.ts';
-import { lead, listed, sameTab, searchHere, siteInFront } from '../../src/core/sites.ts';
+import { lead, listed, pick, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
 
 const at = (window: string, app = 'Brave Browser') => siteInFront({ app, window });
 test('knows the site in front from the title of the window', () => {
@@ -31,4 +31,21 @@ test('nothing by that name: once more with fewer words', () => {
   const links = (...names: string[]) => names.map((name) => ({ role: 'link' as const, name }));
   assert.ok(listed('Amara Okaphor', links('Cine Talkies', 'Amara Okafor @amara 78 subscribers'))); assert.ok(listed('Priya Chaudhary', links('Priya Chowdary'))); assert.equal(listed('Amara Jane Okafor', links('Amara Okafor', 'Raw Talks')), false);
   assert.equal(listed('Nova Kitchen', links('Search instead for Nova Kitchen')), false); assert.equal(listed('Nova Kitchen', [{ role: 'text', name: 'Nova Kitchen' }]), false);
+});
+test('what to search for, without the words around it', () => {
+  for (const [a, b] of [['Latest Telugu songs right now which is trending', 'Latest Telugu songs trending'], ['restaurants open right now', 'restaurants open right now'], ['which is better, tea or coffee', 'which is better, tea or coffee'], ['new phones that are popular please', 'new phones popular'], ['Dr. Dre', 'Dr. Dre']]) assert.equal(query(a!), b);
+  assert.ok(twoThings('cats and send it to Maya')); assert.ok(twoThings('cats. Open Safari')); for (const t of ['cats and dogs', 'rock, pop and jazz', 'cut and paste', 'Romeo and Juliet']) assert.ok(!twoThings(t), t);
+  assert.equal(lead('play cats and send it to Maya', 'youtube'), null);
+});
+test('one of the results that are already there', () => {
+  for (const t of ['Play any one of the song', 'play any one', 'play any song', 'play one of them', 'can you play the first one', 'open the first video', 'play a song from the list', 'play the top result', 'play song number 1', 'click on the first link']) assert.equal(pick(t, 'youtube'), 0, t);
+  assert.equal(pick('play the second one please', 'youtube'), 1); assert.equal(pick('open the 3rd video from here', 'youtube'), 2); assert.equal(pick('play video four', 'youtube'), 3);
+  for (const t of ['play', 'play a', 'play it', 'play any song by Adele', 'play One Love', 'play First Class', 'open the second tab', 'open the first channel', 'play the next one', 'play the last video', 'pause the first one', 'play the first one and like it']) assert.equal(pick(t, 'youtube'), null, t);
+  assert.equal(pick('play any one', null), null); assert.equal(lead('play any one of the song', 'youtube'), null); assert.equal(lead('play any song by Adele', 'youtube')?.what, 'any song by Adele');
+});
+test('the results on a page, from the top and without ads', () => {
+  const link = (id: number, y: number, name: string, x = 400, h = 40, role = 'link') => ({ id, role, name, rect: [x, y, 500, h] as [number, number, number, number] });
+  const page = [link(1, 80, 'Home', 0), link(9, 700, 'Village Drums by Nova Music 3 weeks ago 5 minutes, 2 seconds'), link(2, 120, 'Buy a phone 30 seconds'), link(3, 165, 'Sponsored', 400, 20, 'text'), link(4, 300, 'River Song 1,204,331 views 3 weeks ago 4 minutes, 12 seconds'), link(5, 300, '4 minutes, 12 seconds', 20, 200), link(6, 345, '1.2M views 3 weeks ago'), link(7, 380, 'Nova Music'), link(8, 500, 'Tiny clip, 2 million views - play Short')];
+  assert.deepEqual(results('youtube', page).map((e) => e.id), [4, 9]); assert.equal(titleOf(page[4]!.name), 'River Song'); assert.deepEqual(results('amazon', page), []); assert.deepEqual(results('youtube', [link(1, 80, 'River Song')]), []);
+  assert.deepEqual(results('web', [link(1, 90, 'Images'), link(2, 200, 'Lamps Example https://example.com › lamps'), link(3, 300, 'More lamps https://example.org')]).map((e) => e.id), [2, 3]);
 });

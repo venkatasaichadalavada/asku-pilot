@@ -1,3 +1,4 @@
+import { names } from './art/scene.ts';
 import type { Guard, Step, ToolSpec } from './types.ts';
 
 const n = (description: string) => ({ type: 'number', description }), s = (description: string) => ({ type: 'string', description });
@@ -165,6 +166,15 @@ export const videoTool: ToolSpec = {
   } },
 };
 export const drawTool: ToolSpec = {
-  name: 'illustration', description: 'Draw an illustration, icon, logo, character, scene or sticker as real vector art, saved as SVG and PNG and opened. For posters with words use poster if you have it.',
-  parameters: { type: 'object', properties: { title: s('A short name for the file'), art: s('One whole SVG with a viewBox: 0 0 1200 1200, 1600x900 for wide, 900x1600 for tall. Made like a professional: a clear composition, a background unless they want it transparent, 60 to 200 shapes, 5 to 9 colors that go together, light from one side with shadows and highlights, smooth curves. Work out where each part joins the next before you write it: ears start inside the head, limbs and tail inside the body, the trunk inside the leaves. Only path, circle, ellipse, rect, polygon, line, g, defs and gradients. No text, images, use or style') }, required: ['title', 'art'] },
+  name: 'illustration', description: 'Draw an illustration, icon, logo, character, scene or sticker as real vector art, saved as SVG and PNG and opened. For posters with words use poster if you have it. Always use the ready-drawn parts for whatever is in the kit: they look professional and nothing comes apart. Draw the rest yourself in art.',
+  parameters: { type: 'object', properties: {
+    title: s('A short name for the file'), shape: { type: 'string', enum: ['square', 'wide', 'tall'], description: '1200x1200, 1600x900 or 900x1600' },
+    backdrop: s(`Fills the picture, ground from 78% down: ${names.backdrops.join(', ')}. Leave out for a sticker, logo or icon`),
+    parts: { type: 'array', description: 'Listed from back to front', items: { type: 'object', properties: {
+      what: s(`Characters: ${names.characters.join(', ')}. Things: ${names.things.join(', ')}`), x: { type: 'number', description: 'Middle, percent from the left' }, y: { type: 'number', description: 'Where it stands, percent from the top. On the ground: 80 far away to 94 close' }, size: { type: 'number', description: 'Height, percent of the picture. The main character 50 to 65, a tree 60 to 85, small things 8 to 20' },
+      flip: { type: 'boolean', description: 'Face left' }, color: s('Main color, #rrggbb'), second: s('Second color, #rrggbb'), mood: { type: 'string', enum: ['happy', 'calm', 'sad', 'surprised', 'angry', 'asleep'] }, pose: { type: 'string', enum: ['sitting', 'standing', 'waving', 'walking', 'jumping'] },
+      holds: s('One of: book, phone, laptop, cup, flower, balloon, pencil, camera, guitar, ball, gift, umbrella, heart, sign, ice cream, magnifier'), rides: { type: 'string', enum: ['bicycle', 'car', 'boat', 'bench', 'chair'], description: 'Sits on or in it; do not list it again as a part' }, wears: { type: 'array', items: { type: 'string', enum: ['glasses', 'scarf', 'hat', 'crown', 'bow', 'headphones'] } },
+    }, required: ['what', 'x', 'y', 'size'] } },
+    art: s('Only for what the kit does not have. With parts: SVG shapes in the coordinates of the picture, drawn on top. Without parts: one whole SVG with a viewBox. Smooth curves, 5 to 9 colors that go together, light from the upper left, every limb starting well inside the body. Only path, circle, ellipse, rect, polygon, line, g, defs and gradients. No text, images, use or style'),
+  }, required: ['title'] },
 };

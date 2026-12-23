@@ -2,6 +2,7 @@ import { app, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { drawScene, readScene } from '../core/art/scene.ts';
 import { fileName, pickFiles, readDrawing, readFilm, seconds, type Found } from '../core/studio.ts';
 import type { Helper } from './helper.ts';
 import { isMac } from './windows.ts';
@@ -47,10 +48,11 @@ export async function editVideo(a: Record<string, unknown>, helper: Helper): Pro
 export interface Drawn { text: string; image?: { jpeg: string; w: number; h: number }; path?: string }
 /** Saves a drawing as vectors anyone can edit and as a picture. The model looks at it before the person does. */
 export async function illustrate(a: Record<string, unknown>, png: (svg: string, w: number, h: number) => Promise<Buffer>, jpeg: (svg: string, w: number, h: number) => Promise<string>, before: string | null): Promise<Drawn> {
-  const d = readDrawing(a.art); if (!d) return { text: 'Not made: art has to be one whole SVG with a viewBox, made only of shapes, paths and gradients. No text, images, styles or scripts.' };
+  const s = readScene(a), d = readDrawing(s ? drawScene(s.scene) : a.art); if (!d) return { text: s ? 'Not made: art, beside parts, has to be plain SVG shapes only, in the size of the picture. No text, images, styles or scripts.' : 'Not made: art has to be one whole SVG with a viewBox, made only of shapes, paths and gradients. No text, images, styles or scripts.' };
   const picture = await png(d.svg, d.w, d.h).catch(() => null); if (!picture) return { text: 'Not made: that SVG has a mistake in it. Send it again, complete and well formed.' };
   const p = before ?? await place('pictures', fileName(a.title, 'Illustration'), '.svg'), small = 900 / Math.max(d.w, d.h), w = Math.round(d.w * small), h = Math.round(d.h * small);
   await writeFile(`${p}.svg`, d.svg); await writeFile(`${p}.png`, picture);
-  const saved = `Saved as ${basename(p)}.svg, which any drawing app can edit, and ${basename(p)}.png, in Pictures, in the folder Asku Pilot.`;
-  return { path: p, image: { jpeg: await jpeg(d.svg, w, h), w, h }, text: before ? `${saved} This is how it looks now. It opens for them when you finish.` : `${saved} This is how it looks; they have not seen it yet. Judge it as a strict art director: does every ear, limb, tail and branch touch the body it belongs to, is anything floating, cut off, see-through or in the wrong place, is the subject clear and large? Send the whole improved drawing once more with the same title. Finish only if there is truly nothing to fix.` };
+  const lost = s?.missing.length ? ` Not in the kit, so left out: ${s.missing.slice(0, 6).join(', ')}. Draw those in art.` : '';
+  const saved = `Saved as ${basename(p)}.svg, which any drawing app can edit, and ${basename(p)}.png, in Pictures, in the folder Asku Pilot.${lost}`;
+  return { path: p, image: { jpeg: await jpeg(d.svg, w, h), w, h }, text: before ? `${saved} This is how it looks now. It opens for them when you finish.` : `${saved} This is how it looks; they have not seen it yet. Judge it as a strict art director: does every ear, limb, tail and branch touch the body it belongs to, is anything floating, cut off, hidden or in the wrong place, is the subject clear and large, does it show everything they asked for? If something is wrong, send the whole improved drawing once more with the same title. If it is good, finish.` };
 }

@@ -30,7 +30,7 @@ export function pickFiles(said: string, files: Found[]): Found[] {
 
 /** A drawing of any size, if it is one that can be used. Shown as a picture, it can neither run code nor load anything. */
 export function readDrawing(v: unknown): { svg: string; w: number; h: number } | null {
-  const s = String(v ?? '').trim(), at = s.indexOf('<svg'), end = s.lastIndexOf('</svg>'); if (at < 0 || end < at || end - at > 200_000) return null;
+  const s = String(v ?? '').trim(), at = s.indexOf('<svg'), end = s.lastIndexOf('</svg>'); if (at < 0 || end < at || end - at > 900_000) return null;
   let svg = s.slice(at, end + 6);
   if (/<(script|foreignObject|image|iframe|use|style|animate\w*|set)\b|\bon\w+\s*=|(href|url)\s*[=(]\s*["']?\s*(https?|file|data):|<!/i.test(svg)) return null;
   const box = /\bviewBox=["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg.slice(0, 600)), w = Number(box?.[3]), h = Number(box?.[4]); if (!(w > 0) || !(h > 0) || w / h > 5 || h / w > 5) return null;

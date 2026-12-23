@@ -41,16 +41,58 @@ export class Voice {
 export const abandoned = (said: string) => dangling.test(said) && said.trim().split(/\s+/).length <= 3 && !/^(press|hit|click|tap)\b/i.test(said.trim());
 
 const verb = /\b(?:open|close|play|pause|stop|search|find|look|show|write|type|send|make|create|add|delete|remove|clear|move|put|keep|change|fill|call|message|email|remind|go|scroll|click|press|copy|paste|save|undo|turn|mute|start|run|read|tell|help|take|draw|translate|summari[sz]e|explain|check|set|book|order|buy|download|print|zoom|switch|restart|lock|calculate|asku|what|who|when|where|why|how|which|can|could|is|are|do|does)\b/i;
+/** Asking in Hindi or Telugu, the way the recognizer writes it: "message karo", "song pettu", "batao". */
+const indian = /\b(?:kar(?:o|do|na|ke|iye|dijiye)?|khol(?:o|na|do|iye)?|bata(?:o|na|iye)?|dikha(?:o|na|iye)?|bhej(?:o|na|do|iye)?|likh(?:o|na|do|iye)?|chala(?:o|na|iye)?|baja(?:o|na|iye)?|suna(?:o|na|iye)?|laga(?:o|na|iye)?|hata(?:o|na)?|dhoond(?:o|na)?|chahiye|band|kya|kaise|kahan?|kitn[aei]|kaun|che(?:y+i?|yandi|yyandi|yava|yyu|ppu|ppandi)|chepp\w*|chup\w*|chudu|chudandi|pett(?:u|andi)?|pamp(?:u|inchu|andi)?|teru|teruv\w*|terich\w*|raa?yi|raayandi|aapu|aapandi|vethuku|vetuku|kavali|enti|ela|ekkada|eppudu|entha|evaru)\b/i;
+/** Things people name when they ask for them without a verb: "Telugu songs", "dark mode", "volume up". */
+const wish = /\b(?:please|songs?|music|videos?|movies?|news|weather|map|directions?|posters?|pictures?|photos?|drawings?|logos?|modes?|volume|brightness|sound|louder|quieter|next|previous|back|again|tabs?|windows?|pages?|screen|files?|folders?|downloads|settings|notes?|sheets?|rows?|columns?|cells?|e-?mails?|timers?|alarms?|reminders?|calendar|wi-?fi|bluetooth|camera|website|app|browser|youtube|google|amazon|netflix|spotify|whatsapp|instagram|facebook|gmail|\w+\.(?:com|org|in|net)|near me|percent|times|plus|minus|divided)\b/i;
+/** Small words of English. A sentence of four words or more without any of them was not English. */
+const english = /\b(?:the|an?|to|in|of|for|with|without|and|or|not|no|yes|it|its|this|that|these|those|my|me|i|you|your|we|us|he|she|his|her|they|them|their|on|at|from|as|by|about|but|if|so|because|was|were|be|been|am|have|has|had|will|would|should|all|some|any|one|two|three|first|second|third|last|more|less|bigger|smaller|longer|shorter|better|other|same|red|blue|green|black|white|yellow|orange|pink|dark|light|today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|am|pm)\b/i;
+
+const lead = '(?:oh|ah|ugh|man|bro|dude|yaar|arre|no|asku|and)', swear = "(?:what (?:the|da) (?:hell|heck|fuck|f\\w*)|wtf|oh my (?:god|goodness)|oh god|my god|omg|(?:holy )?shit|bull ?shit|damn(?: it)?|dammit|goddamn(?: it)?|crap|bloody hell|for (?:god|fuck|heaven).?s sake|jesus(?: christ)?|fuck(?: (?:it|this|that|off|you))?|fucking hell|seriously|come on|you know|i mean|let me see|let.?s see|this sucks)";
+const swearing = new RegExp(`^(?:${lead}[, ]+)*${swear}(?:[,.! ]+(?:${lead}|${swear}|again|really))*$`, 'i');
+const grumbling = new RegExp(`^(?:${lead}[, ]+)*(?:${swear}[, ]*)(?:(?:is|was) (?:this|that|it|going on|happening|wrong(?: with (?:this|that|it|you|him|her|them))?)|happened|(?:are|were) you (?:doing|saying|talking about)|(?:is )?(?:he|she|they|it) (?:doing|saying)|did you (?:just )?(?:do|say))(?: (?:now|here|again|${lead}))*$`, 'i');
+/** Telling somebody something: "yeah he was there with us". */
+const telling = /^(?:(?:yeah|yes|yep|no|nah|so|and|but|oh|okay|ok|well|actually|bro|man)[, ]+)*(?:i|he|she|we|you|they|it|there|that|this)(?:'(?:s|re|m|ll|d|ve)| (?:was|were|wasn't|weren't|had|has|have|am|will|would|just|never|also|really|got|went|came|said|told|thought|think|know|knew|guess|saw|did))\b/;
+const bare = (said: string) => said.trim().replace(/[’]/g, "'").replace(/[.!?,…]+$/g, '').replace(/\s+/g, ' ').toLowerCase();
+/** A swear word and nothing else. That is never for Asku, not even while he works. */
+export const onlySwearing = (said: string) => swearing.test(bare(said));
+/** Another language, which the recognizer wrote down as names and nonsense: nothing in it asks for anything. */
+export function gibberish(said: string): boolean {
+  const t = bare(said); if (/[^\p{Script=Latin}\p{N}\p{P}\p{S}\s]/u.test(t)) return false;
+  return t.split(' ').length >= 4 && !asks(t) && !english.test(t) && !/@|\d{3}/.test(t);
+}
+/** Whether some words in it ask for something, in English or the way Hindi and Telugu speakers mix it. */
+export const asks = (said: string) => [verb, wish, indian].some((r) => r.test(said));
 /**
  * The microphone stays on, so it also hears the room. What people say to each other or to themselves is not a request:
- * a swear word, or a lone "no" or "okay" long after Asku last said something.
+ * a swear word, a sentence in another language, a story, or a lone "no" or "okay" long after Asku last said something.
  */
-export function chatter(said: string, sinceAnswer: number): boolean {
-  const t = said.trim().replace(/[.!?,…]+$/g, '').toLowerCase();
-  if (/^(?:oh |ah |man |bro )*(?:what the (?:hell|heck|fuck|f\w*)|oh my god|oh god|my god|omg|shit|damn(?: it)?|fuck(?: (?:it|this|off))?|for god.?s sake|seriously|come on|you know|i mean|let me see|let.?s see)(?: (?:man|bro|is this|is that|happened))?$/.test(t)) return true;
-  if (sinceAnswer < 45_000) return false;
-  return t.split(/\s+/).length <= 2 && !verb.test(t);
+export function chatter(said: string, sinceAnswer: number, asked = false): boolean {
+  const t = bare(said), recent = sinceAnswer < 45_000;
+  if (onlySwearing(t)) return true;
+  // He just asked something, so a row of names may well be the answer.
+  if (recent && asked) return false;
+  if (gibberish(t)) return true;
+  // Right after he did something, "what the hell is this" is about that.
+  if (recent) return false;
+  return grumbling.test(t) || telling.test(t) && !asks(t) && !/\b(?:want|need|would like|wish|prefer)\b/.test(t) || t.split(/\s+/).length <= 2 && !verb.test(t) && !indian.test(t);
 }
 /** Goes along with what an open microphone heard, for models that can judge it. */
 export const heardNote = '\n\n(An open microphone heard this. If it is clearly not meant for you, such as part of a talk with someone else or a fragment that asks for nothing, do nothing and answer with the one word NOTHING. If it makes sense as a request, do it.)';
 export const notForAsku = (reply: string) => /^\W*NOTHING\W*$/.test(reply);
+/** An answer that only says there was nothing to do. Typed words get it, a voice in the room does not. */
+export function noRequest(reply: string): boolean {
+  const all = reply.replace(/[*_]/g, '').replace(/[’]/g, "'").trim().split(/(?<=[.?!])\s+/).filter(Boolean);
+  // Anything else in it, such as who he is, is a real answer.
+  return all.some((t) => nothing.some((r) => r.test(t))) && all.every((t) => [...nothing, polite].some((r) => r.test(t)));
+}
+const what = '(?:instructions?|tasks?|requests?|commands?|question|action)', clear = '(?:clear|specific|actual|valid|actionable|recognizable|understandable|complete|particular)', sorry = "(?:sorry,? |i'm sorry,? (?:but )?)?(?:but )?";
+const nothing = [
+  new RegExp(`^${sorry}(?:i|i'm|there|your?|this|that|it|please|no|the (?:request|message|text|input|task|words?))\\b(?=.*\\b(?:without|no|not(?: \\w+){0,3}|\\w+n't(?: \\w+){0,3}|lacks?|need|provide|give me) (?:an? |any |the |more )?(?:${clear},? (?:or |and )?)+(?:\\w+ ){0,2}${what}\\b)`, 'i'),
+  /^(?:please |could you |can you |so )*(?:specify|clarify|tell me|let me know|explain|say|state|describe) (?:exactly |clearly )?what (?:you (?:want|need|would like|'d like|mean|are asking)|(?:task|action)|(?:i|to) (?:should |can )?do)\b(?! to (?:write|say|call|name|send|search|type))/i,
+  new RegExp(`^${sorry}(?:i (?:do not|don't|did not|didn't|cannot|can't|could not|couldn't) (?:quite )?(?:understand|make sense of|make out) (?:that|you|it|what you|(?:the|your) (?:request|message|instruction|command|task|words?|question))\\b|i'm not sure (?:what you|i understand)|(?:that|this|it) (?:does not|doesn't|did not|didn't) (?:make sense|(?:seem|appear|look).*\\b${what}))`, 'i'),
+  /^(?:what (?:would|do) you (?:like|want|need)(?: me)?(?: to do| help with)?(?: \w+){0,3}\?|how can i (?:help|assist)\b.*\?)$/i,
+];
+const polite = /^(?:sorry\b.{0,20}|i(?:'m| am)? (?:cannot|can't|unable to) (?:perform|do|help|assist|act|take|proceed)\b.*|(?:please |could you (?:please )?|can you (?:please )?)*(?:say|try|repeat|rephrase|provide|give me)\b.{0,80})$/i;
+/** While such an answer is still being written, nobody has to see it begin. */
+export const mayBeNothing = (soFar: string) => /^\W*(?:NOTH|(?:I|I['’]?m|I am)\b(?: \w+['’]?\w*){0,2}$|(?:I['’]?m |I am )?(?:sorry|not sure|unable)|I (?:can|could|do|did)(?:not|n['’]?t| not)|(?:please )?(?:specify|clarify|provide|tell me)|please\b|there (?:is|was|are)\b|no (?:clear|specific)\b|what (?:would|do) you|how can i)/i.test(soFar);

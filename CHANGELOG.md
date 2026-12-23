@@ -9,7 +9,9 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
   full name, Asku tries fewer words of it, and says so when the channel isn't there.
 - A new search replaces the words left in the search box.
-- Illustrations as real vector files, and video edits: cut, join, speed, titles, music, vertical or square (videos on a Mac).
+- Illustrations as real vector files. Twenty animals, people, trees, places and objects come ready drawn, so nothing comes apart, and simple
+  drawings need no model at all.
+- Video edits: cut, join, speed, titles, music, vertical or square (videos on a Mac).
 - A name or an email address that is spelled out letter by letter.
 - One-time codes from Messages on a Mac, typed after your yes.
 - Windows on ARM has its own download.
@@ -18,6 +20,10 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Local models follow a correction ("no, make it 7"), carry on with "and also…", write the whole list instead of its title, and answer
   simple questions without opening anything.
 - Talk in the room is not taken for a request.
+- "Open Brave and search for YouTube and search for songs" is done whole, in the browser you name. What Asku can't take apart goes to the
+  model as a whole, and words said while he is busy are not lost.
+- "Play any one of the songs" and "open the second one" open that result on YouTube or in a web search at once.
+- An app name that was cut short opens the app it clearly begins.
 - Automations: tasks and reminders at a set time, or every few hours.
 - Whole forms in one go, up to the last button.
 - Names, scores and rock paper scissors on the computer's own camera app.

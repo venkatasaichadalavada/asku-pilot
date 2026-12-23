@@ -240,3 +240,11 @@ test('words are answered in words, and a correction is one', () => {
   for (const t of ['give me three ideas for dinner', 'suggest some names and tips for my cafe', 'tell me a joke']) assert.ok(onlyWords(t), t); for (const t of ['give me the ideas in a note', 'tell mom I am late', 'give me directions to Dallas', 'suggest a reply to this message']) assert.ok(!onlyWords(t), t);
   for (const t of ['no make it 7', 'No, I said Ravi', 'make it 7', 'I told you row 2']) assert.ok(corrects(t), t); for (const t of ['note down milk', 'make it dark and save the file', 'nothing is on the screen']) assert.ok(!corrects(t), t);
 });
+test('a voice in the room is not talked into a task, and leaves the talk as it was', async () => {
+  const none = 'I cannot act without a clear instruction or task.', s = setup(), m = script({ text: 'The bank is open until five.' }, { text: none }, { text: 'Until five.' });
+  await run(s, m.provider, 'when does it close?'); const r = await run(s, m.provider, 'Chinnaga EPPS Chinna meeda', { ...rules, heard: true });
+  assert.equal(r.reply, none); assert.equal(m.seen.length, 2); s.agent.ignore();
+  await run(s, m.provider, 'what did you say?'); assert.ok(!JSON.stringify(m.seen[2]).includes('Chinnaga')); assert.ok(JSON.stringify(m.seen[2]).includes('until five'));
+  // Real words get the second push, and so does everything that was typed.
+  const real = setup(), twice = script({ text: none }, act({ do: 'click', id: 3 })); await run(real, twice.provider, 'attach it and send', { ...rules, heard: true }); assert.deepEqual(real.did, ['click 3']);
+});

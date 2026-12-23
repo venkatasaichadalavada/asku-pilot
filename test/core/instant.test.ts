@@ -41,3 +41,15 @@ test('an app name that was cut off or heard slightly wrong', () => {
 test('the weather is one search', () => {
   assert.equal(does('find me the weather in Hartford tomorrow'), 'url https://www.google.com/search?q=weather%20in%20Hartford%20tomorrow the weather'); assert.equal(does("What's the weather?"), 'url https://www.google.com/search?q=weather the weather'); assert.equal(does('weather widget on my desktop'), null);
 });
+test('every part of a request is done, or the model gets all of it', () => {
+  const at = { apps: ['Brave Browser', 'Safari', 'Notes', 'Spotify'], mac: true }, of = (t: string, site: any = null) => instant(t, { ...at, site })?.map((x: any) => (x.url ? decodeURIComponent(x.url) : x.name)) ?? null, found = 'https://www.youtube.com/results?search_query=';
+  for (const site of [null, 'youtube', 'amazon']) assert.deepEqual(of('Open brave and search for YouTube and search for Latest Telugu songs right now which is trending', site), ['Brave Browser', `${found}Latest Telugu songs trending`]);
+  assert.deepEqual(of('Open Brave. Search for YouTube, then search for cats'), ['Brave Browser', `${found}cats`]); assert.deepEqual(of('open youtube and search for cats and dogs'), [`${found}cats and dogs`]);
+  assert.deepEqual(of('search for youtube and then open wikipedia'), ['https://www.youtube.com', 'https://www.wikipedia.org']);
+  for (const t of ['google cats and send it to Maya', 'weather in Hartford and text it to Maya', 'directions to Dallas and call Maya', 'open brave and search for cats and open the first one', 'open youtube and search for cats and play the second one', 'search for lamps on amazon and buy one', 'open safari, search for lamps on amazon and add one to my cart', 'open brave and search for youtube and make me laugh', 'google cats. Then write a poem']) for (const site of [null, 'youtube', 'web']) assert.equal(of(t, site), null, t);
+});
+test('a name that was cut short, or that the recognizer never gets right', () => {
+  const apps = ['Brave Browser', 'Calculator', 'Calendar', 'Bartender 5', 'Terminal', 'Preview', 'WhatsApp', 'Adobe Illustrator 2027', 'Install Helper', 'LinkedIn Tool', 'Notes'], of = (t: string) => (instant(t, { apps, mac: true })?.[0] as any)?.name;
+  for (const [t, name] of [['open bra', 'Brave Browser'], ['open rave', 'Brave Browser'], ['open calcul', 'Calculator'], ['open calculator', 'Calculator'], ['can you open termin', 'Terminal'], ['open prev', 'Preview'], ['open whats up', 'WhatsApp'], ['open illus', 'Adobe Illustrator 2027']]) assert.equal(of(t!), name, t);
+  for (const t of ['open bar', 'open the bar', 'open cal', 'open pr', 'open insta', 'open the link', 'open my note', 'open mail from Maya', 'open it', 'start ter', 'open brown']) assert.equal(of(t), undefined, t);
+});

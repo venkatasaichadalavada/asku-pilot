@@ -31,7 +31,10 @@ point at him.
 * **He shows you how.** Ask "how do I…" and he writes and draws on the screen instead of clicking.
 * **You stay in charge.** He asks before he sends, deletes, pays, installs or changes settings. Move your mouse and he
   lets go. Press <kbd>Esc</kbd> twice and he stops.
-* **Drawings and videos.** "Draw a fox reading under a tree" gives you an SVG you can edit and a PNG. On a Mac, "cut the last ten seconds of my video, make it vertical and add a title" makes a new file; the original stays as it is.
+* **Drawings and videos.** "Draw a red fox reading a book under a tree in autumn" gives you an SVG you can edit and a PNG, also offline. On a Mac, "cut the last ten seconds of my video, make it vertical and add a title" makes a new file; the original stays as it is.
+
+  <img src="docs/images/drawings.webp" width="840" alt="Four drawings Asku made: a fox reading in autumn, an owl reading at night, a panda with tea in the forest, and a rocket in space">
+
 * **Codes from your messages.** On a Mac, when a site texts you a code, Asku finds it in Messages and types it after your yes. No model sees it.
 * **Routes.** Save a task you repeat and run it again by its name.
 * **He gets to know you.** Tell him your name or how you like things, and his work fits you. You can read and delete all of it.

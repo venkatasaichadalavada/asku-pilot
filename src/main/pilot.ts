@@ -1,16 +1,18 @@
 import { app, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { lead, listed, sameTab, siteInFront, type Lead, type Site } from '../core/sites.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site } from '../core/sites.ts';
+import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, chatter, goesOn, heardNote, notForAsku, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -31,6 +33,8 @@ import { isMac, toDip } from './windows.ts';
 
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const pausedNote = '\n\n(They paused in the middle. The first part may be done already: look at the screen and go on from there.)';
+const searched = (url: string) => { const p = new URL(url).searchParams; return p.get('search_query') ?? p.get('q') ?? p.get('k') ?? p.get('_nkw') ?? ''; };
 const no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
 
 interface Who { provider: ProviderId; model: string }
@@ -61,6 +65,9 @@ export class Pilot {
   /** When Asku last said something, and whether the task came through the microphone. */
   private answeredAt = 0;
   private byVoice = false;
+  /** The task now running was said out loud, and whether it turned out to be nothing for Asku. */
+  private aloud = false;
+  private hushed = false;
   private lastWords = '';
   private spoken = { words: '', at: 0 };
   private readonly voice = new Voice();
@@ -263,13 +270,16 @@ export class Pilot {
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
-    if (!this.agent.running && !this.starting && !this.settleApproval && !this.settleQuestion && !this.settleMore && !this.state.soon && !this.quick(said) && chatter(said, Date.now() - this.answeredAt)) return;
+    if (onlySwearing(said)) return;
+    const waiting = this.settleApproval || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
+    if (!waiting && busy && gibberish(said)) return;
+    if (!waiting && !busy && !this.quick(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
     this.byVoice = true;
     const before = this.spoken.words, soon = !!before && this.began - this.handed < 7000, spelt = respell(said), words = this.learnWords(spokenAddress(spelt.text), spelt.learned);
     // They stopped to think and then went on. It is one sentence, so what came before belongs to it.
     if (soon && goesOn(said) && !this.agent.running && !this.starting && !this.settleApproval && !this.settleQuestion && !this.state.soon && !this.camera.open) {
       const whole = `${understand(before, this.store.settings.words)} ${words}`; this.spoken = { words: whole, at: Date.now() };
-      return void this.run(whole, this.quick(before) || this.quick(whole) ? '' : '\n\n(They paused in the middle. The first part may be done already: look at the screen and go on from there.)');
+      return void this.run(whole, this.quick(before) || this.quick(whole) ? '' : pausedNote);
     }
     this.submit(words);
   }
@@ -330,7 +340,11 @@ export class Pilot {
         if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
         else if (q.do === 'folder') await pc.openApp(q.name);
         else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name });
-        else if (q.do === 'url') await (steps.length === 1 ? this.openPage(q.url) : shell.openExternal(q.url));
+        else if (q.do === 'url') {
+          // "Open Brave and search": in the browser they named, whichever one this computer uses otherwise.
+          const named = steps.slice(0, i).findLast((x) => x.do === 'app' && browsers.test(x.name));
+          if (steps.length === 1) await this.openPage(q.url); else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
+        }
         else if (q.do === 'keys' || q.do === 'type') {
           const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
           if (isBlockedApp(apps.find((a) => a.front)?.name ?? '', blocked)) throw new Error('blocked');
@@ -338,13 +352,45 @@ export class Pilot {
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
     } catch { return false; }
-    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
+    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.answeredAt = Date.now();
     this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
     // Nothing to read here, so it leaves by itself. An answer stays.
     if (last.do !== 'say') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 1600);
     return true;
+  }
+
+  /** A page in one certain browser. False when that browser can't be asked that way. */
+  private async openIn(browser: string, url: string): Promise<boolean> {
+    const path = this.installed.path(browser); if (!path || !/^https?:/i.test(url)) return false;
+    try {
+      const [file, args] = isMac ? ['/usr/bin/open', ['-a', path, url]] : [shell.readShortcutLink(path).target, [url]];
+      return await new Promise<boolean>((done) => {
+        const p = spawn(file!, args as string[], { stdio: 'ignore', detached: !isMac }); p.once('error', () => done(false));
+        // On a Mac "open" says at once whether it worked. On Windows this is the browser itself, which stays.
+        if (isMac) p.once('exit', (code) => done(code === 0)); else p.once('spawn', () => { p.unref(); done(true); });
+      });
+    } catch { return false; }
+  }
+  /** "Play the second one": opens that result of the page in front. False when the page doesn't say clearly which it is, or nothing came of it. */
+  private async choose(words: string, site: Site, n: number): Promise<boolean> {
+    const started = Date.now(); this.clear();
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Finding it' });
+    try {
+      const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 400, excludePids: [process.pid] });
+      const shot = await look(), it = results(site, shot.elements)[n];
+      if (!it || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || this.starting?.stopped) return false;
+      const title = titleOf(it.name), say = site === 'youtube' ? 'Playing' : 'Opening'; this.set({ status: `${say} ${title.slice(0, 40)}` });
+      await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
+      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(150)) there = (await this.inFront()).window !== shot.window;
+      if (!there) return false;
+      const ms = Date.now() - started, reply = `${site === 'youtube' ? 'Playing' : 'Opened'} “${title}”.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `${say} “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
+      setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);
+      return true;
+    } catch { return false; }
   }
 
   /** The search a task starts with, on the screen before a model has read a word. Returns what to tell the model about it. */
@@ -380,17 +426,28 @@ export class Pilot {
   again(): void { if (this.lastWords && !this.busy) void this.run(this.lastWords); }
   private async run(words: string, note = ''): Promise<void> {
     if (this.starting) return;
-    this.lastWords = words; this.starting = { stopped: false, words: [] };
+    const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words;
+    const aloud = this.byVoice;
     try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
+    // Said while the first part was being done, too quickly for a model to hear it: that part is still to do.
+    const more = now.stopped ? '' : now.words.join(' ').trim(); if (!more) return;
+    this.byVoice = aloud;
+    if (!goesOn(more)) return this.submit(more);
+    const whole = `${words} ${more}`; await this.run(whole, this.quick(whole) ? '' : pausedNote);
   }
   private async start(words: string, note = ''): Promise<void> {
-    const aloud = this.byVoice; this.byVoice = false; this.drawn = null;
+    const aloud = this.aloud = this.byVoice; this.byVoice = false; this.hushed = false; this.drawn = null;
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
-    const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? (lead(words, site) && against(mine, 'youtube'));
+    const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
     if (quick && !touches(mine, quick) && await this.fast(words, quick)) return;
-    const s = this.store.settings, route = findRoute(s.routes, words);
+    const s = this.store.settings, route = findRoute(s.routes, words), nth = quick || route ? null : pick(words, site);
+    if (nth !== null) {
+      if (!touches(mine, [{ do: 'url', url: site === 'youtube' ? 'https://www.youtube.com' : 'https://www.google.com', name: '' }]) && await this.choose(words, site!, nth)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      note += `\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
+    }
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     void this.helper.call('watch', { on: true }).catch(() => {});
@@ -401,6 +458,8 @@ export class Pilot {
     let who = this.pick(this.task);
     const film = who.provider === 'local' && isMac && !route ? videoAsk(words) : null;
     if (film) { this.set({ status: 'Editing the video' }); await front; const reply = await editVideo(film, this.helper).catch((e: Error) => `Not made: ${e.message}`), ms = Date.now() - this.startedAt; this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: 'done', reply, steps: [{ text: 'Edited the video', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.cursor(null); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false }); return; }
+    const scene = who.provider === 'local' && !route ? sceneFrom(words) ?? sceneFrom(words, true) : null;
+    if (scene) { await front; const d = await this.own('illustration', { title: scene.title, ...scene.scene }) as Drawn, ms = Date.now() - this.startedAt, reply = d.path ? `**Here is your drawing.** It is in Pictures, in the folder Asku Pilot, as a picture and as an SVG you can edit.${scene.left.length ? ` I couldn’t draw this part without an API key: “${scene.left.slice(0, 8).join(' ')}”.` : ''}` : d.text; if (d.path) void shell.openPath(`${d.path}.png`); this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: 'done', reply, steps: [{ text: `Drew “${scene.title.slice(0, 60)}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.cursor(null); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false }); return; }
     // A model on this computer would open the wrong one rather than none.
     if (found?.missing && who.provider === 'local') { const reply = `**I can’t find a channel called ${first!.what} on YouTube.** What is its handle, or another name for it?`; this.cursor(null); this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: 'done', reply, steps: [{ text: first!.say, ms: Date.now() - this.startedAt }], ms: Date.now() - this.startedAt, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.set({ mode: 'reply', reply, steps: [], canSave: false }); return; }
     if (aloud && who.provider !== 'local') task += heardNote;
@@ -414,9 +473,11 @@ export class Pilot {
       who = { provider: 'local', model: spare }; result = await this.ask(task, who, front);
     }
     this.settleApproval = this.settleQuestion = this.settleMore = null;
-    this.cursor(null); this.answeredAt = Date.now();
+    this.cursor(null);
+    const nothing = this.hushed || (result.outcome === 'done' && !result.steps.length && (notForAsku(result.reply) || (aloud && noRequest(result.reply)))); this.aloud = this.hushed = false;
+    if (!nothing) this.answeredAt = Date.now();
     if (this.drawn) void shell.openPath(`${this.drawn}${this.apps.includes('Illustrator') ? '.svg' : '.png'}`);
-    if (result.outcome === 'done' && !result.steps.length && notForAsku(result.reply)) { this.agent.forget(); return this.set({ mode: 'rest', reply: '', status: '' }); }
+    if (nothing) { this.agent.ignore(); return this.set({ mode: 'rest', reply: '', status: '' }); }
     if (result.steps.length || result.outcome !== 'stopped') {
       this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: who.model, input: result.input, output: result.output, cost: who.provider === 'local' ? 0 : result.cost });
       this.onDone();
@@ -454,7 +515,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, instructions: s.instructions, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});
@@ -470,9 +531,9 @@ export class Pilot {
   private person(): Person {
     return {
       status: (status) => this.set({ status }),
-      saying: (reply) => { if (!/^\W*NOTH/.test(reply)) this.set({ reply }); },
+      saying: (reply) => { if (!(this.aloud ? mayBeNothing(reply) : /^\W*NOTH/.test(reply))) this.set({ reply }); },
       approve: (approval, signal) => new Promise((done) => { this.settleApproval = done; signal.addEventListener('abort', () => done({ yes: false, words: '' }), { once: true }); this.set({ mode: 'approve', approval }); }),
-      ask: (question, choices, signal) => new Promise((done) => { this.settleQuestion = done; signal.addEventListener('abort', () => done(''), { once: true }); this.set({ mode: 'ask', question, choices }); }),
+      ask: (question, choices, signal) => new Promise((done) => { if (this.aloud && !this.agent.hands && noRequest(question)) { this.hushed = true; done(''); return this.agent.stop(); } this.settleQuestion = done; signal.addEventListener('abort', () => done(''), { once: true }); this.set({ mode: 'ask', question, choices }); }),
       own: (tool, args) => this.own(tool, args),
       keepGoing: (steps, signal) => new Promise((done) => {
         const go = (v: boolean) => { this.set({ mode: 'work' }); done(v); };
