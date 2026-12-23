@@ -419,7 +419,12 @@ export class Pilot {
           if (list.length && list.length === had) break; had = list.length;
         }
         if (!shot || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
-        top = topViewed(again || what, shot.elements);
+        // The most viewed one is often further down, so a few screens count, not only the first.
+        for (let i = 0; what && list.length && i < 3 && !this.starting?.stopped; i++) {
+          const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 14 }); await sleep(350);
+          const now = await look(); if (!here(now)) return false; shot = now; const fresh = watched(now.elements).filter((r) => !list.some((o) => o.it.name === r.it.name)); if (!fresh.length) break; list.push(...fresh);
+        }
+        top = topViewed(again || what, list);
         // A model on this computer is only asked when nothing on the page is about it. The others always check that it is the right one.
         if (!what || (who.provider === 'local' && (top || round))) break;
         let said: ReturnType<typeof fitting> = null;
@@ -436,7 +441,12 @@ export class Pilot {
       }
       if (!top || !shot) return false;
       // The page may have moved, or they may have gone somewhere else, while the model was thinking.
-      shot = await look(); const name = top.it.name, it = here(shot) ? results('youtube', shot.elements).find((e) => e.name === name) : undefined;
+      const name = top.it.name; let it: Snapshot['elements'][number] | undefined;
+      for (let i = 0; i < 8 && !this.starting?.stopped; i++) {
+        shot = await look(); if (!here(shot)) return false;
+        const shown = results('youtube', shot.elements); it = shown.find((e) => e.name === name) as typeof it; if (it || !what || !shown.length) break;
+        const [x, y, w, h] = shown[0]!.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: -10 }); await sleep(300);
+      }
       if (!it || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
       const title = titleOf(name); this.set({ status: `Playing ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });

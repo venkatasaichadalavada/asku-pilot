@@ -55,7 +55,7 @@ test('the most viewed one is found by its views', () => {
   assert.equal(views('10M views'), 1e7); assert.equal(views('1.2 lakh views'), 120000); assert.equal(views('17,204 views'), 17204); assert.equal(views('review'), 0);
   const link = (id: number, y: number, name: string) => ({ id, role: 'link', name, rect: [556, y, 396, 52] as [number, number, number, number] }), text = (id: number, y: number, name: string) => ({ id, role: 'text', name, rect: [556, y, 90, 16] as [number, number, number, number] });
   const page = [link(1, 100, 'Ramayana: Rangulu Ranguley Song 2 minutes, 39 seconds'), text(2, 160, '7.6M views'), link(3, 300, 'Srivalli Full Video Song 4 minutes'), text(4, 360, '136M views'), link(5, 500, 'Ramayana: Jai Jai Rama Telugu 2 minutes, 8 seconds'), text(6, 560, '10M views')];
-  const top = topViewed('Ramayanam Telugu song', page)!; assert.equal(top.it.id, 5); assert.equal(top.seen, '10M views'); assert.equal(topViewed('', page)!.it.id, 3); assert.equal(topViewed('x', [link(1, 1, 'A song 3 minutes')]), null);
+  const top = topViewed('Ramayanam Telugu song', watched(page))!; assert.equal(top.it.id, 5); assert.equal(top.seen, '10M views'); assert.equal(topViewed('', watched(page))!.it.id, 3); assert.equal(topViewed('x', watched([link(1, 1, 'A song 3 minutes')])), null);
   const list = watched(page), fit = fitting('FIT: 1, 3', list); assert.ok(fit && 'play' in fit && fit.play.it.id === 5);
   assert.deepEqual(fitting('SEARCH: Ramayana Ranbir Telugu songs', list), { search: 'Ramayana Ranbir Telugu songs' }); assert.equal(fitting('I am not sure', list), null); assert.equal(fitting('FIT: 9', list), null);
 });
@@ -84,4 +84,10 @@ test('an answer with stars or both lines is still read', () => {
   const r = (id: number, n: number) => ({ it: { id, role: 'link', name: 'a', rect: [0, 0, 1, 1] as [number, number, number, number] }, title: 'a', views: n, seen: '' }), list = [r(1, 5), r(2, 9)];
   for (const said of ['**FIT:** 1, 2', '**FIT**: #1 and #2', 'FIT: 1, 2\nSEARCH: other words', 'FIT: 2 (10M views), not 1']) { const f = fitting(said, list); assert.ok(f && 'play' in f && f.play.it.id === 2, said); }
   assert.deepEqual(fitting('FIT: none\n**SEARCH:** "River  Song 2020"', list), { search: 'River Song 2020' });
+});
+test('views are read when the page shows only the number and a dot', () => {
+  const text = (id: number, x: number, y: number, w: number, name: string) => ({ id, role: 'text', name, rect: [x, y, w, 14] as [number, number, number, number] });
+  const page = [{ id: 1, role: 'link', name: 'Ramayana: Jai Jai Rama Telugu 2 minutes, 8 seconds', rect: [766, 264, 516, 52] as [number, number, number, number] }, text(2, 766, 264, 516, '3'), text(3, 766, 318, 24, '10M'), text(4, 794, 318, 5, '•'), text(5, 802, 318, 48, '2mo ago'), text(6, 770, 448, 15, '4K'),
+    { id: 7, role: 'link', name: 'Ramayana: Rangulu Ranguley Song 2 minutes, 39 seconds', rect: [766, 561, 516, 52] as [number, number, number, number] }, text(8, 766, 615, 28, '7.4M'), text(9, 797, 615, 5, '•'), text(10, 770, 745, 15, '4K')];
+  assert.deepEqual(watched(page).map((r) => r.seen), ['10M views', '7.4M views']); assert.equal(topViewed('Ramayanam song', watched(page))!.it.id, 1);
 });

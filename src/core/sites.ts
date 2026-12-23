@@ -153,18 +153,21 @@ export function views(text: string): number { const m = /^([\d,.]+) ?([a-z]+?)?s
 export interface Watched { it: Seen; title: string; views: number; seen: string }
 /** The videos on a page of results, each with how often it was watched. */
 export function watched(elements: Seen[]): Watched[] {
-  const all = results('youtube', elements), counts = elements.filter((e) => e.role === 'text' && views(e.name));
+  const all = results('youtube', elements), texts = elements.filter((e) => e.role === 'text'), counts = texts.filter((e) => views(e.name)), dots = texts.filter((e) => e.name.trim() === '•');
+  // The page can show just "10M • 2mo ago". The dot beside it tells it from a "4K" or a number in the description.
+  const bare = texts.filter((e) => /^\d[\d,.]* ?(?:[KMB]|lakh|crore)?$/i.test(e.name.trim()) && dots.some((d) => Math.abs(d.rect[1] - e.rect[1]) < 6 && d.rect[0] >= e.rect[0] && d.rect[0] - e.rect[0] - e.rect[2] < 16));
   return all.map((it) => {
     // The count stands under the title, in the same column, before the next title. A line that is only the count beats a title that has one in it.
     const [x, y, w] = it.rect, next = Math.min(...all.map((o) => o.rect[1]).filter((t) => t > y + 8), y + 170), under = counts.filter((c) => c.rect[1] >= y - 4 && c.rect[1] < next && c.rect[0] < x + w && c.rect[0] + c.rect[2] > x - 40);
+    const alone = bare.find((c) => c.rect[1] > y && c.rect[1] < Math.min(next, y + 100) && Math.abs(c.rect[0] - x) < 40); if (alone) { const seen = `${alone.name.trim()} views`; return { it, title: titleOf(it.name), views: views(seen), seen }; }
     const from = under.find((c) => /^\s*\d/.test(c.name) && !it.name.startsWith(c.name.trim()))?.name ?? (views(it.name) ? it.name : under[0]?.name ?? ''); return { it, title: titleOf(it.name), views: views(from), seen: counted(from) };
   }).filter((r) => r.views);
 }
 const most = (list: Watched[]) => [...list].sort((a, b) => b.views - a.views)[0] ?? null;
 /** The result people watched most among those that are about what was asked. */
-export function topViewed(what: string, elements: Seen[]): Watched | null {
+export function topViewed(what: string, list: Watched[]): Watched | null {
   const small = /^(?:songs?|videos?|clips?|full|official|the|of|in|movies?|music|telugu|hindi|tamil|english|kannada|malayalam|punjabi|bengali|marathi|urdu|latest|new|best|hits?|an?|by|and|for|from|to|on|with|at|is)$/i, main = letters(what).filter((w) => !small.test(w));
-  return most(watched(elements).filter((r) => !main.length || main.some((w) => letters(r.title).some((x) => sameWord(w, x)))));
+  return most(list.filter((r) => !main.length || main.some((w) => letters(r.title).some((x) => sameWord(w, x)))));
 }
 /** Asks a model which results are really meant, or for a better search. The counting stays here: models are bad at it. */
 export function fitQuestion(words: string, searched: string, list: Watched[], today: string): string {

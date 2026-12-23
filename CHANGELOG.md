@@ -24,6 +24,8 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Open Brave and search for YouTube and search for songs" is done whole, in the browser you name. What Asku can't take apart goes to the
   model as a whole, and words said while he is busy are not lost.
 - "Play the most viewed…" and "play the highest grossed…" compare the views on YouTube, search again with better words when the first results are something else, and say which one was picked.
+- "Find the cheapest…", "the best rated…" or "the most reviewed…" on Amazon, Flipkart, eBay or Walmart compares what the shop shows and opens that product. It never buys anything.
+- "Keep headers like name, phone number, email" fills a new sheet without a model.
 - "Play any one of the songs" and "open the second one" open that result on YouTube or in a web search at once.
 - An app name that was cut short opens the app it clearly begins.
 - Automations: tasks and reminders at a set time, or every few hours.

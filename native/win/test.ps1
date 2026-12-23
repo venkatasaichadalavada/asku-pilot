@@ -29,7 +29,9 @@ function Send-Line([string]$line) {
 
 # The next reply. Events that arrive in between are kept aside.
 function Read-Reply([int]$seconds = 12) {
-    $until = [Math]::Min($clock.Elapsed.TotalSeconds + $seconds, 58)
+    # The very first answer waits for Windows to start the program, which is slow on a fresh ARM machine.
+    if ($script:nextId -le 2) { $seconds = 35 }
+    $until = [Math]::Min($clock.Elapsed.TotalSeconds + $seconds, 85)
     while ($true) {
         if ($null -eq $script:pending) { $script:pending = $helper.StandardOutput.ReadLineAsync() }
         $left = [int](($until - $clock.Elapsed.TotalSeconds) * 1000)
