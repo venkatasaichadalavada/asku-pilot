@@ -454,7 +454,7 @@ final class Live: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
         Task.detached { [self] in
             do {
                 let (filter, config, own) = try await Eyes.aim(b, excluding: pids, hiding: names, maxEdge: e)
-                config.minimumFrameInterval = CMTime(value: 1, timescale: 30); config.queueDepth = 4; config.pixelFormat = kCVPixelFormatType_32BGRA
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 30); config.queueDepth = 8; config.pixelFormat = kCVPixelFormatType_32BGRA
                 let s = SCStream(filter: filter, configuration: config, delegate: self)
                 try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
                 guard locked({ () -> Bool in guard on, round == mine else { return false }; stream = s; bounds = b; edge = e; hidden = own; return true }) else { return }
@@ -673,9 +673,8 @@ final class Hands {
         func far(_ a: [Int], _ b: [Int]) -> Double { a.count == b.count && !a.isEmpty ? Double(zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) }) / Double(a.count) : 255 }
         func move(_ to: CGPoint) { post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)) }
         for _ in 0..<60 where live.newest(display, pids, names) == nil { usleep(25_000) }
-        guard let first = live.newest(display, pids, names) else { throw Failure(code: "not_ready", message: "There is no live picture.") }
+        guard var last = autoreleasepool(invoking: { live.newest(display, pids, names).map { live.signature(live.part($0, rect, of: display)) } }) else { throw Failure(code: "not_ready", message: "There is no live picture.") }
         Film.stopped = false; defer { if !Film.stopped { move(before) } }
-        var last = live.signature(live.part(first, rect, of: display))
         var awake = false
         for (i, stop) in stops.enumerated() {
             if Film.stopped { throw Failure(code: "stopped", message: "Stopped.") }
@@ -689,15 +688,19 @@ final class Hands {
                 move(parked)
             }
             // The new picture has to be another one than before, and the same twice. A still scene gets a little less time.
-            var now = last, calm = 0, image: CIImage?, from = Date()
-            while true {
+            var now = last, calm = 0, shown: (String, Int, Int)?; let from = Date()
+            // Every look has to let go of its frame at once: the stream has only a few, and stands still when they are all held.
+            while try autoreleasepool(invoking: { () throws -> Bool in
                 usleep(16_000); guard let f = live.newest(display, pids, names) else { throw Failure(code: "blind", message: "The screen can't be seen.") }
                 let part = live.part(f, rect, of: display), sign = live.signature(part), moved = far(sign, last) > 3
-                calm = far(sign, now) < 1.2 ? calm + 1 : 0; now = sign; image = part
-                let spent = -from.timeIntervalSinceNow; if (moved && calm >= 2) || spent > (moved ? 0.6 : 0.42) || Film.stopped { break }
-            }
-            last = now; from = Date()
-            if let image, let (jpeg, w, h) = live.jpeg(image, width: 420) { Out.event("film", ["n": p["n"] as? Int ?? 0, "i": i, "jpeg": jpeg, "w": w, "h": h, "sign": now]) }
+                calm = far(sign, now) < 1.2 ? calm + 1 : 0; now = sign
+                // Black all over is most likely a place that is still loading.
+                let black = !sign.isEmpty && sign.sorted()[sign.count * 9 / 10] < 14, spent = -from.timeIntervalSinceNow, enough = (moved && calm >= 2 && !black) || spent > (black ? 1 : moved ? 0.6 : 0.42) || Film.stopped
+                if enough { shown = live.jpeg(part, width: 420) }
+                return !enough
+            }) {}
+            last = now
+            if let (jpeg, w, h) = shown { Out.event("film", ["n": p["n"] as? Int ?? 0, "i": i, "jpeg": jpeg, "w": w, "h": h, "sign": now]) }
         }
         return ["count": stops.count]
     }
