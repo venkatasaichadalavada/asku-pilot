@@ -11,7 +11,8 @@ const dir = mkdtempSync(join(tmpdir(), 'pilot-parts-')); (globalThis as any).pil
 after(() => rmSync(dir, { recursive: true, force: true }));
 const electron = `const t = globalThis.pilotTest, open = async (u) => { t.opened.push(u); t.onOpen(u); return ''; };
 export const app = { getPath: () => t.dir, getAppPath: () => t.dir, isPackaged: false, getVersion: () => '1.0.0' }, shell = { openPath: open, openExternal: open }, screen = { getCursorScreenPoint: () => ({ x: 0, y: 0 }), dipToScreenPoint: (p) => p, screenToDipPoint: (p) => p, getDisplayNearestPoint: () => ({ bounds: { x: 0, y: 0, width: 1, height: 1 } }), on() {} }, safeStorage = { isEncryptionAvailable: () => false };
-export class BrowserWindow {}; export default {};`;
+export class BrowserWindow {}; export class Notification { static isSupported() { return false; } }
+export const session = {}, net = {}, powerMonitor = { on() {} }; export default {};`;
 registerHooks({ resolve: (s, c, next) => (s === 'electron' ? { url: `data:text/javascript,${encodeURIComponent(electron)}`, shortCircuit: true } : next(s, c)) });
 const { Pilot } = await import('../../src/main/pilot.ts'), { Store } = await import('../../src/main/store.ts'), { ProviderProblem } = await import('../../src/core/providers/index.ts');
 
