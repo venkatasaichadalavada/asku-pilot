@@ -209,7 +209,7 @@ export class Pilot {
 function advice(p: ProviderProblem | undefined, provider: string): { text: string; page: string } {
   switch (p?.kind) {
     case 'key': return { text: 'Asku needs a working key, or a model on this computer, to think.', page: 'Model' };
-    case 'offline': return { text: provider === 'ollama' ? 'Open Ollama, then try again.' : 'Check your internet connection, then try again.', page: 'Model' };
+    case 'offline': return { text: provider === 'ollama' ? 'Open Ollama, then try again.' : provider === 'custom' ? 'Check that it is running, then try again.' : 'Check your internet connection, then try again.', page: 'Model' };
     case 'missing': return { text: 'Choose another model in Settings.', page: 'Model' };
     case 'busy': return { text: 'Try again in a moment, or use another model.', page: 'Model' };
     case 'credit': return { text: 'Add credit with your provider, or use a model on this computer.', page: 'Model' };

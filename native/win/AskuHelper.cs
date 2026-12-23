@@ -74,6 +74,9 @@ namespace AskuPilot
             [FieldOffset(0)] public KEYBDINPUT ki;
         }
 
+        // On everything we send. Input that other programs send, such as remote desktop or a shared mouse, is still the person's.
+        public static readonly IntPtr OurMark = new IntPtr(0x41534B55);
+
         // 4 bytes of type, 4 of padding, 32 of union: 40 on x64.
         [StructLayout(LayoutKind.Sequential)]
         public struct INPUT { public uint type; public INPUTUNION u; }
@@ -661,8 +664,7 @@ namespace AskuPilot
             {
                 Native.MSLLHOOKSTRUCT m = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
                 int message = wParam.ToInt32();
-                bool injected = (m.flags & 3) != 0;
-                if (injected)
+                if (m.dwExtraInfo == Native.OurMark)
                 {
                     // Our own jump must not count as distance the person moved.
                     if (message == 0x0200) trail.Clear();
@@ -697,7 +699,7 @@ namespace AskuPilot
             if (code >= 0)
             {
                 Native.KBDLLHOOKSTRUCT k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.KBDLLHOOKSTRUCT));
-                if ((k.flags & 0x12) == 0)
+                if (k.dwExtraInfo != Native.OurMark)
                 {
                     int message = wParam.ToInt32();
                     bool down = message == 0x0100 || message == 0x0104;
@@ -1908,6 +1910,7 @@ namespace AskuPilot
             i.u.mi.dy = dy;
             i.u.mi.dwFlags = flags;
             i.u.mi.mouseData = unchecked((uint)data);
+            i.u.mi.dwExtraInfo = Native.OurMark;
             return i;
         }
 
@@ -1920,6 +1923,7 @@ namespace AskuPilot
             // Arrows, the block above them and the Windows key need the extended flag.
             bool extended = (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E || vk == 0x5B;
             i.u.ki.dwFlags = (extended ? 1u : 0u) | (up ? 2u : 0u);
+            i.u.ki.dwExtraInfo = Native.OurMark;
             return i;
         }
 
@@ -1929,6 +1933,7 @@ namespace AskuPilot
             i.type = 1;
             i.u.ki.wScan = c;
             i.u.ki.dwFlags = 4u | (up ? 2u : 0u);
+            i.u.ki.dwExtraInfo = Native.OurMark;
             return i;
         }
 

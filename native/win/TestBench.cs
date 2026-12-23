@@ -26,7 +26,8 @@ static class Bench
         f.Controls.AddRange(new Control[] { state, name, save, send });
         int seconds; if (!int.TryParse(Environment.GetEnvironmentVariable("BENCH_SECONDS"), out seconds)) seconds = 60;
         System.Windows.Forms.Timer end = new System.Windows.Forms.Timer(); end.Interval = seconds * 1000; end.Tick += delegate { f.Close(); }; end.Start();
-        f.Shown += delegate { f.Activate(); };
+        // Windows lets a program come to the front only after some input, so this taps Alt first.
+        f.Shown += delegate { keybd_event(18, 56, 0, UIntPtr.Zero); keybd_event(18, 56, 2, UIntPtr.Zero); f.Activate(); };
         Application.Run(f);
     }
 }

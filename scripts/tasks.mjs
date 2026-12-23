@@ -46,6 +46,7 @@ try {
   };
   await say('save my name'); await sleep(350); await bar.picture('31-working'); await overlay.picture('32-pointer');
   check('fills a form and presses Save', await sees(/Saved as Maya Chen/, 9000), `${Math.round(performance.now() - took.at(-1))} ms, ${await said()}`); await bar.picture('33-reply');
+  if (!/Asku Test Bench/.test(screenText)) console.log(`note  the screen the model saw: ${screenText.slice(0, 700)}`);
 
   await say('send it'); check('stops before sending', await sees(/\bSend\b[\s\S]*Don’t/, 6000), await said()); await bar.picture('34-approve');
   await bar.run('document.querySelector("[data-act=no]").click()'); check('a no leaves it unsent', await sees(/Left unsent/, 6000), await said());
