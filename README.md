@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku hearing a request, working on it, asking before he sends, and answering"></p>
 
-Asku is a small head in a glass circle at the top of your screen. Tell him what you want done and he opens the apps,
+Asku stands in a small glass circle at the top of your screen. Tell him what you want done and he opens the apps,
 clicks, types and scrolls for you, while you watch. He answers in text, right on the screen. His buttons slide out when you
 point at him.
 

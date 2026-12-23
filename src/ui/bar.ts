@@ -1,13 +1,15 @@
 import type { BarState } from '../core/state.ts';
 import { restingBar } from '../core/state.ts';
-import { $, I, applyLook, asku, dots, esc, money, pilot, seconds, type Look, type Mood } from './shared.ts';
+import { Life } from './life.ts';
+import { $, I, applyLook, dots, esc, money, pilot, seconds, type Look, type Mood } from './shared.ts';
 
 /**
- * What stays on screen: Asku's head in glass, and his words under it. The field appears only to type in.
+ * What stays on screen: Asku in a glass circle, and his words under it. The field appears only to type in.
  * The main process owns the state; this page draws it and reports what the person does.
  */
 let s: BarState = restingBar, look: Look | null = null, draft = '', sent: string[] = [], back = -1, naming = false, showSteps = false;
 
+const life = new Life();
 const mood = (): Mood => (s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
 const button = (act: string, label: string, icon: string, c = '') => `<button class="rb ${c}" data-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
 const mic = () => button('mic', s.listening ? 'Stop listening' : 'Speak', I.mic, s.listening ? 'live' : '');
@@ -38,7 +40,8 @@ function draw(): void {
   const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
-  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}">${asku(mood())}</button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>${words()}`;
+  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>${words()}`;
+  document.querySelector('.head')!.append(life.el); life.be(mood());
   if (typing) {
     const i = $<HTMLInputElement>('#ask'); i.value = draft;
     if (had || fresh) { i.focus(); i.setSelectionRange(fresh ? draft.length : at, fresh ? draft.length : at); }
@@ -62,6 +65,7 @@ pilot.on('bar:state', (n: BarState) => {
   const was = s; s = n;
   if (n.mode === 'type' && was.mode !== 'type') fresh = true;
   if (n.mode !== was.mode && (n.mode === 'reply' || n.mode === 'rest' || n.mode === 'problem')) { open = false; naming = false; showSteps = false; }
+  if (n.listening && n.heard && n.heard !== was.heard) life.nod();
   // Only the words change while Asku works, so the head and field are left alone and nothing flickers.
   if (was.mode === n.mode && was.listening === n.listening && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (old.outerHTML !== html) old.outerHTML = html; } else draw(); } else draw();
 });
