@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addButton, alike, best, checkoutButton, inCart, mainAdd, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
+import { addButton, alike, best, checkoutButton, inCart, toAdd, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
 
 const brief = (t: string) => { const w = wanted(t); return w && [w.shop, w.what.toLowerCase(), w.by].join('|'); };
 test('which shop, what, and what decides', () => {
@@ -85,6 +85,6 @@ test('the shop first, no "and", and which one', () => {
 
 test('the cart button of the page itself, not one under what is recommended', () => {
   const b = (id: number, x: number, y: number, w: number, h = 32) => ({ ...el(id, 'button', 'Add to cart', x, y, w, h), enabled: true }), row = [0, 1, 2, 3].map((i) => b(10 + i, 60 + i * 134, 900, 82));
-  assert.equal(mainAdd([...row, b(1, 780, 420, 330, 48)])?.id, 1); assert.equal(mainAdd(row), null); assert.equal(mainAdd([b(2, 500, 400, 110)])?.id, 2); assert.equal(mainAdd([]), null);
+  assert.equal(toAdd('Orbit Watch', [...row, b(1, 780, 420, 330, 48)]).add?.id, 1); assert.equal(toAdd('Orbit Watch', row).add?.id, undefined); assert.equal(toAdd('Orbit Watch', [b(2, 500, 400, 110)]).add?.id, 2); assert.equal(toAdd('Orbit Watch', [] as typeof row).add?.id, undefined);
   assert.match(decodeURIComponent(wanted('find headphones between 50 and 100 on best buy')!.url), /qp=currentprice_facet=Price~50 to 100/); assert.match(decodeURIComponent(wanted('find an open box macbook on best buy')!.url), /condition_facet=Condition~Open-Box/);
 });

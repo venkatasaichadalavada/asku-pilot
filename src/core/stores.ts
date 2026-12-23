@@ -24,15 +24,19 @@ export function storeNamed(said: string, any = false): { id: string; store: Stor
   return { id: s, store: { name: said.trim().replace(/(^| )\p{Ll}/gu, (c) => c.toUpperCase()), host: '' } };
 }
 /** The address in the bar of the browser in front, when it shows one. */
-export function addressOf(elements: Pick<ScreenElement, 'role' | 'name' | 'value'>[]): string {
-  return elements.find((e) => e.role === 'textfield' && /address|search bar|smart search|location|url/i.test(e.name) && /^(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(e.value.trim()))?.value.trim() ?? '';
+export function addressOf(elements: Pick<ScreenElement, 'role' | 'name' | 'value' | 'rect'>[]): string {
+  // The browser's own field stands above everything in the page, and a page can have a field of that name too.
+  return elements.filter((e) => e.role === 'textfield' && /address|search bar|smart search|location|url/i.test(e.name) && /^(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)/i.test(e.value.trim())).sort((a, b) => a.rect[1] - b.rect[1])[0]?.value.trim() ?? '';
 }
 export const hostIn = (address: string): string => /^(?:https?:\/\/)?(?:www\.)?([^/:?#]+)/i.exec(address)?.[1]?.toLowerCase() ?? '';
 const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** "contoso.com" and "shopcontoso.co.uk" are Contoso, "contoso-deals.example" is somebody else. */
+export const isHost = (host: string, own: string): boolean => { const l = host.split('.').slice(0, -1).filter((p, i, all) => i < all.length - 1 || i === 0 || !/^(?:co|com|net|org)$/.test(p)).at(-1) ?? ''; return own.length > 1 && new RegExp(`^(?:the|shop|buy|get|my)?${own}(?:s|shop|stores?|online|official|usa?|india|in|uk)?$`, 'u').test(l.replace(/[^\p{L}\p{N}]/gu, '')) && (!l.includes('-') || l.replace(/-/g, '') === own); };
 /** Whether the page in front belongs to this shop, by its address, or by its title where a browser hides the address. */
 export function atStore(id: string, s: Store, shot: Pick<Snapshot, 'app' | 'window' | 'elements'>): boolean {
-  if (!browsers.test(shot.app.trim())) return false; if (siteInFront(shot) === id) return true;
-  const host = hostIn(addressOf(shot.elements)), own = letters(s.name.replace(/\.[a-z.]+$/, '')); if (host) return s.host ? host === s.host || host.endsWith(`.${s.host}`) : letters(host.split('.').slice(-3).join('')).includes(own);
+  if (!browsers.test(shot.app.trim())) return false;
+  const host = hostIn(addressOf(shot.elements)), own = letters(s.name.replace(/\.[a-z.]+$/, '')); if (host) return s.host ? host === s.host || host.endsWith(`.${s.host}`) : isHost(host, own);
+  if (siteInFront(shot) === id) return true;
   return own.length > 2 && letters(shot.window).includes(own) && !/(?:google|bing|brave) search/i.test(shot.window);
 }
 /** A page that only wants to know whether a person is there. That part is theirs. */

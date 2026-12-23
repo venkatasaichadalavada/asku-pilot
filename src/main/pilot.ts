@@ -9,7 +9,7 @@ import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { alike, best, checkoutButton, inCart, known, mainAdd, offers, onBadge, pageTitle, price, real, realQuestion, refined, shopName, signIn, sorted, stands, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
+import { alike, best, cartOpen, checkoutButton, emptyCart, inCart, known, offers, onBadge, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
 import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
@@ -17,7 +17,7 @@ import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion,
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
-import { against, siteName, touches } from '../core/orders.ts';
+import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, asks, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
@@ -75,8 +75,8 @@ export class Pilot {
   private asksDetail = false;
   /** The last text he put on a page of its own. */
   private page: { app: string; text: string } | null = null;
-  /** Set while he looks through a video, and whether the person took the mouse or the keys. */
-  private looking: { since: number; hands: boolean; quit: AbortController } | null = null;
+  /** Set while he looks through a video or a shop, and whether the person took the mouse or the keys. `left` is what they should know when it ends early. */
+  private looking: { since: number; hands: boolean; quit: AbortController; left?: string } | null = null;
   /** What the last look through a video found, for "the next one". */
   private found: { title: string; m: Moment; places: number[]; said: number[]; at: number } | null = null;
   private place = 0;
@@ -477,16 +477,20 @@ export class Pilot {
   /** What the person is looking at: the app and the title of its window. */
   /** Moves the window in front, or the named app's. A video on a page has its own button for the whole screen. */
   private async moveWindow(q: { how: How; app: string | null; video: boolean }, blocked: string[]): Promise<boolean> {
-    if (q.app) { if (isBlockedApp(q.app, blocked)) return false; await this.computer().openApp(q.app); }
-    const shot = await this.helper.call<Snapshot>('snapshot', { image: false, elements: q.how === 'full' || q.how === 'leave', excludePids: [process.pid] });
+    const view = () => this.helper.call<Snapshot>('snapshot', { image: false, elements: q.how === 'full' || q.how === 'leave', excludePids: [process.pid] }); let named = '';
+    if (q.app) { if (isBlockedApp(q.app, blocked)) return false; named = await this.computer().openApp(q.app); }
+    let shot = await view(); const theirs = () => !named || [named, q.app!].some((n) => { const a = n.trim().toLowerCase(), b = shot.app.trim().toLowerCase(); return !!b && (a.includes(b) || b.includes(a)); });
+    // The app they named may take a moment. Another one in front is never moved in its place.
+    for (const until = Date.now() + 1500; !theirs() && Date.now() < until && !this.starting?.stopped; ) { await sleep(120); shot = await view(); }
+    if (!theirs() || this.starting?.stopped) return false; const at = { pid: shot.pid, own: process.pid };
     if (isBlockedApp(shot.app, blocked)) return false;
     if (!q.app && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) {
       const it = shot.elements.find((e) => e.role === 'button' && (q.how === 'full' ? /^(?:enter )?full ?screen\b/i : /^(?:exit|leave) full ?screen\b/i).test(e.name));
       if (it) { await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true }); return true; }
       if (q.video) return false;   // no player on this page yet, so finding the video is the first step
     }
-    if (!isMac && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) { await this.helper.call('key', { keys: 'f11' }); return true; }
-    await this.helper.call('arrange', { how: q.how, excludePids: [process.pid] }, 6000); return true;
+    if (!isMac && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) { await this.helper.call('key', { keys: 'f11', ...at }); return true; }
+    await this.helper.call('arrange', { how: q.how, excludePids: [process.pid], ...at }, 6000); return true;
   }
   private async inFront(): Promise<{ app: string; window: string; pid?: number }> {
     const it = await this.helper.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => ({ app: '', window: '' }));
@@ -499,11 +503,10 @@ export class Pilot {
   private async openPage(url: string): Promise<void> {
     const front = await this.stillInFront(); this.seen = null;
     if (sameTab(siteInFront(front), url) && !isBlockedApp(front.app, this.store.settings.blockedApps)) {
-      const pc = this.computer(), c = isMac ? 'cmd' : 'ctrl';
+      // Keys go to this browser or nowhere: in a chat that comes to the front meanwhile, the Return would send.
+      const pc = this.computer(), c = isMac ? 'cmd' : 'ctrl', was = this.place; this.place = front.pid && front.pid !== process.pid ? front.pid : 0;
       // The browser may finish an address by itself while it is typed. Delete takes that away.
-      // Only into this very app: whoever went elsewhere meanwhile gets a new tab instead of an address in their text.
-      this.place = front.pid ?? 0;
-      try { await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ } finally { this.place = 0; }
+      try { await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ } finally { this.place = was; }
     }
     await this.helper.call('open_url', { url });
   }
@@ -540,11 +543,13 @@ export class Pilot {
           else if (steps.length === 1) await this.openPage(q.url); else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
         }
         else if (q.do === 'keys' || q.do === 'type') {
-          const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
-          if (isBlockedApp(apps.find((a) => a.front)?.name ?? '', blocked)) throw new Error('blocked');
+          const { apps } = await this.helper.call<{ apps: { name: string; pid?: number; front: boolean }[] }>('apps'), front = apps.find((a) => a.front);
+          if (isBlockedApp(front?.name ?? '', blocked)) throw new Error('blocked');
           // YouTube's keys are plain letters. In a search box or a comment they would be typed.
           if (q.do === 'keys' && q.page && !(i && 'page' in steps[i - 1]!) && !await this.pageHears()) throw new Error('typing');
+          this.place = front?.pid && front.pid !== process.pid ? front.pid : 0;   // the words and their Return belong together
           if (q.do === 'keys') { await pc.key(q.keys); if (next?.do === 'type') await sleep(150); } else { await pc.type(q.text); if (q.enter) await pc.key('enter'); }
+          this.place = 0;
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
     } catch { return false; }
@@ -649,7 +654,8 @@ export class Pilot {
     this.writing = null; if (!pressed) return left('Another window came to the front.');
     // One Return and never a second: only looking from here on. A new chat may get a title, so the app is enough.
     for (const until = Date.now() + 2500; Date.now() < until; await sleep(100)) { now = await see(); if (now && now.pid === at.pid && writeIn(now, m.app)) return done('**Sent.**', `Sent to ${where}`); if (over()) break; }
-    if (over()) return rest();
+    // Too late to take it back, so they have to know.
+    if (over()) return done(`**Stopped, but I had already pressed Return.** Please look at ${m.app}.`, `Pressed Return in ${m.app}`);
     return now?.pid === at.pid && holds(now, m.app, m.text) ? left('I pressed Return once, and the words are still in the box.') : done(`**I pressed Return, but I can’t tell whether it was sent.** Please look at ${m.app}.`, `Pressed Return in ${m.app}`);
   }
   /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
@@ -704,7 +710,7 @@ export class Pilot {
       if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
       await whole; if (!put) return false;
     } catch (e) { if (quit.signal.aborted) return true; if (!put) return false; return done(`**Only part of the ${kind} is there.** ${e instanceof Error ? e.message : ''}`.trim(), `Started the ${kind}`, who, used.input, used.output); }
-    finally { this.writing = null; }
+    finally { this.writing = null; quit.abort(); }   // the model has nothing left to write for
     this.page = { app: shot.app, text: put };
     return done(`**Your ${kind} is on the page.** It isn’t saved yet.`, `Wrote the ${kind}`, who, used.input, used.output);
   }
@@ -767,9 +773,19 @@ export class Pilot {
       return true;
     } catch { return false; }
   }
+  /** A request to a shop, from the search to the cart. Their own mouse and keys end it like Stop, and what was pressed before that is told. */
+  private async shopping(words: string, w: Wanted): Promise<boolean> {
+    const started = Date.now(), now: NonNullable<Pilot['looking']> = this.looking = { since: started, hands: false, quit: new AbortController() };
+    try {
+      if (await this.openBest(words, w)) return true;
+      const off = !!this.starting?.stopped; if (!now.left && (off || !now.hands)) return false;
+      const reply = `${off ? '**Stopped.**' : now.hands ? '**You took over, so I stopped.**' : '**I couldn’t finish this.**'} ${now.left ?? ''}`.trim(), ms = Date.now() - started;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: off || now.hands ? 'stopped' : 'failed', reply, steps: [{ text: `Looked at ${w.store.name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
+    } finally { this.looking = null; }
+  }
   /** "Find the cheapest… on Amazon": compares what the shop shows and opens that product's page, nothing further. False when the page doesn't say enough. */
   private async openBest(words: string, w: Wanted, again = false): Promise<boolean> {
-    const started = Date.now(), name = w.store.name, stopped = () => !!this.starting?.stopped; this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Searching ${name}` });
+    const started = Date.now(), name = w.store.name, hand = this.looking, stopped = () => !!this.starting?.stopped || !!hand?.hands; this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Searching ${name}` });
     try {
       const s = this.store.settings, who = this.pick(words), parts = w.what.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []; let input = 0, output = 0;
       // Only the search that was just opened counts, in a browser Asku may look at.
@@ -786,8 +802,7 @@ export class Pilot {
         list = offers(now.elements, w.shop).filter(fits); if (list.length && list.length === had) break; had = list.length; }
       if (stopped()) return false;
       if (w.only) {
-        if (!last) return false; const coin = w.shop === 'flipkart' || w.shop === 'amazon.in' ? '₹' : '$', to = (n: number) => coin + n.toLocaleString('en-US'), range = w.min !== undefined && w.max !== undefined ? ` from ${to(w.min)} to ${to(w.max)}` : w.max !== undefined ? ` up to ${to(w.max)}` : w.min !== undefined ? ` from ${to(w.min)}` : '', ms = Date.now() - started;
-        const reply = `**${name} shows “${w.what}”${range}${w.stars !== undefined ? ', the best rated first' : ''}.**`; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Filtered ${name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
+        if (!last) return false; const ms = Date.now() - started, reply = shows(w); this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Filtered ${name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
       }
       // Sorted by the shop, a page can begin with things that only mention it, or with none that keep to the limit.
       const plain = async () => { if (again || w.by === 'fit') return false; const url = new URL(w.url), bare = new URL(sorted(w.shop, w.url, {})); for (const k of ['s', 'sort', '_sop', 'sp']) bare.searchParams.delete(k); return url.href !== bare.href && this.openBest(words, { ...w, url: bare.href }, true); };
@@ -800,6 +815,8 @@ export class Pilot {
       const known = () => w.by === 'fit' ? alike(w.what, list).length > 0 : w.by === 'price' && !again && Object.hasOwn(shopName, w.shop) && alike(w.what, list).length > 1;
       const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
       for (let k = 0, none = 0, held = 0; !known() && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
+        // Somebody else's window may be in front by now. Only the shop is scrolled.
+        const back = held ? await look() : last; if (!back) { held++; await sleep(230); continue; } last = back;
         const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 });
         // Something new ends the wait. Without it the page gets the whole moment to bring more.
         const from = Date.now(); let now: Snapshot | null, at = 0;
@@ -815,7 +832,7 @@ export class Pilot {
       const sure = alike(w.what, list); let fit: Offer[] | null = sure.length >= (w.by === 'fit' || w.by === 'price' ? 1 : 3) ? sure : null;
       if (!fit) try {
         const quit = new AbortController(); if (this.starting) this.starting.quit = quit;
-        const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+        const signal = AbortSignal.any([quit.signal, ...(hand ? [hand.quit.signal] : []), AbortSignal.timeout(who.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
         const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You tell which products are really what someone wants. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: realQuestion(words, w.what, list) }], signal, max: 400 }))]);
         input = r.usage.input; output = r.usage.output; fit = real(r.text, list);
       } catch { /* the names on the page still tell something */ }
@@ -823,13 +840,13 @@ export class Pilot {
       // The page may have moved meanwhile, so the same title at the same price has to be there still.
       let shot = await look(), it: Offer['it'] | undefined; const deeper = on.get(key(top.offer)) ?? 0;
       const here = () => { it = shot ? offers(shot.elements, w.shop).find((o) => key(o) === key(top.offer))?.it : undefined; return !!it; };
-      const by = async (dy: number, wait: number) => { const r = shot?.elements.find((e) => e.role === 'link' && e.rect[3] > 20 && e.rect[1] > 250)?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy });
+      const by = async (dy: number, wait: number) => { shot = await look(); if (!shot) { await sleep(wait); return; } const r = shot.elements.find((e) => e.role === 'link' && e.rect[3] > 20 && e.rect[1] > 250)?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy });
         // Found, and at rest: the same place twice. A page that still glides would take the press somewhere else.
         const from = Date.now(); let was = '', at = 0; do { await sleep(Math.min(60, Math.max(1, from + wait - Date.now()))); at = Date.now(); shot = await look(); const now = here() ? String(it!.rect) : ''; if (now && now === was) break; was = now; } while (at - from < wait && !stopped()); };
       // Pages grow while pictures load, so counting back is not enough: up to the top, down to where it was, and then in small steps.
       if (!here()) { await by(-32 * (deep + 3), 280); if (deeper && !here()) await by(32 * deeper - 18, 280); for (let i = 0; i < 9 && !here() && !stopped(); i++) await by(12, 170); }
       // Shops shuffle their pages. Its own name in the search box brings it back to the top.
-      if (!it && !stopped()) {
+      if (!it && shot && !stopped()) {
         const url = new URL(w.url), box = [...url.searchParams].find(([, v]) => v.toLowerCase().includes(parts[0] ?? ' '))?.[0], name = top.offer.title.split(/\s+/).slice(0, 9).join(' ');
         if (box) { url.searchParams.set(box, name); await this.openPage(url.href); for (const until = Date.now() + 5000; !it && Date.now() < until && !stopped(); it || await sleep(80)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (!atStore(w.shop, w.store, now)) continue; shot = now; it = offers(now.elements, w.shop).find((o) => o.title === top.offer.title)?.it; } }
       }
@@ -838,7 +855,7 @@ export class Pilot {
       if (!shot || !it) { if (list.length < 3) return false; this.tell(`**“${top.offer.title.slice(0, 80)}” on ${name}** has ${top.why}, of the ${list.length} I compared. I couldn’t open its page.`); return true; }
       const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
-      let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(60)) { const now = await this.inFront(); there = now.app === shot.app && !!now.window && now.window !== shot.window; }
+      let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(60)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); there = now.app === shot.app && !!now.window && now.window !== shot.window && atStore(w.shop, w.store, now); }
       if (!there) return false;
       const bought = w.buy ? await this.toCart(w, top.offer) : null; if (stopped()) return false;
       const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = bought ?? (w.by === 'fit' ? `**Opened “${title}” on ${name}**, ${top.offer.shown}.` : `**Opened “${title}” on ${name}.** Of the ${list.length} I compared, it has ${top.why}.`);
@@ -850,7 +867,7 @@ export class Pilot {
   }
   /** A shop whose own search isn't known: a web search for that shop alone, and its first page that really is the thing. */
   private async viaWeb(words: string, w: Wanted, started: number): Promise<boolean> {
-    const stopped = () => !!this.starting?.stopped, name = w.store.name, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), human = (l: Snapshot) => checksHuman.test(l.window) || l.elements.some((e) => checksHuman.test(e.name));
+    const hand = this.looking, stopped = () => !!this.starting?.stopped || !!hand?.hands, name = w.store.name, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), human = (l: Snapshot) => browsers.test(l.app.trim()) && (checksHuman.test(l.window) || l.elements.some((e) => checksHuman.test(e.name)));
     this.set({ status: `Finding ${w.what.slice(0, 40)} at ${name}` }); await this.openPage(webFor(w.store, w.what)); let shot: Snapshot | null = null, it: Snapshot['elements'][number] | undefined;
     for (const until = Date.now() + 6000; !it && Date.now() < until && !stopped(); it || await sleep(80)) {
       shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false; if (human(shot)) { this.tell('**Google wants to know whether a person is there.** That part is yours. Ask me again after it.'); return true; }
@@ -861,7 +878,8 @@ export class Pilot {
     let there = false; for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(200)) { shot = await look(); there = shot.window !== from && atStore(w.shop, w.store, shot); }
     if (stopped()) return false; if (!there) return false;
     if (human(shot)) { this.tell(`**${name} wants to know whether a person is there.** That part is yours. Ask me again after it.`); return true; }
-    const title = pageTitle(shot.window, name) || w.what, cost = shot.elements.map((e) => price(e.name)).find(Boolean)?.shown ?? '', offer: Offer = { it, title, price: null, currency: '', rating: null, reviews: null, shown: cost };
+    // The first price on a page can be anything's, so none is named.
+    const title = pageTitle(shot.window, name) || w.what, offer: Offer = { it, title, price: null, currency: '', rating: null, reviews: null, shown: '' };
     const reply = w.buy ? await this.toCart(w, offer) : `**Opened “${title.slice(0, 80)}” on ${name}.**`; if (stopped()) return false; const ms = Date.now() - started;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Opened ${title.slice(0, 80)}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
   }
@@ -971,34 +989,46 @@ export class Pilot {
     if (words.length > 90 || !/^\W*(?:\w+ ){0,3}?(?:sort|order|arrange|filter|show|put|find|give|keep|see|set|only|just)\b/i.test(words) || !/\d|price|cheap|expensive|rat(?:ed|ing)|review|popular|sell|new|cost/i.test(words)) return false;
     try {
       const site = siteInFront(await this.stillInFront()); if (!site || !Object.hasOwn(shopName, site)) return false; const shop = site as Shop, started = Date.now();
-      const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), bar = shot.elements.find((e) => e.role === 'textfield' && /address|search bar|location/i.test(e.name) && /^(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}\//i.test(e.value));
-      const to = bar && refined(words, shop, bar.value); if (!to || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || touches(mine, [{ do: 'url', url: to.url, name: '' }])) return false;
-      this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: to.said }); await this.openPage(to.url); const ms = Date.now() - started, reply = `**${to.said}** on ${shopName[shop]}.`;
+      const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), bar = addressOf(shot.elements);
+      const to = bar ? refined(words, shop, bar) : null; if (!to || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || touches(mine, [{ do: 'url', url: to.url, name: '' }])) return false;
+      this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: to.said }); if (this.starting?.stopped) return false; await this.openPage(to.url);
+      const want = [...new URL(to.url).searchParams], shown = (at: string) => { try { const p = new URL(/^https?:/i.test(at) ? at : `https://${at}`).searchParams; return want.every(([k, v]) => p.getAll(k).includes(v)); } catch { return false; } }; let there = false;
+      for (const until = Date.now() + 5000; !there && Date.now() < until && !this.starting?.stopped; there || await sleep(90)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); there = siteInFront(now) === site && shown(addressOf(now.elements)); }
+      if (this.starting?.stopped) return false; const ms = Date.now() - started, reply = there ? `**${to.said}** on ${shopName[shop]}.` : `I asked ${shopName[shop]} for “${to.said.toLowerCase()}”, but I can’t see that page yet.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: to.said, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
     } catch { return false; }
   }
   /** From the open page of a product into the cart, and on to the checkout. The order itself is never placed here. Gives what to tell them. */
   private async toCart(w: Wanted, o: Offer): Promise<string> {
-    const name = w.store.name, title = o.title.slice(0, 80), cost = o.shown ? `, ${o.shown},` : '', stopped = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+    const name = w.store.name, title = o.title.slice(0, 80), cost = o.shown ? `, ${o.shown},` : '', said = o.shown ? `, ${o.shown}.` : '.', hand = this.looking, stopped = () => !!this.starting?.stopped || !!hand?.hands, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
     const safe = (l: Snapshot) => !isBlockedApp(l.app, this.store.settings.blockedApps) && atStore(w.shop, w.store, l), find = (l: Snapshot, r: RegExp) => l.elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && r.test(e.name.trim())).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0];
-    this.set({ status: 'Putting it in the cart' }); let shot = await look(), add = mainAdd(shot.elements, false);
-    for (const until = Date.now() + 9000; !add && Date.now() < until && !stopped();) {
-      if (Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
-      const early = Date.now() - until < -6500; await sleep(early ? 90 : 250); shot = await look(); if (safe(shot)) add = mainAdd(shot.elements, !early);
+    // Only on the page of this very product: they may have gone to another tab of the same shop. Further down its name is out of sight, but the title stays.
+    this.set({ status: 'Putting it in the cart' }); let shot = await look(), page = '', late = false, put: ReturnType<typeof toAdd<Snapshot['elements'][number]>> = { sold: false };
+    const read = () => { put = { sold: false }; if (!safe(shot)) return false; if (stands(o.title, [...shot.elements, { id: 0, role: '', name: shot.window, rect: [0, 0, 0, 0] }])) page = shot.window; if (!page || shot.window !== page) return false; put = toAdd(o.title, shot.elements, late); return true; };
+    let on = read(); for (const until = Date.now() + 9000; !put.add && !put.sold && Date.now() < until && !stopped();) {
+      if (on && Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
+      late = Date.now() - until > -6500; await sleep(late ? 250 : 90); shot = await look(); on = read();
     }
-    if (stopped()) return ''; if (!add || !safe(shot)) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I don’t see a button for the cart. It may be sold out, or a size or color comes first.`;
+    if (stopped()) return ''; const add = put.add; if (!add) return `**Opened “${title}” on ${name}**${said} ${put.sold ? 'It is sold out there.' : 'I don’t see a button for the cart. It may be sold out, or a size or color comes first.'}`;
+    // From here on a second try could put it in twice, so whatever happens next is told and not repeated.
+    if (hand) hand.left = `I had already pressed “Add to cart” for “${title}” on ${name}, so look at your cart. Nothing was ordered.`;
     const had = onBadge(shot.elements); await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });
-    const told = /\badded to (?:your )?(?:cart|basket|bag)\b|\b(?:view|go to|see) (?:your )?(?:cart|basket|bag)\b/i; for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(90)) { shot = await look(); if (shot.elements.some((e) => told.test(e.name))) break; if (had !== null && (onBadge(shot.elements) ?? 0) > had) { await sleep(250); shot = await look(); break; } }
-    if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = find(shot, viewCart); if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
-    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); there = safe(shot) && (/cart|basket|\bbag\b/i.test(shot.window) || !!find(shot, checkoutButton)) && stands(o.title, shot.elements); }
-    if (!there) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I pressed “Add to cart”, but I don’t see it in the cart. It may need a size, a color or a sign-in first.`;
+    const added = /\b(?:added to|now in) (?:your |the )?(?:cart|basket|bag)\b/i, told = /\b(?:view|go to|see) (?:your )?(?:cart|basket|bag)\b/i; let sure = false;
+    for (const from = Date.now(); Date.now() - from < 5000 && !stopped(); await sleep(90)) { shot = await look(); sure = safe(shot) && shot.elements.some((e) => added.test(e.name)); if (!sure && had !== null && safe(shot) && (onBadge(shot.elements) ?? 0) > had) { await sleep(250); shot = await look(); break; } if (sure || Date.now() - from > 1000 && safe(shot) && shot.elements.some((e) => told.test(e.name))) break; }
+    if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
+    // The page of the product has its name too, so it counts only in the cart, or in the panel a shop slides in after "Added".
+    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); const way = !!find(shot, checkoutButton); there = safe(shot) && !emptyCart(shot.elements) && stands(o.title, shot.elements) && (shot.window !== page ? way || cartOpen(shot.window, o.title) : sure && way && !w.store.cart); }
+    if (stopped()) return ''; if (!there) return `**Opened “${title}” on ${name}**${said} I pressed “Add to cart”, but I don’t see it in the cart. It may need a size, a color or a sign-in first.`;
     // The title is there before the rest of the cart. The way to the checkout needs its button and the count.
     for (const until = Date.now() + 1000; w.buy === 'order' && (inCart(shot.elements) === null || !find(shot, checkoutButton)) && Date.now() < until && !stopped();) { await sleep(90); const now = await look(); if (safe(now) && stands(o.title, now.elements)) shot = now; }
     if (stopped()) return ''; const many = inCart(shot.elements), out = find(shot, checkoutButton);
     if (w.buy === 'cart' || !out || many !== 1) return `**“${title}”${cost} is in your ${name} cart.**${w.buy === 'cart' ? '' : many && many > 1 ? ` There are ${many} things in it, so look it over. Say “check out” to go on.` : ' Say “check out” to go on.'}`;
-    this.set({ status: 'Going to the checkout' }); const from = shot.window; await this.helper.call('click', { element: out.id, button: 'left', count: 1, restorePointer: true });
-    let on = false; for (const until = Date.now() + 7000; !on && Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); on = !!shot.window && shot.window !== from; }
-    if (signIn.test(shot.window) || shot.elements.some((e) => e.role === 'button' && /^(?:sign|log)[- ]?in$/i.test(e.name.trim()))) return `**“${title}”${cost} is in your ${name} cart.** ${name} wants you to sign in before the checkout. Do that part yourself.`;
+    this.set({ status: 'Going to the checkout' }); const from = shot.window, app = shot.app; if (hand) hand.left = `“${title}” is in your ${name} cart, and I had pressed the button for the checkout. Please look at the page.`;
+    await this.helper.call('click', { element: out.id, button: 'left', count: 1, restorePointer: true });
+    // Some shops have their checkout at another address. Then its title has to say what it is.
+    on = false; for (const until = Date.now() + 7000; !on && Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); on = shot.app === app && !!shot.window && shot.window !== from && (safe(shot) || /\b(?:check ?out|payment|shipping|delivery|sign[- ]?in|log[- ]?in)\b/i.test(shot.window)); }
+    if (stopped()) return ''; if (on && ordered(shot.window, shot.elements)) return `**${name} may have placed the order at once.** I only pressed the button for the checkout. Please look at the page.`;
+    if ((on || shot.window === from) && (signIn.test(shot.window) || shot.elements.some((e) => e.role === 'button' && /^(?:sign|log)[- ]?in$/i.test(e.name.trim())))) return `**“${title}”${cost} is in your ${name} cart.** ${name} wants you to sign in before the checkout. Do that part yourself.`;
     return on ? `**“${title}”${cost} is at the ${name} checkout.** Look over the address and the payment. I haven’t ordered it: say “place the order” and I ask you once more.` : `**“${title}”${cost} is in your ${name} cart.** Say “check out” to go on.`;
   }
   /**
@@ -1277,16 +1307,16 @@ export class Pilot {
     }
     let quick = seen ? null : this.quick(words), site: Site | null = null;
     if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
-    const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
+    const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'window' && q.app ? against(mine, q.app) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
     // Before the quick way, which would only search for "the cheapest mouse", word for word.
     const shop = seen || findRoute(this.store.settings.routes, words) ? null : wanted(words);
     if (!shop && await this.refine(words, mine)) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     if (shop) {
-      const rule = against(mine, siteName(shop.url)) ?? (shop.buy ? against(mine, 'cart') ?? against(mine, 'buy') : null); if (rule) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); }
-      if (!touches(mine, [{ do: 'url', url: shop.url, name: '' }])) {
-        if (await this.openBest(words, shop)) return;
+      const buys = shop.buy ? aboutBuying(mine) : null, rule = against(mine, siteName(shop.url)) ?? against(mine, shop.store.name) ?? (buys === 'ask' ? null : buys); if (rule) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); }
+      if (!buys && !touches(mine, [{ do: 'url', url: shop.url, name: '' }, ...(shop.store.host ? [{ do: 'url' as const, url: `https://${shop.store.host}`, name: '' }] : [])])) {
+        if (await this.shopping(words, shop)) return;
         if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
         note += `\n\n(${shop.store.name} may already show the results for "${shop.what}". ${shop.by === 'fit' ? 'Take the first that really is it' : `Compare them by ${shop.by}`}, scroll if you need to, leave out ads and accessories, and open the page of the one that wins. ${shop.buy ? 'Then put it in the cart. Never place the order.' : 'Only open it: never buy, add to a cart or sign in.'})`;
       }
@@ -1465,7 +1495,7 @@ export class Pilot {
     const title = tubeTitle(shot.window) || shot.window.trim(), more = !m && time === null;
     if (more && p && !stopped() && siteInFront(shot) === 'youtube' && !this.found) { this.clear(); this.tell('**Which part of the video do you mean?** Say it like “go to where the car explodes”.'); return true; }
     if (!p || stopped() || siteInFront(shot) !== 'youtube' && (!p.of || !p.button) || more && (!this.found || this.found.title !== title || Date.now() - this.found.at > 1_200_000)) return false;
-    const tube = siteInFront(shot) === 'youtube', rule = tube ? against(this.store.settings.instructions, 'youtube') : null, pid = shot.pid, name = shot.app, display = shot.display;
+    const tube = siteInFront(shot) === 'youtube', rule = against(this.store.settings.instructions, siteInFront(shot) ?? shot.app), pid = shot.pid, name = shot.app, display = shot.display;
     if (rule) { this.clear(); this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); return true; }
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the video' });
     const now = this.looking = { since: Date.now(), hands: false, quit: new AbortController() }; if (this.starting) this.starting.quit = now.quit;
@@ -1484,9 +1514,9 @@ export class Pilot {
     const press = (keys: string) => h.call('key', { keys, pid, own: process.pid });
     const seek = async (to: number, of: number, near: number, most: number, goes: () => void = check): Promise<void> => {
       to = Math.min(Math.max(0, to), Math.max(0, of - 0.5)); if (Math.abs(to - here) < 0.3) return;
-      const r = route(to, of, here, most);
+      const r = route(to, of, here < 0 ? null : here, most);   // below zero: nobody knows where it stopped
       if (hears() && (!bar || r.keys.length <= most && Math.abs(r.lands - to) <= near)) { for (const k of r.keys) { goes(); await press(k); } here = r.lands; }
-      else if (bar) { goes(); await h.call('click', { x: Math.round(bar[0] + (bar[2] * to) / of), y: Math.round(bar[1] + bar[3] / 2), button: 'left', count: 1, restorePointer: true }); here = to; }
+      else if (bar) { goes(); await h.call('click', { x: Math.round(bar[0] + (bar[2] * to) / of), y: Math.round(bar[1] + bar[3] / 2), button: 'left', count: 1, restorePointer: true, pid, own: process.pid }); here = to; }
       else throw new Error('typing');
     };
     let toggled = 0; const toggle = async (button: Player['button']) => { toggled = Date.now(); if (hears()) await press('k'); else if (button) await h.call('click', { element: button.id, button: 'left', count: 1, restorePointer: true }); };
@@ -1507,16 +1537,21 @@ export class Pilot {
         await press('9'); await sleep(350); shot = await look(false); const far = player(shot.elements, shot.display)?.at ?? 0; if (far > was + 1 || far > 3) of = far / 0.9; here = far; paused = true;
       }
       if (of < 3) return finish('**I can’t see how long this video is, so I can’t look through it.**', 'failed');
-      const goTo = async (to: number) => { await seek(to, of, 0.6, 8); step(`Went to ${clock(to)}`); await play(true); };
-      if (time !== null) { if (time > of) return finish(`**The video is only ${clock(of)} long.**`, 'failed'); paused = true; await goTo(time); return finish(`**At ${clock(here)}.**`); }
+      /** Goes there and plays. False when the player still shows the time from before, so nothing is said that isn't so. */
+      const goTo = async (to: number): Promise<boolean> => {
+        const from = here; await seek(to, of, 0.6, 8); await play(true); if (from < 0 || Math.abs(to - from) < 8) { step(`Went to ${clock(to)}`); return true; }
+        for (const until = Date.now() + 1500; ; await sleep(200)) { const s = await look(false), q = still(s) ? player(s.elements, s.display) : null; if (over() || !q || !q.slider || Math.abs(q.at - from) > 4 || Math.abs(q.at - to) < 8) { step(`Went to ${clock(to)}`); return true; } if (Date.now() > until) { step(`Pressed for ${clock(to)}`); return false; } }
+      };
+      const stayed = (to: number) => finish(`**I skipped to ${clock(to)}, but the player still shows the old time.** An ad may be playing. Ask me again in a moment.`, 'failed');
+      if (time !== null) { if (time > of) return finish(`**The video is only ${clock(of)} long.**`, 'failed'); paused = true; const ok = await goTo(time); return ok ? finish(`**At ${clock(here)}.**`) : stayed(time); }
       if (more) {
         const f = this.found!, near = whereabouts(words), last = f.said.at(-1) ?? 0, next = near ? undefined : f.places.shift(); if (near) range = near === 'before' ? [0, Math.max(3, last - 2)] : near === 'after' ? [last + 2, Infinity] : near;
         // No more places from that search: once more through the video, leaving out what they said no to.
         if (next === undefined) { m = f.m; skip = f.said; } else {
-        paused = true; f.at = Date.now(); await goTo(Math.max(0, next - 3)); f.said.push(next); return finish(`**This may be ${f.m.say}, at ${clock(next)}.**`);
+        paused = true; f.at = Date.now(); const ok = await goTo(Math.max(0, next - 3)); f.said.push(next); if (!ok) return stayed(next); return finish(`**This may be ${f.m.say}, at ${clock(next)}.**`);
         }
       }
-      const inside = (t: number) => !range || t >= range[0] && t <= range[1], fresh = (l: number[]) => l.filter((t) => inside(t) && !skip.some((x) => Math.abs(x - t) < (range ? 3 : 7))), it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); await goTo(Math.max(0, best - 3)); this.found = { title, m: it, places: rest, said: [...skip, best], at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
+      const inside = (t: number) => !range || t >= range[0] && t <= range[1], fresh = (l: number[]) => l.filter((t) => inside(t) && !skip.some((x) => Math.abs(x - t) < (range ? 3 : 7))), it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); const ok = await goTo(Math.max(0, best - 3)); if (!ok) return stayed(best); this.found = { title, m: it, places: rest, said: [...skip, best], at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
       if (ran) { await toggle(p.button); } paused = true;
       const told = fresh(written(it, lines(shot.elements, of))); if (told.length) { step('Read the captions'); return await arrive(told[0]!, apart(told, 5).slice(1)); }
 
@@ -1564,11 +1599,11 @@ export class Pilot {
         // Keys where they land close enough: they need no pointer. Otherwise a press on the seek bar.
         let spot = here; const at: number[] = [], ways = times.map((t) => { const way = route(t, of, spot, 4), near = hears() && Math.abs(way.lands - t) <= 1.3; spot = near ? way.lands : t; at.push(spot); return near ? { keys: way.keys } : { x: Math.round(b[0] + (b[2] * t) / of) }; });
         // The live picture starts with the first look at the screen.
-        await look(true, false);
+        await look(true, false); check();   // stopped by now, nobody would tell the helper any more
         const got = (e: { n: number; i: number; jpeg: string; w: number; h: number; sign: number[] }) => { if (e.n === n) wait[e.i]?.done({ t: at[e.i]!, jpeg: e.jpeg, w: e.w, h: e.h, sign: e.sign }); };
         const quit = () => { void h.call('film_stop').catch(() => {}); }; h.on('film', got); now.quit.signal.addEventListener('abort', quit, { once: true });
         h.call('film', { n, pid, stops: ways, y: Math.round(b[1] + b[3] / 2), rect: r, display, rest: [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 3)], excludePids: [process.pid], hideApps: hiddenApps(blocked) }, 90_000)
-          .then(() => { here = times.at(-1)!; for (const w of wait) w.fail(new Error('missed')); }, (e) => { const why = e instanceof HelperProblem && e.code === 'moved' ? 'gone' : e instanceof HelperProblem && e.code === 'stopped' ? 'over' : 'missed'; here = -1; for (const w of wait) w.fail(new Error(why)); })
+          .then(() => { here = at.at(-1)!; for (const w of wait) w.fail(new Error('missed')); }, (e) => { const why = e instanceof HelperProblem && e.code === 'moved' ? 'gone' : e instanceof HelperProblem && e.code === 'stopped' ? 'over' : 'missed'; here = -1; quit(); for (const w of wait) w.fail(new Error(why)); })
           .finally(() => { h.off('film', got); now.quit.signal.removeEventListener('abort', quit); });
         return async (t) => { try { return await wait[times.indexOf(t)]!.it; } catch (e) { check(); if (e instanceof Error && e.message === 'missed') { quickly = false; return see(t); } throw e; } };
       };
@@ -1608,7 +1643,7 @@ export class Pilot {
       const best = fine.length ? ordered(fine)[0]! : top[0]!, start = fine.length ? begins(best, fine, Math.max(1.5, (2 * gap) / 7)) : best;
       return await arrive(start, apart([start, ...ordered(fine), ...top], Math.max(5, gap)).slice(1).filter((t) => Math.abs(t - best) > 5));
     } catch (e) {
-      const why = e instanceof Error ? e.message : ''; await pointerBack();
+      const why = e instanceof HelperProblem && e.code === 'moved' ? 'gone' : e instanceof Error ? e.message : ''; await pointerBack();
       // Theirs now: nothing is pressed any more. After Stop, and when something went wrong, the video goes back to where it was.
       if (!now.hands && why !== 'gone') try { const goes = () => { if (now.hands) throw new Error('over'); }; if (paused) { shot = await look(false); if (still(shot)) { await seek(was, of, 0.6, 8, goes); goes(); await play(ran); } } } catch { /* it stays where it is */ }
       if (now.hands && !stopped()) return finish('**You took over, so I stopped looking.**', 'stopped');

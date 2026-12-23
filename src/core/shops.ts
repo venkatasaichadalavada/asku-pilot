@@ -1,6 +1,6 @@
 import type { ScreenElement } from './types.ts';
 import { query, twoThings } from './sites.ts';
-import { storeNamed, stores, type Store } from './stores.ts';
+import { isHost, storeNamed, stores, type Store } from './stores.ts';
 
 /** A shop with a sorting Asku knows. `Wanted.shop` can be any other one, too. */
 export type Shop = 'amazon' | 'amazon.in' | 'flipkart' | 'ebay' | 'walmart' | 'bestbuy';
@@ -118,7 +118,7 @@ export function wanted(words: string): Wanted | null {
   if (!by && (buy || filtered)) { by = buy ? 'fit' : b.stars !== undefined ? 'rating' : 'fit'; if (!buy) only = true; }
   // "The cheapest and best rated" has two winners, and "the second cheapest" is another one than the first.
   if (!by || kinds.some(([, before, after]) => new RegExp(`\\b(?:${before}|${after})\\b`, 'i').test(left))) return null;
-  const what = query(left.replace(/^(?:(?:and|the|a|an|some) )+/i, '')).slice(0, 100); if (!/\p{L}{2}/u.test(what) || vague.test(what) || new RegExp(`\\b${place}\\b`, 'i').test(what)) return null;
+  const what = query(left.replace(/^(?:(?:and|the|a|an|some) )+/i, '')).slice(0, 100); if (!/\p{L}[\p{L}\p{M}]/u.test(what) || vague.test(what) || new RegExp(`\\b${place}\\b`, 'i').test(what)) return null;
   const name = said ? '' : (first ? first.slice(1).find(Boolean) : last![1])!.toLowerCase().replace('-', ''), shop = said ? said.id : /^amazon(?:\.in| india)$/.test(name) ? 'amazon.in' : name.replace('.com', '').replace(' ', ''), at = said?.store ?? known[shop as Shop], { min, max, stars } = b;
   if (min !== undefined && max !== undefined && min > max) return null;
   return { shop, store: at, what, by, url: sorted(shop, findIn(at, told.must && shop !== 'bestbuy' && !what.toLowerCase().includes(told.must) ? `${what} ${told.must}` : what), { by, min, max, ...(told.must && { must: told.must }) }), ...(min !== undefined && { min }), ...(max !== undefined && { max }), ...(stars !== undefined && { stars }), ...(buy && { buy }), ...(only && { only }), ...(told.must && { must: told.must }) };
@@ -139,19 +139,37 @@ export function refined(words: string, shop: Shop, address: string): { url: stri
   return { url: sorted(shop, url.href, b), said: b.min !== undefined && b.max !== undefined ? `Only ${n(b.min)} to ${n(b.max)}` : b.max !== undefined ? `Only up to ${n(b.max)}` : `Only from ${n(b.min!)}` };
 }
 /** What a page of a product and a cart say. */
-export const addButton = /^(?:add (?:this )?(?:item )?to (?:your |my |shopping )?(?:cart|basket|bag|trolley)|add to cart)\b(?!.*\b(?:protection|warranty|plan|both|all|bundle)\b)/i;
-/** The button for the product of the page itself. The same words stand under everything the shop recommends beside it, in rows of small ones. */
-export function mainAdd<T extends Pick<ScreenElement, 'role' | 'name' | 'rect' | 'enabled'>>(elements: T[], /** The page had its time, so a small one that stands alone may be it. */ late = true): T | null {
-  const all = elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && addButton.test(e.name.trim()));
-  const alone = all.filter((e) => !all.some((x) => x !== e && Math.abs(x.rect[1] - e.rect[1]) < 12 && Math.abs(x.rect[2] - e.rect[2]) < 12)), big = alone.filter((e) => e.rect[2] >= 150 || e.rect[3] >= 40).sort((a, b) => a.rect[1] - b.rect[1])[0];
-  return big ?? (late && all.length === 1 ? all[0]! : null);
+export const addButton = /^(?:add (?:this )?(?:item )?to (?:your |my |shopping )?(?:cart|basket|bag|trolley)|add to cart)\b(?!.*\b(?:protection|warranty|plan|both|all|bundle|buy|pay|order|check ?out|subscribe|(?:1|one)[- ]?click)\b)/i;
+/** Only the way to the checkout, by its whole name: "Check out our sale" is an advert, and "Checkout with Shop Pay" may order at once. */
+export const checkoutButton = /^(?:(?:proceed|continue|go) to )?(?:secure )?check ?out(?: now| securely)?(?:,? (?:check out )?(?:your )?(?:amazon )?(?:cart|bag|basket))?(?:[ ,(:-]*\d+ items?\)?)?(?:[ ,(:-]*(?:subtotal:? ?)?[$₹£€] ?\d[\d.,]*\)?)?\W*$/i;
+/** The title of a cart, and not of a product such as a printer cartridge or a gym bag. */
+export const cartOpen = (window: string, title: string): boolean => /\b(?:cart|basket|bag)\b/i.test(window) && !stands(title, [{ id: 0, role: '', name: window, rect: [0, 0, 0, 0] }]);
+export const emptyCart = (elements: Seen[]): boolean => elements.some((e) => /\b(?:cart|basket|bag) is (?:currently |still )?empty\b|\b(?:no|0) items in (?:your )?(?:shopping )?(?:cart|basket|bag)\b/i.test(e.name));
+/** A shop that took the order at once, without a last question. */
+export const ordered = (window: string, elements: Seen[]): boolean => [window, ...elements.map((e) => e.name)].some((t) => /\bthank(?: you|s) for (?:your|the) (?:order|purchase)\b|\b(?:your )?order (?:has been |is |was )?(?:placed|confirmed|complete)\b|\border confirmation\b/i.test(t));
+const gone = /^(?:(?:this (?:item|product) is )?(?:currently |temporarily )?(?:sold out|out of stock|unavailable)|notify me(?: when.*)?)\W*$/i;
+/** The button that puts this very thing in the cart. The ones beside other products carry their names. `sold` when the shop says there is none. */
+export function toAdd<T extends Seen & { enabled?: boolean }>(title: string, elements: T[], /** The page had its time, so a small one that stands alone may be it. */ late = true): { add?: T; sold: boolean } {
+  const bits = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], own = new Set(bits(title)), all = elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && addButton.test(e.name.trim()));
+  const fit = all.filter((e) => { const rest = bits(e.name.replace(/^.*?\b(?:cart|basket|bag|trolley)\b/i, '')).filter((x) => /\p{L}{2}/u.test(x) && !/^(?:for|now|at|the|shipping|delivery|pickup|online|quantity|qty|price|current|usd)$/.test(x)); return !rest.length || rest.filter((x) => own.has(x)).length >= rest.length * 0.6; });
+  // The same words stand under everything the shop recommends, in rows of small ones.
+  const alone = fit.filter((e) => !fit.some((x) => x !== e && Math.abs(x.rect[1] - e.rect[1]) < 12 && Math.abs(x.rect[2] - e.rect[2]) < 12)), big = alone.filter((e) => e.rect[2] >= 150 || e.rect[3] >= 40).sort((a, b) => a.rect[1] - b.rect[1])[0];
+  return { add: big ?? (late && fit.length === 1 ? fit[0] : undefined), sold: elements.some((e) => e.role === 'button' && gone.test(e.name.trim()) || e.role === 'text' && /^currently unavailable\W*$/i.test(e.name.trim())) };
 }
-export const checkoutButton = /^(?:(?:proceed|continue|go) to )?check ?out\b(?!.*\b(?:paypal|klarna|affirm)\b)/i;
+/** What a filtered page may be said to show: only what this shop's address really asks for. */
+export function shows(w: Pick<Wanted, 'shop' | 'store' | 'what' | 'min' | 'max' | 'stars'>): string {
+  const coin = w.shop === 'flipkart' || w.shop === 'amazon.in' ? '₹' : '$', to = (n: number) => coin + n.toLocaleString('en-US'), can = w.shop === 'flipkart' || w.shop === 'bestbuy' || Object.hasOwn(limits, w.shop), priced = w.min !== undefined || w.max !== undefined;
+  const range = !can || !priced ? '' : w.min !== undefined && w.max !== undefined ? ` from ${to(w.min)} to ${to(w.max)}` : w.max !== undefined ? ` up to ${to(w.max)}` : ` from ${to(w.min!)}`;
+  const first = w.stars === undefined ? '' : ['amazon', 'amazon.in', 'walmart', 'bestbuy'].includes(w.shop) ? ', the best rated first' : '', left = [priced && !can && 'price', w.stars !== undefined && 'stars'].filter(Boolean).join(' and the ');
+  return `**${w.store.name} shows “${w.what}”${range}${first}.**${left ? ` I can’t filter by ${left} there, so look at the ${left} yourself.` : ''}`;
+}
 export const viewCart = /^(?:(?:view|go to|see|open|show) (?:my |your |the )?(?:shopping )?)?(?:cart|bag|basket)(?: ?(?:&|and) check ?out)?(?:[ ,(]*\d+(?: items?)?\)?)?$/i;
 /** The first result of a web search that is this shop's page of the thing, without ads. */
 export function webHit<T extends Seen>(w: Pick<Wanted, 'what' | 'store'>, elements: T[]): T | undefined {
   const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((x) => x.length > 3 ? x.replace(/s$/, '') : x), want = bits(w.what), plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), own = plain(w.store.host ? w.store.host.replace(/\.[a-z.]+$/, '') : w.store.name), ads = elements.filter((e) => /^sponsored(?: results?)?$/i.test(e.name.trim()));
-  return elements.filter((e) => e.role === 'link' && e.rect[1] > 100 && e.name.length > 12).find((e) => { const have = bits(e.name); return want.filter((x) => have.includes(x)).length >= Math.ceil(want.length * 0.7) && plain(e.name).includes(own) && !ads.some((a) => a.rect[1] < e.rect[1] && e.rect[1] - a.rect[1] < 120); });
+  // A result says where it leads. Its title can say anything.
+  const theirs = (n: string) => { const host = /https?:\/\/(?:www\.)?([^\s/›]+)/i.exec(n)?.[1]?.toLowerCase(); return !host ? plain(n).includes(own) : w.store.host ? host === w.store.host || host.endsWith(`.${w.store.host}`) : isHost(host, own); };
+  return elements.filter((e) => e.role === 'link' && e.rect[1] > 100 && e.name.length > 12).find((e) => { const have = bits(e.name); return want.filter((x) => have.includes(x)).length >= Math.ceil(want.length * 0.7) && theirs(e.name) && !ads.some((a) => a.rect[1] < e.rect[1] && e.rect[1] - a.rect[1] < 120); });
 }
 /** The name of a product in the title of its page, without the shop. */
 export const pageTitle = (window: string, shop: string): string => window.split(/ [-–—|•] | : /).map((x) => x.trim()).filter((x) => x && !new RegExp(`^(?:${shop.replace(/[^\p{L}\p{N} ]/gu, '.?')}|brave|google chrome|chrome|safari|firefox|edge|audio playing)`, 'i').test(x)).sort((a, b) => b.length - a.length)[0]?.replace(/^(?:buy|shop) /i, '').slice(0, 110) ?? '';
@@ -159,7 +177,7 @@ export const signIn = /\b(?:sign|log)[- ]?in\b/i;
 /** The number on the sign for the cart, such as "Cart 2" or "2 items in cart". Null when none shows. */
 export function onBadge(elements: Seen[]): number | null { for (const e of elements) { const n = e.name.trim(); if (!/^(?:button|link)$/.test(e.role) || n.length > 40 || !/\b(?:cart|basket|bag)\b/i.test(n) || /\badd|[$₹£€]/i.test(n)) continue; const m = /(?<![\d.])(\d{1,3})(?![\d.])/.exec(n); if (m) return Number(m[1]); } return null; }
 /** How many things a cart holds, as the page says it. */
-export function inCart(elements: Seen[]): number | null { for (const e of elements) { const m = /\((\d{1,3}) items?\)|^(?:your )?cart,? (?:has |contains |with )?(\d{1,3}) items?\b|\b(\d{1,3}) items? in (?:your )?(?:shopping )?cart\b|^items? \((\d{1,3})\)/i.exec(e.name); if (m) return Number(m.slice(1).find(Boolean)); } return null; }
+export function inCart(elements: Seen[]): number | null { let most: number | null = null; for (const e of elements) { if (/\bsaved?\b|\blater\b|\bwish ?list\b/i.test(e.name)) continue; const m = /\((\d{1,3}) items?\)|^(?:your )?cart,? (?:has |contains |with )?(\d{1,3}) items?\b|\b(\d{1,3}) items? in (?:your )?(?:shopping )?cart\b|^items? \((\d{1,3})\)/i.exec(e.name); if (m) most = Math.max(most ?? 0, Number(m.slice(1).find(Boolean))); } return most; }
 /** Whether this very product stands there: most of the first words of its name do, in one place. */
 export function stands(title: string, elements: Seen[]): boolean { const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []), want = [...new Set(bits(title).slice(0, 8))]; return want.length > 0 && elements.some((e) => { const have = new Set(bits(e.name)); return want.filter((x) => have.has(x)).length >= Math.max(1, Math.ceil(want.length * 0.75)); }); }
 /** Whether an offer keeps to what they said about price and stars. The shop's own filter lets some through. */
