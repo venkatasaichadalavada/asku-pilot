@@ -423,6 +423,28 @@ final class Live: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendabl
         guard let space = CGColorSpace(name: CGColorSpace.sRGB), let jpeg = pen.jpegRepresentation(of: image, colorSpace: space, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]) else { return nil }
         return ["jpeg": jpeg.base64EncodedString(), "w": CVPixelBufferGetWidth(f), "h": CVPixelBufferGetHeight(f)]
     }
+    /// The newest frame, once there is one of this display that may be used.
+    func newest(_ b: CGRect, _ pids: [pid_t], _ names: [String]) -> CVPixelBuffer? {
+        lock.lock(); let ready = on && bounds == b, f = frame, known = hidden; used = Date(); lock.unlock()
+        return ready && f != nil && present(pids, names).isSubset(of: known) ? f : nil
+    }
+    /// A part of a frame: 16 by 9 gray points to compare, and the picture itself when it is wanted.
+    func part(_ f: CVPixelBuffer, _ r: CGRect, of b: CGRect) -> CIImage {
+        let k = Double(CVPixelBufferGetWidth(f)) / b.width, h = Double(CVPixelBufferGetHeight(f))
+        return CIImage(cvPixelBuffer: f).cropped(to: CGRect(x: (r.minX - b.minX) * k, y: h - (r.maxY - b.minY) * k, width: r.width * k, height: r.height * k))
+    }
+    func signature(_ i: CIImage) -> [Int] {
+        guard i.extent.width > 1, i.extent.height > 1 else { return [] }
+        let small = i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).applyingFilter("CILanczosScaleTransform", parameters: ["inputScale": 9 / i.extent.height, "inputAspectRatio": (16 / i.extent.width) / (9 / i.extent.height)])
+        var px = [UInt8](repeating: 0, count: 16 * 9 * 4)
+        pen.render(small, toBitmap: &px, rowBytes: 64, bounds: CGRect(x: 0, y: 0, width: 16, height: 9), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return stride(from: 0, to: px.count, by: 4).map { Int(Double(px[$0]) * 0.3 + Double(px[$0 + 1]) * 0.59 + Double(px[$0 + 2]) * 0.11) }
+    }
+    func jpeg(_ i: CIImage, width: Double) -> (String, Int, Int)? {
+        let k = min(1, width / i.extent.width), out = i.transformed(by: CGAffineTransform(translationX: -i.extent.minX, y: -i.extent.minY)).transformed(by: CGAffineTransform(scaleX: k, y: k))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let d = pen.jpegRepresentation(of: out, colorSpace: space, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.8]) else { return nil }
+        return (d.base64EncodedString(), Int(out.extent.width), Int(out.extent.height))
+    }
     /// Starts looking at this display, in place of what was looked at before.
     func look(at b: CGRect, _ pids: [pid_t], _ names: [String], _ e: Int) {
         lock.lock()
@@ -582,6 +604,7 @@ enum Arrange {
 
 // MARK: - Acting
 
+enum Film { nonisolated(unsafe) static var stopped = false }
 final class Hands {
     let eyes: Eyes
     private let source = CGEventSource(stateID: .privateState)
@@ -639,6 +662,39 @@ final class Hands {
     }
 
     /// Moves the pointer and leaves it there, for pages that show something under it. Says where it was, so it can go back.
+    /// Many places of a video, one after the other: a press on its seek bar, then the picture as soon as it has come and
+    /// stays. All of it happens here, so nothing is packed, sent and opened again between two looks.
+    func film(_ p: JSON) throws -> JSON {
+        try Allowed.needControl()
+        if (p["stops"] as? [Any])?.isEmpty == true { return ["count": 0] }   // only asked whether this is known here
+        guard let stops = p["stops"] as? [Double], let y = p["y"] as? Double, let r = p["rect"] as? [Double], r.count == 4, let d = p["display"] as? [Double], d.count == 4, let rest = p["rest"] as? [Double], rest.count == 2 else { throw Failure(code: "bad_request", message: "film needs stops, y, rect, display and rest.") }
+        let rect = CGRect(x: r[0], y: r[1], width: r[2], height: r[3]), display = CGRect(x: d[0], y: d[1], width: d[2], height: d[3]), pids = (p["excludePids"] as? [Int] ?? []).map { pid_t($0) }, names = (p["hideApps"] as? [String] ?? []).map { $0.lowercased() }
+        let live = Live.shared, before = CGEvent(source: nil)?.location ?? .zero, parked = CGPoint(x: rest[0], y: rest[1])
+        func far(_ a: [Int], _ b: [Int]) -> Double { a.count == b.count && !a.isEmpty ? Double(zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) }) / Double(a.count) : 255 }
+        func move(_ to: CGPoint) { post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: to, mouseButton: .left)) }
+        for _ in 0..<60 where live.newest(display, pids, names) == nil { usleep(25_000) }
+        guard let first = live.newest(display, pids, names) else { throw Failure(code: "not_ready", message: "There is no live picture.") }
+        Film.stopped = false; defer { if !Film.stopped { move(before) } }
+        var last = live.signature(live.part(first, rect, of: display))
+        for (i, x) in stops.enumerated() {
+            if Film.stopped { throw Failure(code: "stopped", message: "Stopped.") }
+            try stay(p["pid"])
+            let at = CGPoint(x: x, y: y); move(at); usleep(6_000)
+            for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: source, mouseType: t, mouseCursorPosition: at, mouseButton: .left); e?.setIntegerValueField(.mouseEventClickState, value: 1); post(e); usleep(8_000) }
+            move(parked)
+            // The new picture has to be another one than before, and the same twice. A still scene gets a little less time.
+            var now = last, calm = 0, image: CIImage?, from = Date()
+            while true {
+                usleep(16_000); guard let f = live.newest(display, pids, names) else { throw Failure(code: "blind", message: "The screen can't be seen.") }
+                let part = live.part(f, rect, of: display), sign = live.signature(part), moved = far(sign, last) > 3
+                calm = far(sign, now) < 1.2 ? calm + 1 : 0; now = sign; image = part
+                let spent = -from.timeIntervalSinceNow; if (moved && calm >= 2) || spent > (moved ? 0.6 : 0.42) || Film.stopped { break }
+            }
+            last = now; from = Date()
+            if let image, let (jpeg, w, h) = live.jpeg(image, width: 420) { Out.event("film", ["n": p["n"] as? Int ?? 0, "i": i, "jpeg": jpeg, "w": w, "h": h, "sign": now]) }
+        }
+        return ["count": stops.count]
+    }
     func hover(_ p: JSON) throws -> JSON {
         try Allowed.needControl()
         guard let x = p["x"] as? Double, let y = p["y"] as? Double else { throw Failure(code: "bad_request", message: "hover needs a point.") }
@@ -888,6 +944,7 @@ final class Watch {
         let now = Date()
         if let l = lastSent[kind], now.timeIntervalSince(l) < 0.2 { return }
         lastSent[kind] = now
+        Film.stopped = true   // whoever uses their mouse or keys ends it at once
         Out.event("user_input", ["kind": kind, "x": Int(at.x), "y": Int(at.y)])
     }
 }
@@ -1037,6 +1094,7 @@ final class Server {
         case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], file: p["file"] as? String) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_next": DispatchQueue.main.async { self.ears.next(tell: false) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_hints": let list = p["hints"] as? [String] ?? []; DispatchQueue.main.async { self.ears.expect(list) }; Out.line(["id": id, "result": [:] as JSON])
+        case "film_stop": Film.stopped = true; Out.line(["id": id, "result": [:] as JSON])
         case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
         default: work.async { self.answer(id, method, p) }
         }
@@ -1065,6 +1123,7 @@ final class Server {
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
         case "click": return try hands.click(p)
         case "drag": try hands.drag(p); return [:]
+        case "film": return try hands.film(p)
         case "hover": return try hands.hover(p)
         case "scroll": try hands.scroll(p); return [:]
         case "type": try hands.type(p); return [:]

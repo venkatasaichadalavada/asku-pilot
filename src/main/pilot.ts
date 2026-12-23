@@ -1090,23 +1090,38 @@ export class Pilot {
           };
         } catch (e) { await pointerBack(); check(); if (e instanceof Error && /^(?:gone|blind)$/.test(e.message)) throw e; return null; }
       };
+      /** On a Mac the helper goes through a whole list by itself, about five times as fast as one question at a time. */
+      let quickly = isMac && !!bar && !!await h.call<{ count?: number }>('film', { stops: [] }).then((r) => r?.count === 0, () => false), reel = 0;
+      const film = async (times: number[]): Promise<((t: number) => Promise<Cell>) | null> => {
+        if (!quickly || !bar) return null; const b = bar, r = p!.rect, n = ++reel, wait = times.map(() => { let done!: (c: Cell) => void, fail!: (e: Error) => void; const it = new Promise<Cell>((d, f) => { done = d; fail = f; }); it.catch(() => {}); return { it, done, fail }; });
+        // The live picture starts with the first look at the screen.
+        await look(true, false);
+        const got = (e: { n: number; i: number; jpeg: string; w: number; h: number; sign: number[] }) => { if (e.n === n) wait[e.i]?.done({ t: times[e.i]!, jpeg: e.jpeg, w: e.w, h: e.h, sign: e.sign }); };
+        const quit = () => { void h.call('film_stop').catch(() => {}); }; h.on('film', got); now.quit.signal.addEventListener('abort', quit, { once: true });
+        h.call('film', { n, pid, stops: times.map((t) => Math.round(b[0] + (b[2] * t) / of)), y: Math.round(b[1] + b[3] / 2), rect: r, display, rest: [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 3)], excludePids: [process.pid], hideApps: hiddenApps(blocked) }, 90_000)
+          .then(() => { here = times.at(-1)!; for (const w of wait) w.fail(new Error('missed')); }, (e) => { const why = e instanceof HelperProblem && e.code === 'moved' ? 'gone' : e instanceof HelperProblem && e.code === 'stopped' ? 'over' : 'missed'; here = -1; for (const w of wait) w.fail(new Error(why)); })
+          .finally(() => { h.off('film', got); now.quit.signal.removeEventListener('abort', quit); });
+        return async (t) => { try { return await wait[times.indexOf(t)]!.it; } catch (e) { check(); if (e instanceof Error && e.message === 'missed') { quickly = false; return see(t); } throw e; } };
+      };
       let shown = 0, kept = 0;
       /** Looks at these places, asks about a sheet as soon as it is full, and says which ones show it, best first. */
       const through = async (times: number[], one: (t: number) => Promise<Cell>, says: string): Promise<number[]> => {
         const asks: Promise<number[]>[] = [], all: Cell[] = [], size = Math.min(12, Math.ceil(times.length / Math.ceil(times.length / 12))); let full: Cell[] = [], prior: Cell | null = null;
         const send = () => { if (!full.length) return; const a = ask(full); a.catch(() => {}); asks.push(a); full = []; };
+        if (one === see) one = await film(times) ?? see;
         for (const [i, t] of times.entries()) {
           check(); status(`${says}, ${i + 1} of ${times.length}`); const c = await one(t); shown++;
           // A black picture, or the same one again, tells the model nothing.
           if (empty(c) || prior && apartness(prior.sign, c.sign) < 1.2) continue; prior = c; kept++; full.push(c); all.push(c); if (full.length === size) send();
         }
+        if (times.length > 8 && kept === 1) throw new Error('stuck');
         send(); if (!all.length) return []; status('Comparing the pictures'); const lists = (await Promise.all(asks)).filter((l) => l.length); check(); if (lists.length < 2) return lists[0] ?? [];
         // The best of several sheets have to be seen side by side.
         const some = apart(woven(lists), 0.1).slice(0, 12), final = await ask(some.map((t) => all.find((c) => c.t === t)!).sort((a, b) => a.t - b.t)); check();
         return [...final, ...some.filter((t) => !final.includes(t))];
       };
       const ordered = (l: number[]) => (it.order === 'best' ? l : [...l].sort((a, b) => (it.order === 'first' ? a - b : b - a)));
-      let peek = await previews(), plan = stops(of, !!peek), gap = plan.gap, hits = await through(plan.times, peek ?? see, 'Looking through the video');
+      let peek = quickly ? null : await previews(), plan = stops(of, !!peek), gap = plan.gap, hits = await through(plan.times, peek ?? see, 'Looking through the video');
       step(`Looked at ${shown} pictures${peek ? ' above the seek bar' : ''}`);
       if (!hits.length) {
         // Once more in between, and with real pictures when the first ones were only the small ones.
