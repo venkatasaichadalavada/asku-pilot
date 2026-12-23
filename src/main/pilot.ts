@@ -291,6 +291,7 @@ export class Pilot {
 
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
   private touched(e: { kind: string; x: number; y: number }): void {
+    if (process.env.ASKU_TRACE) console.log(`touched ${e.kind} ${e.x},${e.y} running ${this.agent.running} hands ${this.agent.hands} mode ${this.state.mode} bar ${JSON.stringify(this.bar.getBounds())}`);
     if (!this.agent.running || this.agent.paused || this.state.mode !== 'work' || Date.now() - this.startedAt < 700) return;
     if (e.kind === 'key' && this.bar.isFocused()) return;
     const p = toDip(e.x, e.y), b = this.bar.getBounds();

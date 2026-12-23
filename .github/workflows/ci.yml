@@ -52,6 +52,7 @@ jobs:
         run: node scripts/smoke.mjs
       - name: Run whole tasks in a test window
         if: always()
+        env: { ASKU_TRACE: '1' }
         run: npm run test:tasks
       - name: Automations and the person's own instructions
         if: always()
