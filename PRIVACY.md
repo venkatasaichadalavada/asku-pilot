@@ -36,6 +36,15 @@ you. He also learns the names and addresses you type, and
 how a name was misheard when you correct him, so he spells them right. Passwords, codes, ID and card numbers are never kept. You can read, delete or switch all of it off in Settings, under
 Instructions.
 
+## Your details for forms
+
+Your name, email, phone, address and date of birth are kept in `settings.json` on this computer when you enter them in Settings,
+under Instructions, say "my phone number is…", or answer when a form asks for one. Asku uses them only when you ask him to sign
+you up or fill in a form, and types them in himself. The list is not given to a model and not written to the logbook. A model may
+be asked what an unusual label on a form means; it gets the label and never what goes into it. If you start another task with an
+online model while the filled form is still in front, that model sees the page like any other. Passwords, card and ID numbers are
+never kept or typed.
+
 ## The camera
 
 Asku never uses the camera himself. "Open the camera" opens the computer's own camera app, and Asku looks at its window. Faces
@@ -48,7 +57,7 @@ are gone when you close the camera app.
 
 In `~/Library/Application Support/Asku Pilot` on a Mac and `%APPDATA%\Asku Pilot` on Windows:
 
-* `settings.json`: your settings, instructions, what Asku remembers, and your routes.
+* `settings.json`: your settings, instructions, what Asku remembers, your details for forms, and your routes.
 * `keys.json`: your API keys, encrypted with the Keychain on a Mac and with DPAPI on Windows.
 * `models/`: the models you downloaded.
 * `logbook.json`: the last 200 tasks and their steps. Pictures of the screen are never saved.
