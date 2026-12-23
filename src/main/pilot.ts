@@ -759,8 +759,9 @@ export class Pilot {
         for (const o of more) { on.set(key(o), deep); list.push(o); }
       }
       if (stopped()) return false;
-      let fit: Offer[] | null = null;
-      try {
+      // The names alone often tell what is the thing and what only goes with it. The model is asked when they don't.
+      const sure = alike(w.what, list); let fit: Offer[] | null = sure.length >= (w.by === 'fit' || w.by === 'price' ? 1 : 3) ? sure : null;
+      if (!fit) try {
         const quit = new AbortController(); if (this.starting) this.starting.quit = quit;
         const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
         const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You tell which products are really what someone wants. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: realQuestion(words, w.what, list) }], signal, max: 400 }))]);

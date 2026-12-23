@@ -220,7 +220,7 @@ export function real(answer: string, list: Offer[]): Offer[] | null {
   const nums = new Set((m[1]!.match(/\d+/g) ?? []).map(Number)), kept = list.slice(0, 30).filter((_, i) => nums.has(i + 1));
   return kept.length || !nums.size ? kept : null;
 }
-const extra = /\b(?:cases?|covers?|protectors?|skins?|straps?|holders?|stands?|mounts?|cables?|chargers?|adapters?|refills?|replacements?|spare|parts?|liners?|stickers?|compatible|renewed|refurbished|used|toy)\b|\bfor\b/gi;
+const extra = /\b(?:cases?|covers?|protectors?|skins?|straps?|holders?|stands?|mounts?|cables?|chargers?|adapters?|refills?|replacements?|spare|parts?|liners?|stickers?|compatible|renewed|refurbished|used|toy|bags?|sleeves?|backpacks?|pads?|mats?|batter(?:y|ies)|cleaners?|cleaning|organizers?|risers?|docks?|remotes?|manual|poster|earbud tips|ear tips|ear pads|receiver only)\b|\bfor\b/gi;
 /** Without a model: every word they said is in the name, and nothing in it says accessory unless they did. */
 export function alike(what: string, list: Offer[]): Offer[] {
   const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.length > 3 ? w.replace(/s$/, '') : w), want = bits(what).filter((w) => !/^(?:a|an|the|for|with|of|in|and|to|my)$/.test(w));
