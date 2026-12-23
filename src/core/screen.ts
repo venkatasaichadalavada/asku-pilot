@@ -29,8 +29,8 @@ export const middle = (r: Rect): [number, number] => [r[0] + r[2] / 2, r[1] + r[
 const clean = (s: string, max: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
 /** The screen as text: one line for each thing the model can use or read. */
-export function describe(shot: Snapshot, space: Space, max = 170): string {
-  const head = `App in front: ${shot.app || 'none'}${shot.window ? `, window "${clean(shot.window, 80)}"` : ''}. Points go from 0,0 at the top left to ${space.w},${space.h}.`;
+export function describe(shot: Snapshot, space: Space, max = 170, where = true): string {
+  const head = `App in front: ${shot.app || 'none'}${shot.window ? `, window "${clean(shot.window, 80)}"` : ''}.${where || !shot.elements.length ? ` Points go from 0,0 at the top left to ${space.w},${space.h}.` : ''}`;
   if (!shot.elements.length) return `${head}\nThis app does not list its controls. Work from the picture and use points.`;
   // Text already named by the control around it only costs time.
   const names = new Set(shot.elements.filter((e) => e.role !== 'text' && e.name).map((e) => e.name));
@@ -38,7 +38,7 @@ export function describe(shot: Snapshot, space: Space, max = 170): string {
   const list = useful.slice(0, max).map((e) => {
     const [x, y] = space.toModel(...middle(e.rect));
     const value = e.value && e.value !== e.name ? ` = "${clean(e.value, 120)}"` : '';
-    return `${e.id} ${e.role}${e.name ? ` "${clean(e.name, e.role === 'text' ? 400 : 90)}"` : ''}${value} @${x},${y}${e.focused ? ' focused' : ''}${e.enabled ? '' : ' disabled'}`;
+    return `${e.id} ${e.role}${e.name ? ` "${clean(e.name, e.role === 'text' ? 400 : 90)}"` : ''}${value}${where ? ` @${x},${y}` : ''}${e.focused ? ' focused' : ''}${e.enabled ? '' : ' disabled'}`;
   });
   return [head, ...list, ...(useful.length > max ? [`(${useful.length - max} more not listed. Scroll or use a menu.)`] : [])].join('\n');
 }

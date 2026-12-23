@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { due, describeWhen, readRequest, reminder } from '../../src/core/automation.ts';
+import { misfit, untangle } from '../../src/core/agent.ts';
 import { instant } from '../../src/core/instant.ts';
 
 const apps = ['Brave Browser', 'Safari', 'WhatsApp', 'Adobe Photoshop 2026', 'Calculator', 'Finder'], k = { apps, mac: true };
@@ -24,4 +25,13 @@ test('again after some time, and one day by its name', () => {
   assert.equal((readRequest('every 30 minutes remind me to stretch', now) as any).every, 30); assert.equal(readRequest('every 2 minutes click it', now), null);
   assert.deepEqual(readRequest('on monday at 10 open zoom', now), { time: '10:00', days: [], once: '2026-12-28', task: 'Open zoom' }); assert.equal(readRequest('tell Sam the party is on monday at 10', now), null);
   assert.equal(reminder('Wake me up'), 'Good morning! Time to get up');
+});
+test('words that do not belong in a field are sent back to a small model', () => {
+  assert.match(misfit('Date of birth', 'India', 'fill the form')!, /takes a date/); assert.equal(misfit('Date of birth', 'April 9, 1998', ''), null); assert.match(misfit('Email', 'Maya Chen', '')!, /email address/); assert.equal(misfit('Email subject', 'Lunch', ''), null);
+  assert.match(misfit('Search', 'I will come at 6', 'tell Ravi I will come at 6')!, /message box/); assert.equal(misfit('Search', 'Ravi Kumar', 'tell Ravi I will come at 6'), null); assert.equal(misfit('Search', 'running shoes under 100 dollars', 'search for running shoes under 100 dollars'), null);
+});
+test('a muddled menu choice is read the way it was meant', () => {
+  const e = (id: number, role: string, name: string) => ({ id, role, name, value: '', rect: [0, 0, 1, 1] as [number, number, number, number], focused: false, enabled: true }), list = [e(1, 'textfield', 'Full name'), e(3, 'popup', 'Country'), e(5, 'textfield', 'Date of birth')];
+  assert.deepEqual(untangle([{ do: 'fill', id: 1, text: 'Maya' }, { do: 'click', id: 3 }, { do: 'click', id: 3 }, { do: 'fill', id: 5, text: 'India' }], list, 'fill it').map((s) => [s.do, s.id, s.text]), [['fill', 1, 'Maya'], ['fill', 3, 'India']]);
+  assert.equal(untangle([{ do: 'click', id: 3 }, { do: 'fill', id: 5, text: '1998-04-09' }], list, '').length, 2);
 });

@@ -103,4 +103,5 @@ presses the keys (Swift on macOS, C# on Windows), and [llama.cpp](https://github
 
 ## License
 
-The code is under the [MIT license](LICENSE). The Asku character and the Rentuku name and logo [are not](BRAND.md).
+The code is under the [MIT license](LICENSE). The Asku character and the Rentuku name and logo [are not](BRAND.md). [THIRD-PARTY.md](THIRD-PARTY.md) lists
+the open source it is built on.

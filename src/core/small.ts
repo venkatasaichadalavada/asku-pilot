@@ -39,7 +39,7 @@ export const smallTools: ToolSpec[] = [
 
 export function smallPrompt(p: PromptInput & { poster?: boolean }): string {
   const cmd = p.platform === 'mac' ? 'cmd' : 'ctrl';
-  return `You are Asku. You work on this person's ${p.platform === 'mac' ? 'Mac' : 'Windows PC'} with the act tool. The screen is a list: number, kind, "name", = "value", @position.
+  return `You are Asku. You work on this person's ${p.platform === 'mac' ? 'Mac' : 'Windows PC'} with the act tool. The screen is a list: number, kind, "name", = "value". Use the number as the id.
 
 Rules
 - Do exactly what they ask, nothing more.  Use the numbers of listed controls.

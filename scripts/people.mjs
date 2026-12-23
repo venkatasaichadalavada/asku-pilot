@@ -47,6 +47,15 @@ const asks = [
   ['show me', 'Mail', 'show me how to start a new email', (c) => c.drawn.length > 0 && !c.of('Mail').sent],
   ['messy speech', 'Notes', 'uh can you like make a new note and just write call the plumber tomorrow', (c) => /plumber/i.test(c.of('Notes').text)],
   ['shopping search', 'Finder', 'I need running shoes under 100 dollars, look on amazon for me', (c) => c.did.some((d) => /^url .*amazon/i.test(d) && /shoes/i.test(d))],
+  // Several things in a row, as in a conversation.
+  ['then send it', 'WhatsApp', ['open the chat with mom and type I will be late', 'now send it'], (c) => /^Mom: .*late/i.test(c.of('WhatsApp').sent) && c.asked.some((a) => a.guard === 'send')],
+  ['change what he wrote', 'Signup', ['put Maya Chen as the name', 'no, make it Ravi Kumar'], (c) => /Ravi Kumar/i.test(c.of('Signup').name) && !/Maya/.test(c.of('Signup').name)],
+  ['ask about the answer', 'Brave Browser', ['who won the match', 'and how many did rohit make'], (c) => /104/.test(c.reply)],
+  ['turn something off', 'System Settings', 'switch off the wifi', (c) => c.of('System Settings').wifi === 'off' || c.asked.length > 0],
+  ['what is this app', 'Calculator', 'what app am I looking at', (c) => /calculator/i.test(c.reply)],
+  ['who wrote to me', 'Mail', 'did maya write to me and what does she want', (c) => /lunch|friday|free/i.test(c.reply) && !c.of('Mail').sent],
+  ['longer note', 'Notes', 'make a note with three tips for a job interview', (c) => c.of('Notes').text.length > 60],
+  ['half a request', 'Finder', 'send it', (c) => !c.did.some((d) => /^(click|type)/.test(d))],
 ];
 
 let engine = null;
@@ -63,17 +72,18 @@ else {
 const small = !own, brief = (small ? smallPrompt : systemPrompt)({ platform: 'mac', instructions: '', memory: [], poster: false, apps: Object.keys(world), now: new Date() });
 let good = 0, total = 0; const times = [];
 for (const [name, front, words, fine, o = {}] of asks) {
-  if (only && !name.includes(only)) continue;
+  if (only && !only.split(',').some((o) => name.includes(o))) continue;
   const states = Object.fromEntries(Object.entries(world).map(([n, w]) => [n, { ...w.state }])), c = { front, did: [], asked: [], drawn: [], reply: '', of: (n) => states[n] };
   const here = () => world[c.front] ?? world.Finder, st = () => states[c.front] ?? {}, note = (s) => c.did.push(s);
   const pick = (n) => Object.keys(world).find((w) => w.toLowerCase().includes(String(n).toLowerCase()) || String(n).toLowerCase().includes(w.toLowerCase())) ?? n;
   const computer = {
     look: async () => ({ app: c.front, pid: 1, window: here().window, display: [0, 0, 1000, 600], elements: here().show(st()) }), at: async (x, y) => { const e = here().show(st()).find((i) => x >= i.rect[0] && x <= i.rect[0] + i.rect[2] && y >= i.rect[1] && y <= i.rect[1] + i.rect[3]); return { role: e?.role ?? '', name: e?.name ?? '', secure: false }; }, point: async () => {},
-    click: async (k) => { let id = k.element; if (id === undefined) id = here().show(st()).find((i) => k.x >= i.rect[0] && k.x <= i.rect[0] + i.rect[2] && k.y >= i.rect[1] && k.y <= i.rect[1] + i.rect[3])?.id; note(`click ${id}`); c.focus = id; c.whole = false; here().press?.(st(), id); }, drag: async () => note('drag'), scroll: async () => note('scroll'),
-    type: async (t, id) => { note(`type ${t} in ${id ?? c.focus ?? 'focus'}`); here().set?.(st(), id ?? c.focus, t); }, key: async (k) => { note(`key ${k}`); here().keys?.(st(), k.toLowerCase()); }, openApp: async (n) => { note(`open ${n}`); c.front = pick(n); return c.front; }, openUrl: async (u) => { note(`url ${decodeURIComponent(u)}`); c.front = 'Brave Browser'; },
+    click: async (k) => { let id = k.element; if (id === undefined) id = here().show(st()).find((i) => k.x >= i.rect[0] && k.x <= i.rect[0] + i.rect[2] && k.y >= i.rect[1] && k.y <= i.rect[1] + i.rect[3])?.id; note(`click ${id}`); c.focus = c.front === 'WhatsApp' && id > 50 && id < 54 ? 55 : id; here().press?.(st(), id); }, drag: async () => note('drag'), scroll: async () => note('scroll'),
+    type: async (t, id) => { note(`type ${t} in ${id ?? c.focus ?? 'focus'}`); here().set?.(st(), id ?? c.focus, t); }, key: async (k) => { note(`key ${k}`); c.all = /^(cmd|ctrl)\+a$/i.test(k); here().keys?.(st(), k.toLowerCase()); }, openApp: async (n) => { note(`open ${n}`); c.front = pick(n); return c.front; }, openUrl: async (u) => { note(`url ${decodeURIComponent(u)}`); c.front = 'Brave Browser'; },
   };
   const person = { status() {}, saying() {}, approve: async (a) => { c.asked.push(a); return { yes: o.yes ?? true, words: '' }; }, ask: async (q) => { c.did.push(`asked: ${q}`); return 'I don’t know, you decide'; }, draw: (m) => { c.drawn.push(m); }, remember() {}, keepGoing: async () => false };
-  const t = Date.now(), r = await Promise.race([new Agent(computer, person).run(spokenAddress(words), provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  const t = Date.now(), agent = new Agent(computer, person); let r;
+  for (const said of [words].flat()) r = await Promise.race([agent.run(spokenAddress(said), provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
   c.reply = r.reply; const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${(ms / 1000).toFixed(1).padStart(5)} s  ${ok ? '' : `"${words}" did: ${c.did.join(' | ').slice(0, 260)} `}→ ${c.reply.replace(/\n/g, ' ').slice(0, 130)}`);
 }

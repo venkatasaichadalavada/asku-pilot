@@ -106,7 +106,7 @@ export class Agent {
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
     const before = this.last ? `Just before this they asked: "${this.last.task.slice(0, 160)}". You answered: "${this.last.reply.slice(0, 200)}"\n\n` : '';
-    return `[The screen now]\n${describe(shot, space, 80)}\n\n${before}${task}`;
+    return `[The screen now]\n${describe(shot, space, 80, false)}\n\n${before}${task}`;
   }
 
   async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
@@ -124,6 +124,7 @@ export class Agent {
       this.person.status('Looking at the screen');
       if (rules.small) { this.turns = []; this.numbers.clear(); }
       let shot = await this.look(rules), space = new Space(shot, scale);
+      if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
       this.trim();
       if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task), image: this.unclear(shot) ? shot.image : undefined });
       else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
@@ -173,7 +174,7 @@ export class Agent {
         if (chat) try { await this.step({ do: 'key', keys: 'enter' }, { space, shot, rules, signal }); this.last = { task, reply: '**Sent.**' }; this.turns.push({ role: 'results', results }); steps.push({ text: 'Sent it', ms: 0 }); return end('done', '**Sent.**'); } catch (e) { if (signal.aborted) throw e; if (this.leftAlone) return end('done', this.leftAlone); }
         // The model said this was all of it and every step worked, so nobody waits for a closing sentence.
         const only = reply.calls.length === 1 ? reply.calls[0]! : null, list = only?.name === 'act' && Array.isArray(only.args.steps) ? (only.args.steps as { do?: string }[]) : [];
-        if (rules.small && list.length && only!.args.done === true && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
+        if (rules.small && list.length && only!.args.done === true && !isQuestion(task) && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
           const did = finished(String(only!.args.say ?? '')); this.last = { task, reply: did }; this.turns.push({ role: 'results', results });
           return end('done', did);
         }
@@ -181,7 +182,7 @@ export class Agent {
         if (acted) {
           const next = await this.look(rules);
           shot = next; space = new Space(shot, scale); image = !rules.small || this.unclear(shot) || / did not work: /.test(results.map((r) => r.text).join()) ? shot.image : undefined;
-          const now = describe(shot, space, rules.small ? 80 : undefined), did = JSON.stringify(reply.calls.map((c) => c.args));
+          const now = describe(shot, space, rules.small ? 80 : undefined, !rules.small), did = JSON.stringify(reply.calls.map((c) => c.args));
           same = now === before.slice(before.indexOf('\n\n') + 2) && did === before.slice(0, before.indexOf('\n\n')) ? same + 1 : 0;
           before = `${did}\n\n${now}`;
           const last = results.at(-1)!;
@@ -242,7 +243,7 @@ export class Agent {
     const a = call.args, t = Date.now();
     switch (call.name) {
       case 'act': {
-        const { steps, problem } = readSteps(a);
+        const read = readSteps(a), problem = read.problem, steps = c.rules.small ? untangle(read.steps, c.shot.elements, this.task) : read.steps;
         if (problem && !steps.length) return { text: problem, acted: false };
         const say = String(a.say ?? '').trim() || 'Working';
         this.person.status(say.replace(/[.…]+$/, ''));
@@ -345,8 +346,9 @@ export class Agent {
       case 'click': case 'double_click': case 'right_click': case 'type': {
         let target = await this.target(step, c);
         // Typing "into" a button would press it first. The words belong wherever the keyboard already is.
-        if (step.do === 'type' && target && ['button', 'menu', 'menuitem', 'checkbox', 'radio', 'tab', 'link'].includes(target.role)) target = undefined;
+        if (step.do === 'type' && target && ['button', 'menu', 'menuitem', 'checkbox', 'radio', 'tab', 'link', 'row'].includes(target.role)) target = undefined;
         if (step.do === 'type') {
+          if (c.rules.small && target) { const no = misfit(target.name, step.text ?? '', this.task); if (no) throw new StepProblem(no); }
           if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
           if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
           if (target?.at) await pc.point(...target.at);
@@ -418,6 +420,7 @@ export class Agent {
     if (hasCardNumber(value)) throw new StepProblem('that looks like a card number. The person types those.');
     if (['button', 'link', 'menu', 'menuitem', 'tab', 'image', 'text'].includes(target.role)) throw new StepProblem(`“${label}” is not a field. Use click for it.`);
     if (/\n/.test(value)) await this.check({ do: 'type', text: value }, undefined, c);
+    if (c.rules.small) { const no = misfit(label, value, this.task); if (no) throw new StepProblem(no); }
     const press = () => pc.click({ ...(target.id !== undefined ? { element: target.id } : { x: target.at![0], y: target.at![1] }), button: 'left', count: 1 });
     // The same control after something changed: by its number, or by its name when the page was drawn again.
     const again = async () => { const s = await this.see(false); c.shot = s; return s.elements.find((e) => e.handle === target.id || (step.id !== undefined && e.id === step.id && e.role === target.role)) ?? s.elements.find((e) => e.role === target.role && e.name === target.name); };
@@ -435,6 +438,8 @@ export class Agent {
     }
     if (target.role === 'popup') {
       if (same(target.value, value)) return;
+      // The menu may be open already.
+      const ready = (await this.see(false)).elements.find((e) => e.role === 'menuitem' && same(e.name, value)); if (ready) { await pc.click({ element: ready.handle ?? ready.id, button: 'left', count: 1 }); await sleep(160, c.signal); const now = await again(); if (!now || plainly(`${now.value} ${now.name}`).includes(plainly(value))) return; }
       const before = new Set(c.shot.elements.map((e) => `${e.role}|${e.name}`));
       await press(); await sleep(260, c.signal);
       const open = await this.see(false), options = open.elements.filter((e) => e.name && e.role !== 'textfield' && e.role !== 'popup' && !before.has(`${e.role}|${e.name}`));
@@ -522,8 +527,29 @@ const wantsSent = /\b(send|submit|post|publish|tweet|reply|respond|answer|tell|m
 const pasts: Record<string, string> = { writing: 'Wrote', filling: 'Filled', opening: 'Opened', searching: 'Searched', adding: 'Added', turning: 'Turned', typing: 'Typed', making: 'Made', creating: 'Created', setting: 'Set', closing: 'Closed', pressing: 'Pressed', changing: 'Changed', switching: 'Switched', going: 'Went', playing: 'Playing', selecting: 'Selected', clicking: 'Clicked', sending: 'Sent', entering: 'Entered', updating: 'Updated', starting: 'Started', saving: 'Saved', removing: 'Removed', deleting: 'Deleted', putting: 'Put', showing: 'Here is' };
 /** "Filling the form" becomes "Filled the form", so a finished task ends with what was done instead of a bare "Done". */
 export function finished(say: string): string { const [first = '', ...rest] = say.trim().replace(/[.…!]+$/, '').split(/\s+/), past = pasts[first.toLowerCase()]; return past && rest.length ? `**${past} ${rest.join(' ')}.**` : '**Done.**'; }
+/** Small models sometimes pick the wrong box. Words that clearly do not belong in a field are sent back with the reason. */
+export function misfit(field: string, value: string, task: string): string | null {
+  const f = field.toLowerCase(), v = value.trim(); if (!v) return null;
+  if (/\b(date|birthday|birth|dob)\b/.test(f) && !/\d/.test(v)) return `“${field}” takes a date, not “${v.slice(0, 40)}”. Find the right field in the list.`;
+  if (/\be-?mail\b/.test(f) && !/subject|body|message/.test(f) && !v.includes('@')) return `“${field}” takes an email address, not “${v.slice(0, 40)}”.`;
+  if (/\b(phone|mobile)\b/.test(f) && !/\d/.test(v)) return `“${field}” takes a phone number, not “${v.slice(0, 40)}”.`;
+  if (/^search\b/.test(f) && v.split(/\s+/).length > 3 && /\b(message|tell|text|reply|send|say|type|write)\b/i.test(task) && !/\bsearch|look for|find\b/i.test(task)) return `“${field}” is for finding a chat. Open the chat, then type in its message box.`;
+  return null;
+}
+/** "Press the menu, press it again, put India in the date": a small model meant to choose India in the menu. */
+export function untangle(steps: Step[], elements: ScreenElement[], task: string): Step[] {
+  const of = (s: Step) => elements.find((e) => e.id === s.id), out: Step[] = [];
+  for (const s of steps) {
+    const to = of(s), menu = out.findLast((x) => x.do === 'click' && of(x)?.role === 'popup');
+    if (s.do === 'click' && to?.role === 'popup' && menu?.id === s.id) continue;
+    if (s.do === 'fill' && menu && (menu.id === s.id || (to && misfit(to.name, s.text ?? '', task)))) { out.splice(out.indexOf(menu), 1, { ...s, id: menu.id, name: undefined }); continue; }
+    out.push(s);
+  }
+  return out;
+}
 const alike = (a: string, b: string) => { const w = (t: string) => new Set(t.toLowerCase().match(/[a-z]{3,}/g) ?? []), x = w(a), y = w(b); let n = 0; for (const t of x) if (y.has(t)) n++; return x.size > 0 && n / Math.min(x.size, y.size || 1) >= 0.6; };
 function isQuestion(task: string): boolean {
+  task = task.trim().replace(/^(?:(?:and|so|then|but|also|ok(?:ay)?|uh|um|asku|hey)[, ]+)+/i, '') || task;
   return /\?\s*$/.test(task) || /^(what|which|who|whose|where|when|why|how|is|are|was|were|does|did|do i|has|have|can i|should|tell me|explain|describe|read|summari[sz]e|translate|hi|hello|hey|thanks|thank you|good (morning|evening|night)|no|yes|ok(ay)?|never ?mind)\b/i.test(task.trim());
 }
 
