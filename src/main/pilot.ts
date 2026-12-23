@@ -1474,7 +1474,7 @@ export class Pilot {
         if (!searchedIt(shot.window)) { await this.openPage(url); if (await this.arrived({ url, what, note: '', say: '' }) !== 'yes') return false; }
         this.sought = { what, at: Date.now() };
         // A clear match counts at once. When the page stays without one, half of the name is enough.
-        for (const from = Date.now(); !it && Date.now() - from < 4000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); }
+        for (const from = Date.now(); !it && Date.now() - from < 7000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); }
       }
       if (!it || over() || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
       const title = titleOf(it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
