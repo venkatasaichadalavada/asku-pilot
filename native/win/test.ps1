@@ -119,6 +119,7 @@ try {
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
     $info.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+    $info.EnvironmentVariables['ASKU_CAMERA_TITLE'] = 'Asku Test Bench'
     $helper = [Diagnostics.Process]::Start($info)
 
     # ---- Basics
@@ -205,7 +206,23 @@ try {
     Check 'unknown app gives not_found' ((Code (Call 'open_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
     Check 'unknown element gives stale' ((Code (Call 'click' @{ element = 999999; button = 'left'; count = 1 })) -eq 'stale')
 
-    $bench.Kill(); [void]$bench.WaitForExit(3000)
+    # ---- Following a window. The test window stands in for the camera app.
+    [void](Call 'focus' @{ pid = $bench.Id })
+    $r = Call 'window' @{ app = 'camera' }
+    $w = $r.result
+    Check 'window finds the camera by title' ($w.id -and $w.rect[2] -gt 300 -and $w.rect[3] -gt 200 -and $w.covered -eq $false) "$(Failure $r)$($w | ConvertTo-Json -Compress)"
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    for ($i = 0; $i -lt 20; $i++) { $r = Call 'window' @{ id = $w.id } }
+    Check 'window follows it by id' ($r.result.id -eq $w.id -and "$($r.result.rect)" -eq "$($w.rect)" -and $r.result.covered -eq $false) "$(Failure $r)20 calls in $($timer.ElapsedMilliseconds) ms"
+    (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 600
+    $r = Call 'window' @{ id = $w.id }
+    Check 'a minimized window is covered' ($r.result.covered -eq $true) "$(Failure $r)$($r.result | ConvertTo-Json -Compress)"
+    Check 'window without an id or app gives bad_request' ((Code (Call 'window')) -eq 'bad_request')
+    $r = Call 'close_window' @{ id = $w.id }
+    Check 'close_window closes it' ($bench.WaitForExit(3000)) (Failure $r)
+    $r = Call 'window' @{ id = $w.id }
+    Check 'a closed window is gone' ($r.PSObject.Properties['result'] -and -not $r.result.PSObject.Properties['id']) (Failure $r)
+    if (-not $bench.HasExited) { $bench.Kill(); [void]$bench.WaitForExit(3000) }
     Check 'element of a closed window gives stale' ((Code (Call 'click' @{ element = $button.id; button = 'left'; count = 1 })) -eq 'stale')
 
     # ---- Notepad

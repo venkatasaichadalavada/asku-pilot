@@ -162,6 +162,8 @@ namespace AskuPilot
         [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")] public static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
         [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+        [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
 
         // Processes
         [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
@@ -349,6 +351,15 @@ namespace AskuPilot
             return d;
         }
 
+        // A window handle: may be far above what Num calls sensible.
+        public IntPtr Handle(string key)
+        {
+            object v = Raw(key);
+            if (v is int) return new IntPtr((int)v);
+            if (v is long) return new IntPtr((long)v);
+            throw Bad(key, "a window's number");
+        }
+
         public double NumOr(string key, double fallback) { return Has(key) ? Num(key) : fallback; }
         public int Int(string key) { return (int)Math.Round(Num(key)); }
         public int IntOr(string key, int fallback) { return Has(key) ? Int(key) : fallback; }
@@ -519,6 +530,8 @@ namespace AskuPilot
                 case "open_url": Apps.OpenUrl(p.Str("url")); return nothing;
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
+                case "window": return Apps.WindowInfo(p);
+                case "close_window": Apps.Close(p.Handle("id")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
                 case "speech_next": return nothing;   // Windows ends each phrase by itself
                 case "speech_stop": Speech.End(); return nothing;
@@ -977,6 +990,56 @@ namespace AskuPilot
                 return;
             }
             throw new HelperError("not_found", "No open window belongs to process " + pid + ".");
+        }
+
+        // ---- Following one window
+
+        // Asked about ten times a second, so with an id it looks at nothing but that window and the one in front.
+        public static object WindowInfo(Params p)
+        {
+            HashSet<uint> excluded = p.Pids("excludePids");
+            IntPtr h;
+            if (p.Has("id")) h = p.Handle("id");
+            else if (p.StrOr("app", "") == "camera") h = CameraWindow();
+            else throw new HelperError("bad_request", "\"window\" needs an \"id\", or \"app\" set to camera.");
+            Native.RECT r;
+            if (h == IntPtr.Zero || !Native.IsWindowVisible(h) || !Native.GetWindowRect(h, out r)) return new Dictionary<string, object>();
+            // The frame a person sees, without the invisible border used for resizing.
+            Native.RECT frame;
+            if (Native.DwmGetWindowAttribute(h, 9, out frame, Marshal.SizeOf(typeof(Native.RECT))) == 0 && frame.Width > 0 && frame.Height > 0) r = frame;
+            return Wire.Obj("id", h.ToInt64(), "rect", new int[] { r.Left, r.Top, r.Width, r.Height }, "covered", IsCovered(h, excluded));
+        }
+
+        static bool IsCovered(IntPtr h, HashSet<uint> excluded)
+        {
+            if (Native.IsIconic(h) || Native.IsCloaked(h)) return true;
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero || fg == h || Excluded(fg, excluded)) return false;
+            return RealPid(fg) != RealPid(h);
+        }
+
+        static IntPtr CameraWindow()
+        {
+            string wanted = Environment.GetEnvironmentVariable("ASKU_CAMERA_TITLE");
+            IntPtr byTitle = IntPtr.Zero;
+            foreach (IntPtr h in TopLevel())
+            {
+                if (!Native.IsWindowVisible(h)) continue;
+                string title = Native.TitleOf(h);
+                if (title.Length == 0) continue;
+                if (!string.IsNullOrEmpty(wanted)) { if (title == wanted) return h; continue; }
+                // A store app that is asleep keeps a cloaked window: that is not an open camera.
+                if (Native.IsCloaked(h)) continue;
+                if (string.Equals(Path.GetFileName(PathOf(RealPid(h))), "WindowsCamera.exe", StringComparison.OrdinalIgnoreCase)) return h;
+                if (byTitle == IntPtr.Zero && title == "Camera" && Native.ClassOf(h) == "ApplicationFrameWindow") byTitle = h;
+            }
+            return byTitle;
+        }
+
+        // Asks the window to close, as its X does.
+        public static void Close(IntPtr h)
+        {
+            if (h != IntPtr.Zero && Native.IsWindow(h)) Native.PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
         }
 
         // ---- Administrator windows
