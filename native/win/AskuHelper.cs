@@ -1641,7 +1641,8 @@ namespace AskuPilot
                 }
                 catch (Exception) { }
             }
-            return Cut(text, 200);
+            // Browsers put this mark where a field holds an object, even when the field is empty.
+            return text == null ? "" : Cut(text.Replace("\uFFFC", ""), 200);
         }
 
         static string Cut(string s, int max)
