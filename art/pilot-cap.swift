@@ -1,4 +1,4 @@
-// Draws Asku Pilot's cap in 3D with SceneKit. Usage: cap <out.png> <scale> <centreZ> <tilt degrees> <pixels>
+// Draws Asku Pilot's cap in 3D with SceneKit. Usage: cap <out.png> <scale> <centreZ> <tilt degrees> <pixels> [<yaw degrees>]
 import SceneKit
 import AppKit
 let A = CommandLine.arguments
@@ -79,7 +79,7 @@ for sd in [-1.0, 1.0] { for (l, dz, rot) in [(0.52, 0.06, 10.0), (0.42, 0.0, 1.0
 blob(V(0, by, bz + 0.01), V(0.135, 0.06, 0.135), gold); blob(V(0, by - 0.035, bz + 0.01), V(0.095, 0.05, 0.095), lime)
 // the head tilts about the neck
 let K = 0.89, up = 0.05; cap.scale = SCNVector3(K, K, K)
-let piv = SCNNode(); piv.position = SCNVector3(0, 1.62, 0); cap.position = SCNVector3(0, -1.62 + (1-K)*ZB + up, 0); piv.addChildNode(cap); piv.eulerAngles.z = -tiltDeg * .pi/180; scene.rootNode.addChildNode(piv)
+let piv = SCNNode(); piv.position = SCNVector3(0, 1.62, 0); cap.position = SCNVector3(0, -1.62 + (1-K)*ZB + up, 0); piv.addChildNode(cap); piv.eulerAngles.z = -tiltDeg * .pi/180; piv.eulerAngles.y = CGFloat((A.count > 6 ? Double(A[6])! : 0) * .pi/180); scene.rootNode.addChildNode(piv)
 func light(_ p: V, _ i: Double, _ c: NSColor, shadow: Bool = false) { let l = SCNLight(); l.type = .directional; l.intensity = i; l.color = c; l.castsShadow = shadow; l.shadowMapSize = .init(width: 4096, height: 4096); l.shadowRadius = 14; l.shadowSampleCount = 48; l.shadowColor = NSColor(white: 0, alpha: 0.55)
     let n = SCNNode(); n.light = l; n.position = S3(p); n.look(at: SCNVector3(0, 3.4, 0)); scene.rootNode.addChildNode(n) }
 light(V(-2.6, -7, 9), 1150, NSColor(srgbRed: 1, green: 0.97, blue: 0.92, alpha: 1), shadow: true); light(V(5, -6, 3), 300, NSColor(srgbRed: 1, green: 0.95, blue: 0.88, alpha: 1)); light(V(-5, 6, 6), 700, .white); light(V(5, 6, 5), 600, NSColor(srgbRed: 0.93, green: 0.96, blue: 1, alpha: 1))

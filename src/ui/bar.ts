@@ -37,11 +37,14 @@ function words(): string {
   }
 }
 
+let shown = '';
 function draw(): void {
   const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
-  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>${words()}`;
+  const html = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>`, say = words(), root = $('#root');
+  // What has not changed stays as it is, so a button never disappears from under the mouse while words come in.
+  if (html !== shown || !root.firstElementChild) { root.innerHTML = html + say; shown = html; } else { root.querySelector(':scope > .say')?.remove(); root.insertAdjacentHTML('beforeend', say); }
   document.querySelector('.head')!.append(life.el); life.be(mood());
   if (typing) {
     const i = $<HTMLInputElement>('#ask'); i.value = draft;
@@ -61,12 +64,11 @@ function submit(): void {
   pilot.send('bar:typing', false); pilot.send('bar:submit', t);
 }
 
-pilot.on('look', (l: Look) => { look = l; applyLook(l); draw(); });
+pilot.on('look', (l: Look) => { look = l; applyLook(l); life.repaint(); draw(); });
 pilot.on('bar:state', (n: BarState) => {
   const was = s; s = n;
   if (n.mode === 'type' && was.mode !== 'type') fresh = true;
   if (n.mode !== was.mode && (n.mode === 'reply' || n.mode === 'rest' || n.mode === 'problem')) { open = false; naming = false; showSteps = false; }
-  if (n.listening && n.heard && n.heard !== was.heard) life.nod();
   // Only the words change while Asku works, so the head and field are left alone and nothing flickers.
   if (was.mode === n.mode && was.listening === n.listening && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (old.outerHTML !== html) old.outerHTML = html; } else draw(); } else draw();
 });
@@ -115,11 +117,22 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-/** The window is larger than what it shows, so it lets the mouse through everywhere else. */
-let over = false;
-const under = (e: MouseEvent) => { const now = !!(e.target as HTMLElement).closest?.('.top,.say') || drag !== null; if (now !== over) { over = now; pilot.send('bar:over', now); } };
+/**
+ * The window is larger than what it shows, so it lets the mouse through everywhere else. Near Asku his buttons are out. They
+ * take up a generous area and stay a moment after the mouse has left, so a hand that is not perfectly straight still gets there.
+ */
+let over = false, leaving: ReturnType<typeof setTimeout> | null = null;
+const reach = (e: MouseEvent, sel: string, by: number) => [...document.querySelectorAll(sel)].some((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && e.clientX > b.left - by && e.clientX < b.right + by && e.clientY > b.top - by && e.clientY < b.bottom + by; });
+const near = (yes: boolean) => {
+  if (yes) { if (leaving) clearTimeout(leaving); leaving = null; document.body.classList.add('near'); }
+  else if (!leaving && document.body.classList.contains('near')) leaving = setTimeout(() => { leaving = null; document.body.classList.remove('near'); }, 600);
+};
+const under = (e: MouseEvent) => {
+  const out = document.body.classList.contains('near'), by = reach(e, '.top', 4) || (out && reach(e, '.side', 16)), now = by || !!(e.target as HTMLElement).closest?.('.say') || drag !== null;
+  near(by); if (now !== over) { over = now; pilot.send('bar:over', now); }
+};
 document.addEventListener('mousemove', (e) => { under(e); if (drag !== null) { const d = e.screenX - drag; if (Math.abs(d) > 4) dragged = true; if (dragged) pilot.send('bar:drag', d); } });
-document.addEventListener('mouseleave', () => { if (over && drag === null) { over = false; pilot.send('bar:over', false); } });
+document.addEventListener('mouseleave', () => { near(false); if (over && drag === null) { over = false; pilot.send('bar:over', false); } });
 
 /** Dragging the head or the bar parks it in a corner. */
 let drag: number | null = null, dragged = false;

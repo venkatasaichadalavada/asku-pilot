@@ -10,25 +10,21 @@ body[data-surface=dark]{--surface:#111;--paper:#111;--on:#fff;--on2:#b0b0b5;--ed
 .top,.head,.say,.top .side .rb{color:var(--on)}
 
 .top{position:relative;display:flex;align-items:center;gap:6px}
-.head{position:relative;flex:none;width:76px;height:76px;border-radius:38px;overflow:hidden;background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 6px 18px #00000038}
+.head{position:relative;flex:none;width:84px;height:84px;border-radius:42px;overflow:hidden;background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 6px 18px #00000038}
 .head::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(120% 70% at 30% 0,#ffffffb0,#fff0 60%),radial-gradient(90% 60% at 75% 110%,#c6f43255,#c6f43200 70%)}
 body[data-surface=white] .head::before,body[data-surface=dark] .head::before{display:none}
-.head .asku{position:absolute;width:100px;left:-12px;top:-7px;pointer-events:none}
-.turn,.pose{position:absolute;inset:0;display:block}.turn{transform-origin:50% 80%;transition:transform .62s cubic-bezier(.3,.7,.25,1)}.turn .eyes{transform:translateX(var(--look,0));transition:transform .34s cubic-bezier(.3,.7,.25,1)}
-.figure.hops{animation:hops .4s cubic-bezier(.3,.6,.4,1)}@keyframes hops{0%,100%{transform:none}22%{transform:scale(1.04,.95)}55%{transform:translateY(-6px) scale(.98,1.03)}85%{transform:scale(1.02,.98)}}
-.figure.nods{animation:nods .52s ease-in-out}@keyframes nods{0%,100%{transform:none}40%{transform:translateY(3px) rotate(1.5deg)}70%{transform:translateY(-1px)}}
-.figure.waves{animation:waves .44s ease-in-out 3}@keyframes waves{0%,100%{transform:rotate(0)}30%{transform:rotate(4deg)}75%{transform:rotate(-3deg)}}
+.head .asku{position:absolute;width:94px;left:-5px;top:-7px;pointer-events:none}
+.poses,.pose,.side-on{position:absolute;inset:0;display:block;width:100%;height:100%}
+.side-on{visibility:hidden}.turned .side-on{visibility:visible}.turned .pose .cap,.turned .pose .eyes,.turned .pose .mouth{visibility:hidden}
 .busy-now .head{box-shadow:inset 0 0 0 1px var(--edge),0 0 0 2.5px var(--lime),0 6px 18px #00000038}
 .ears{box-shadow:0 0 0 calc(2px + 9px*var(--level,0)) #c6f432cc,0 6px 18px #00000038;transition:box-shadow .09s linear}
 
 /* Only Asku stays on the screen. Point at him and the buttons slide out from behind his head, one after the other. */
-.head{z-index:1}.side{position:absolute;left:84px;display:flex;gap:6px;pointer-events:none}
+.head{z-index:1}.side{position:absolute;left:92px;display:flex;gap:6px;pointer-events:none}
 .side .rb{opacity:0;transform:translateX(calc(-44px*(var(--n) + 1))) scale(.6);transition:transform .3s cubic-bezier(.2,.9,.25,1),opacity .16s;transition-delay:0s}
 .side .rb:nth-child(1){--n:0}.side .rb:nth-child(2){--n:1}.side .rb:nth-child(3){--n:2}.side .rb:nth-child(4){--n:3}
-.top:hover .side,.side:focus-within{pointer-events:auto}.top:hover .side .rb,.side:focus-within .rb{opacity:1;transform:none;transition-delay:calc(var(--n)*28ms)}
-body[data-position=right] .side{left:auto;right:84px;flex-direction:row-reverse}body[data-position=right] .side .rb{transform:translateX(calc(44px*(var(--n) + 1))) scale(.6)}body[data-position=right] .top:hover .side .rb,body[data-position=right] .side:focus-within .rb{transform:none}
-/* An invisible bridge, so the buttons do not vanish on the way to them. */
-.top:not(.open)::after{content:"";position:absolute;inset:0 -200px 0 0;z-index:-1}body[data-position=right] .top:not(.open)::after{inset:0 0 0 -200px}
+.near .side,.side:has(:focus-visible){pointer-events:auto}.near .side .rb,.side:has(:focus-visible) .rb{opacity:1;transform:none;transition-delay:calc(var(--n)*28ms)}
+body[data-position=right] .side{left:auto;right:92px;flex-direction:row-reverse}body[data-position=right] .side .rb{transform:translateX(calc(44px*(var(--n) + 1))) scale(.6)}body[data-position=right].near .side .rb,body[data-position=right] .side:has(:focus-visible) .rb{transform:none}
 .rb{flex:none;width:38px;height:38px;border-radius:19px;display:grid;place-items:center;background:var(--soft)}.rb:hover{background:var(--soft2)}.rb svg{width:20px;height:20px}
 .side .rb{background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 3px 10px #0000002e}
 .rb.go,.top .rb.live{background:var(--lime);color:#0e0e0e}.top .rb.stop{background:var(--red)}.rb.stop::before{content:"";width:12px;height:12px;border-radius:3px;background:#fff}

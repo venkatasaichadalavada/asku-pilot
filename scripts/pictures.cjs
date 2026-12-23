@@ -25,15 +25,15 @@ app.whenReady().then(async () => {
 
   nativeTheme.themeSource = 'light';
   const sky = 'html{background:linear-gradient(120deg,#dbe7f1,#9db8cc 60%,#5d7f6c)!important}', rest = { mode: 'rest', listening: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null };
-  const bar = await open('bar', 480, 262, sky), at = (x, y) => bar.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+  const bar = await open('bar', 480, 270, sky), at = (x, y) => bar.webContents.sendInputEvent({ type: 'mouseMove', x, y });
   const state = async (s) => { bar.webContents.send('bar:state', { ...rest, ...s }); return shot(bar, 1900); };
   bar.webContents.send('look', look(false));
   const seen = [await state({ listening: true, heard: 'Open Brave and search for jazz concerts' }), await state({ mode: 'work', status: 'Searching the web' }),
     await state({ mode: 'approve', approval: { guard: 'send', title: 'Send this to Maya?', detail: 'Messages', preview: 'I’ll be ten minutes late. Please start without me.' } }),
     await state({ mode: 'reply', reply: 'I found three jazz concerts this weekend. The closest one is on Saturday at 8 PM.', steps: [{ text: 'Searching', ms: 900 }, { text: 'Reading', ms: 900 }], ms: 4100, cost: 0.004, canSave: true })];
   await save('on-screen', seen, 2, 1600, false);
-  const calm = await open('bar', 480, 104, sky); calm.webContents.send('look', look(false)); calm.webContents.send('bar:state', { ...rest, listening: true });
-  const away = await shot(calm, 1900); calm.webContents.sendInputEvent({ type: 'mouseMove', x: 240, y: 40 }); await save('buttons', [away, await shot(calm)], 2, 1600, false);
+  const calm = await open('bar', 480, 100, sky); calm.webContents.send('look', look(false)); calm.webContents.send('bar:state', { ...rest, listening: true });
+  const away = await shot(calm, 1900); calm.webContents.sendInputEvent({ type: 'mouseMove', x: 240, y: 46 }); await save('buttons', [away, await shot(calm)], 2, 1600, false);
 
   const home = await open('home', 940, 660), page = async (p) => { home.webContents.send('home:page', p); return shot(home, 900); };
   home.webContents.send('look', look(false));
