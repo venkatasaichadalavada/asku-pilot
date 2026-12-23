@@ -1,6 +1,6 @@
 import type { Provider, Reply, Request, ToolCall } from '../types.ts';
 import { beforeLoop, ProviderProblem, events, parseArgs, post } from './http.ts';
-import { textCalls, toolsAsText } from './text-tools.ts';
+import { meant, oneAct, textCalls, toolsAsText } from './text-tools.ts';
 
 /** The chat completions format, spoken by Google, OpenRouter, LM Studio, llama.cpp, vLLM and many others. */
 export function chat(o: { base: string; key: string; model: string; who: string; effort?: string; max?: number; /** Small models stay on track better with little chance in their answers. */ cool?: boolean }): Provider {
@@ -64,6 +64,7 @@ export function chat(o: { base: string; key: string; model: string; who: string;
       }
       let calls: ToolCall[] = parts.filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, args: parseArgs(p.args), extra: p.extra }));
       if (!calls.length) ({ text, calls } = textCalls(text, r.tools));
+      if (o.cool) { calls = oneAct(calls.map((c) => ({ ...c, ...meant(c, r.tools) }))); text = text.replace(/<\|?\/?(?:end_of_turn|start_of_turn|turn|eos|im_end|tool_call)\|?>(?:model\b)?/g, '').trim(); }
       return { text, calls, usage: { input: usage?.prompt_tokens ?? 0, output: usage?.completion_tokens ?? 0, cached: usage?.prompt_tokens_details?.cached_tokens ?? 0 } };
     },
   };

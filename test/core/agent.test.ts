@@ -172,8 +172,8 @@ test('a poster needs no yes, a script asks once per app, and words never become 
 });
 
 test('a small model that is done skips the closing sentence, unless a step failed', async () => {
-  const s = setup(), m = script({ calls: [{ id: 'a', name: 'act', args: { say: 'x', done: true, steps: [{ do: 'click', id: 3 }] } }] });
-  assert.equal((await run(s, m.provider, 'attach it', { ...rules, small: true })).reply, '**Done.**'); assert.equal(m.seen.length, 1);
+  const s = setup({ onDo: () => { s.state.elements = [...s.state.elements, el(9, 'row', 'plan.pdf')]; } }), m = script({ calls: [{ id: 'a', name: 'act', args: { say: 'x', done: true, steps: [{ do: 'click', id: 3 }] } }] });
+  assert.equal((await run(s, m.provider, 'attach it', { ...rules, small: true })).reply, '**Pressed “Attach”.**'); assert.equal(m.seen.length, 1);
   const n = script({ calls: [{ id: 'a', name: 'act', args: { say: 'x', done: true, steps: [{ do: 'click', id: 99 }] } }] }, { text: 'It is not there.' });
   assert.equal((await run(setup(), n.provider, 'attach it', { ...rules, small: true })).reply, 'It is not there.');
 });
@@ -270,7 +270,7 @@ test('a small model that did nothing never says it did', async () => {
     assert.match(r.reply, no, task); assert.equal(m.seen.length, 2, task); assert.ok(JSON.stringify(m.seen[1]!.turns.at(-1)).includes(task), task); assert.deepEqual(s.did, []);
   }
   // The second round does the work.
-  const s = setup(), m = script({ text: 'Done.' }, act({ do: 'click', id: 3 }), { text: 'Opened the attachment.' });
+  const s = setup({ onDo: () => { s.state.elements = [el(9, 'image', 'Attachment plan.pdf')]; } }), m = script({ text: 'Done.' }, act({ do: 'click', id: 3 }), { text: 'Opened the attachment.' });
   assert.equal((await run(s, m.provider, 'open the attachment', little)).reply, 'Opened the attachment.'); assert.deepEqual(s.did, ['click 3']);
   // Waiting is not doing, also when the model calls it done.
   const w = setup(), n = script({ calls: [{ id: 'a', name: 'act', args: { say: 'Opening the trailer', done: true, steps: [{ do: 'wait', seconds: 0.01 }] } }] }, { text: 'Opened the trailer.' }, { text: 'It is open.' });
