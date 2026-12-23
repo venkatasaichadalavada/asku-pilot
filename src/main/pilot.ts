@@ -1,20 +1,23 @@
 import { app, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { Agent, type Computer, type Person, type Rules } from '../core/agent.ts';
+import { instant, type Quick } from '../core/instant.ts';
 import { pointScale } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { posterTool, scriptTool } from '../core/tools.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
+import { isBlockedApp } from '../core/safety.ts';
 import { findRoute, restingBar, type BarState } from '../core/state.ts';
+import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
 import type { Helper } from './helper.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { isMac, toDip } from './windows.ts';
 
-const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 230, wait: 150 }, fast: { ms: 110, wait: 0 } };
+const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const yes = /^(yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|approve|confirm|please do|correct|haan|avunu)\b/i, no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
 
@@ -35,6 +38,9 @@ export class Pilot {
   private front = 0;
   private releasing = false;
   private apps: string[] = [];
+  private readonly installed = new Apps();
+  /** What was already done from words still being spoken. */
+  private early = '';
   private unfinished = '';
   private wait: NodeJS.Timeout | null = null;
   private hideCursor: NodeJS.Timeout | null = null;
@@ -101,10 +107,22 @@ export class Pilot {
 
   private heard(text: string, final: boolean): void {
     if (!this.state.listening) return;
+    if (this.early) {
+      // Done already. Only words that came after it are still new.
+      if (!final) return;
+      const more = text.toLowerCase().startsWith(this.early.toLowerCase().replace(/[.!]$/, '')) ? text.slice(this.early.length).replace(/^[\s,.]*(and |then )*/i, '').trim() : '';
+      this.early = ''; this.set({ heard: '' });
+      if (more.split(/\s+/).length > 1) this.request(more);
+      return;
+    }
     const all = `${this.unfinished} ${text}`.trim();
     this.set({ heard: all });
     if (this.wait) { clearTimeout(this.wait); this.wait = null; }
-    if (!final) return;
+    if (!final) {
+      // A whole command does not need the long pause that ends a sentence.
+      if (!this.agent.running && this.quick(all)) this.wait = setTimeout(() => { this.wait = null; if (this.agent.running) return; this.early = text; this.unfinished = ''; this.set({ heard: '' }); this.request(all); }, 320);
+      return;
+    }
     // People stop to think in the middle of a sentence. "Can you open" waits for the rest.
     if (/(\b(open|play|find|search|for|to|the|a|an|and|or|with|in|on|of|my|your|from|about|called|named|make|create|design|write|send|please|can you|could you|i want|i want to|so|like|then|but|if|is|are)|,)\s*[.…,]?$/i.test(all)) {
       this.unfinished = all.replace(/[.…]$/, '');
@@ -131,7 +149,37 @@ export class Pilot {
 
   // A task
 
+  private quick(words: string): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac }); }
+  /** Done here and now, with no model. A step that fails hands the whole thing to the model. */
+  private async fast(words: string, steps: Quick[]): Promise<boolean> {
+    const started = Date.now(), pc = this.computer(), last = steps.at(-1)!, blocked = this.store.settings.blockedApps;
+    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : 'On it');
+    if (steps.some((q) => q.do === 'app' && isBlockedApp(q.name, blocked))) return false;
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: verb(steps[0]!) });
+    try {
+      for (const [i, q] of steps.entries()) {
+        const next = steps[i + 1], keyboard = next?.do === 'keys' || next?.do === 'type';
+        if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
+        else if (q.do === 'folder') await pc.openApp(q.name);
+        else if (q.do === 'url') await shell.openExternal(q.url);
+        else if (q.do === 'keys' || q.do === 'type') {
+          const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
+          if (isBlockedApp(apps.find((a) => a.front)?.name ?? '', blocked)) throw new Error('blocked');
+          if (q.do === 'keys') await pc.key(q.keys); else { await pc.type(q.text); if (q.enter) await pc.key('enter'); }
+        } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
+      }
+    } catch { return false; }
+    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : `${verb(last).replace('Opening', 'Opened')}.`;
+    this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+    this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
+    // Nothing to read here, so it leaves by itself. An answer stays.
+    if (last.do !== 'say') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 1600);
+    return true;
+  }
+
   private async run(words: string): Promise<void> {
+    const quick = this.quick(words);
+    if (quick && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words);
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
@@ -167,6 +215,7 @@ export class Pilot {
   private rules(pauseAfter: number): Rules { const s = this.store.settings; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter, small: s.provider === 'local', extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(s.provider !== 'local' && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
+    void this.installed.refresh();
     const s = this.store.settings;
     if (s.provider !== 'local' || this.agent.running || !this.engine.has(s.model)) return;
     this.connect().then((p) => this.agent.warm(p, this.brief(), this.rules(25), pointScale(s.model)), () => { /* said when a task starts */ });

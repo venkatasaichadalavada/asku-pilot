@@ -12,6 +12,9 @@
 
 ## One task
 
+A command with only one meaning, such as "open Photoshop", never reaches a model: `src/core/instant.ts` reads it and it is
+done within half a second, for speech even before the sentence has ended. Everything else goes like this:
+
 1. `Pilot.run` takes the words, finds a saved route with that name if there is one, and starts `Agent.run`.
 2. The helper takes a snapshot: a picture of the display, and a numbered list of the controls in the front window.
 3. The model answers with one `act` call that holds as many steps as it is sure of. This is where most of the speed

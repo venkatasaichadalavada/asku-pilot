@@ -167,3 +167,10 @@ test('a poster needs no yes, a script asks once per app, and words never become 
   assert.equal(ran.length, 3); assert.equal(s.approvals.length, 1); assert.ok(ran[0]!.includes('\\");app.quit();(\\"'));
   new Function(ran[0]!);
 });
+
+test('a small model that is done skips the closing sentence, unless a step failed', async () => {
+  const s = setup(), m = script({ calls: [{ id: 'a', name: 'act', args: { say: 'x', done: true, steps: [{ do: 'click', id: 3 }] } }] });
+  assert.equal((await run(s, m.provider, 'attach it', { ...rules, small: true })).reply, 'Done.'); assert.equal(m.seen.length, 1);
+  const n = script({ calls: [{ id: 'a', name: 'act', args: { say: 'x', done: true, steps: [{ do: 'click', id: 99 }] } }] }, { text: 'It is not there.' });
+  assert.equal((await run(setup(), n.provider, 'attach it', { ...rules, small: true })).reply, 'It is not there.');
+});

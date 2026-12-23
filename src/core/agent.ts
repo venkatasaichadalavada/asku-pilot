@@ -153,6 +153,12 @@ export class Agent {
           acted ||= r.acted;
           results.push({ id: call.id, name: call.name, text: r.text });
         }
+        // The model said this was all of it and every step worked, so nobody waits for a closing sentence.
+        const only = reply.calls.length === 1 ? reply.calls[0]! : null, list = only?.name === 'act' && Array.isArray(only.args.steps) ? (only.args.steps as { do?: string }[]) : [];
+        if (rules.small && list.length && only!.args.done === true && !this.added.length && !/did not work|not something you can do|needs /.test(results[0]!.text) && !(list.every((x) => x.do === 'open_app') && / (and|then) /i.test(task))) {
+          this.last = { task, reply: 'Done.' }; this.turns.push({ role: 'results', results });
+          return end('done', 'Done.');
+        }
         let image: Snapshot['image'];
         if (acted) {
           const next = await this.look(rules);
