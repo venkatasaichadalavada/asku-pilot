@@ -22,6 +22,13 @@ the microphone. It then stays on, also after a restart, until you turn it off or
   a whole display, so close or move a blocked app's window if it is visible behind another one.
 * What is in a password field is never read.
 
+## What Asku learns about you
+
+Asku keeps short notes, such as your name or how you like emails, when you tell him. He can also notice which apps and sites you
+use most, from the logbook on this computer. The notes go to the model you chose together with each task, so its answers fit
+you. Passwords, codes, ID and card numbers are never kept. You can read, delete or switch all of it off in Settings, under
+Instructions.
+
 ## The camera
 
 Asku never uses the camera himself. "Open the camera" opens the computer's own camera app, and Asku looks at its window. Faces

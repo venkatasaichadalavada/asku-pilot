@@ -2,6 +2,9 @@ import { readAutomations, type Automation } from './automation.ts';
 import type { ProviderId } from './models.ts';
 import type { Approval, Guard, LogEntry, LogStep, Route } from './types.ts';
 
+/** Asku listens and answers in English, the way it is spoken where the person lives. */
+export const languages: [code: string, name: string][] = [['en-US', 'United States'], ['en-IN', 'India'], ['en-GB', 'United Kingdom'], ['en-AU', 'Australia'], ['en-CA', 'Canada'], ['en-IE', 'Ireland'], ['en-NZ', 'New Zealand'], ['en-ZA', 'South Africa'], ['en-SG', 'Singapore']];
+
 /** What the person has chosen. Kept in one readable JSON file; API keys live elsewhere, encrypted. */
 export interface Settings {
   ready: boolean;
@@ -14,6 +17,8 @@ export interface Settings {
   language: string;
   /** The microphone was left on, so it comes back on with the bar. */
   listen: boolean;
+  /** Asku may notice habits in the logbook and use them. */
+  learn: boolean;
   askFor: Record<Guard, boolean>; blockedApps: string[];
   instructions: string; memory: string[]; routes: Route[]; automations: Automation[];
 }
@@ -21,7 +26,7 @@ export interface Settings {
 export const defaults: Settings = {
   ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false,
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
   instructions: '', memory: [], routes: [], automations: [],
 };
@@ -30,13 +35,14 @@ export const defaults: Settings = {
 export function readSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, s: Settings = structuredClone(defaults);
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
-  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
+  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
   pick('short', ['key', 'local']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
   pick('surface', ['glass', 'white', 'dark']); pick('theme', ['system', 'light', 'dark']);
   if (/^#[0-9a-f]{6}$/i.test(r.color ?? '')) s.color = r.color;
   for (const g of Object.keys(s.askFor) as Guard[]) if (typeof r.askFor?.[g] === 'boolean') s.askFor[g] = r.askFor[g];
+  if (!languages.some(([c]) => c === s.language)) s.language = 'en-US';
   s.askFor.pay = true;   // paying always asks
   const words = (v: unknown, max: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.slice(0, 200)).slice(-max) : []);
   s.blockedApps = words(r.blockedApps, 60); s.memory = words(r.memory, 60);

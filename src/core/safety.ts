@@ -48,7 +48,7 @@ export function guardFor(step: Step, at: Situation): Guard | null {
 
 /** Only a plain yes is a yes. "Okay, don't send" and "yes, but shorter" are something else, and nothing goes out on those. */
 export function plainYes(words: string): boolean {
-  const y = "(?:yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|send that|approve|approve it|confirm|confirm it|please do|correct|that's right|haan|avunu)";
+  const y = "(?:yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|send that|approve|approve it|confirm|confirm it|please do|correct|that's right)";
   return new RegExp(`^${y}(?:[,.! ]+(?:${y}|please|thanks|thank you|asku))*[.! ]*$`, 'i').test(words.trim().replace(/\u2019/g, "'"));
 }
 

@@ -1,5 +1,6 @@
 import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
+import { canKeep, plainAnswer } from './personal.ts';
 import { posterScript, readArt, readPoster } from './poster.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
@@ -130,7 +131,7 @@ export class Agent {
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, onText: (t) => this.person.saying(t) });
+        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? [])], signal, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
         const reply = await ask().catch(async (e: unknown) => { if (signal.aborted || !(e instanceof ProviderProblem) || e.detail !== 'cut off') throw e; await sleep(500, signal); return ask(); });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
@@ -138,6 +139,8 @@ export class Agent {
         this.turns.push({ role: 'assistant', text: reply.text, calls: reply.calls, raw: reply.raw });
 
         if (!reply.calls.length) {
+          // Nothing a person could read, such as a tool call written out as text: once more, properly.
+          if (reply.text.trim() && !plainAnswer(reply.text) && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'That was not an answer a person can read. Use the tool itself, or answer in plain English words.' }); continue; }
           if (this.added.length) { told = true; this.turns.push({ role: 'user', text: this.takeAdded() }); continue; }
           if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
           // Asked to do something, answered with advice: he is here to do it.
@@ -149,7 +152,7 @@ export class Agent {
             if (guess && !doubted) { doubted = true; this.turns.push({ role: 'user', text: `${guess} is not on the screen. Look at the newest list: what is still missing? Do that step now, or say what the screen really shows.` }); continue; }
             if (guess && !/not (shown|displayed|visible|on the screen)|incorrect/i.test(reply.text)) reply.text = `${reply.text.trim()} I couldn’t see that on the screen, so please check it.`;
           }
-          this.last = { task, reply: reply.text.replace(/\*\*|`/g, '').trim() || 'Done.' };
+          this.last = { task, reply: plainAnswer(reply.text) ?? (steps.length ? 'Done.' : 'I didn’t get that right. Please say it another way.') };
           return end('done', this.last.reply);
         }
 
@@ -293,7 +296,7 @@ export class Agent {
       }
       case 'remember': {
         const fact = String(a.fact ?? '').trim().slice(0, 200);
-        if (fact && !hasCardNumber(fact) && !/password|passcode|\bpin\b/i.test(fact)) this.person.remember(fact);
+        if (canKeep(fact)) this.person.remember(fact);
         return { text: 'Kept.', acted: false };
       }
       default: { const own = this.person.own?.(call.name, a) ?? null; if (own !== null) { c.steps.push({ text: own.replace(/[.]$/, ''), ms: Date.now() - t }); return { text: own, acted: false }; } }

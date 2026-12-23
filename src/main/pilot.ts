@@ -19,6 +19,7 @@ import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts'
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
 import type { Helper } from './helper.ts';
+import { habits, keepFact, readFact } from '../core/personal.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { isMac, toDip } from './windows.ts';
@@ -106,6 +107,8 @@ export class Pilot {
     const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
     if (later === 'time?') return this.tell('What time? Say it like “every day at 9 AM, open my email”.');
     if (later) return this.tell(this.plan(later, later.task));
+    const fact = readFact(text);
+    if (fact) { this.store.set({ memory: keepFact(this.store.settings.memory, fact.fact) }); this.onDone(); return this.tell(fact.reply); }
     void this.run(text);
   }
   private tell(reply: string): void { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply }); }
@@ -303,7 +306,7 @@ export class Pilot {
     if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
     return this.provider.it;
   }
-  private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory, poster: this.apps.includes('Photoshop') }); }
+  private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : [])], poster: this.apps.includes('Photoshop') }); }
   private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
@@ -333,7 +336,7 @@ export class Pilot {
         const flat = marks.map((m) => ({ ...m, rect: m.rect && this.localRect(m.rect), from: m.from && this.local(...m.from), to: m.to && this.local(...m.to) }));
         this.send(this.overlay, 'overlay:marks', flat, color);
       },
-      remember: (fact) => { const m = this.store.settings.memory; if (!m.includes(fact)) this.store.set({ memory: [...m, fact] }); },
+      remember: (fact) => { this.store.set({ memory: keepFact(this.store.settings.memory, fact) }); this.onDone(); },
     };
   }
 

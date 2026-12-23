@@ -74,7 +74,7 @@ export const tools: ToolSpec[] = [
   },
   {
     name: 'remember',
-    description: 'Keep one lasting fact about how this person likes things done, for later tasks. Only what they told you or clearly prefer. Never passwords, codes or card numbers.',
+    description: 'Keep one lasting fact about how this person likes things done, for later tasks. Their name, city, work, family, taste, usual apps, or a correction they gave. Only what they told you or clearly prefer. Never passwords, codes, ID or card numbers.',
     parameters: { type: 'object', properties: { fact: s('One short sentence') }, required: ['fact'] },
   },
 ];
