@@ -14,7 +14,7 @@ const words: [Guard, RegExp][] = [
 ];
 
 /** Words that look like a guard but are not one, such as opening a list of sent mail. */
-const harmless = /^(sent|sent mail|sent items|posts|post(ed)? on|calls|call history|call log|sharing|share|forward$|go forward|deleted items|recently deleted|trash|bin|recycle bin|allowed|installed|downloads|updates|clear( search| text| field)?|remove (filter|formatting|bold)|reset zoom|reset view|send feedback|submit feedback|turn off (captions|grid)|calls and )/i;
+const harmless = /^(submit (?:search|query)|search|sent|sent mail|sent items|posts|post(ed)? on|calls|call history|call log|sharing|share|forward$|go forward|deleted items|recently deleted|trash|bin|recycle bin|allowed|installed|downloads|updates|clear( search| text| field)?|remove (filter|formatting|bold)|reset zoom|reset view|send feedback|submit feedback|turn off (captions|grid)|calls and )/i;
 
 const messengers = /\b(messages|whatsapp|slack|teams|discord|telegram|signal|messenger|imessage|skype|zoom|instagram|line|wechat)\b/i;
 const fileApps = /\b(finder|explorer|file explorer|files)\b/i;

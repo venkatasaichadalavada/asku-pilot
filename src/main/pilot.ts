@@ -730,7 +730,12 @@ export class Pilot {
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
       const fits = (o: Offer) => (w.by === 'fit' ? o.price : o[w.by]) !== null && within(w, o);
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
-      for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(140)) { const now = await look(); if (!now) continue; last = now; list = offers(now.elements, w.shop).filter(fits); if (list.length && list.length === had) break; had = list.length; }
+      const opened = Date.now(); let seen = 0, nudged = 0;
+      for (const until = opened + 7000; Date.now() < until && !stopped(); await sleep(140)) {
+        const now = await look(); if (!now) continue; last = now; seen ||= Date.now();
+        // In a small window the prices can all be below the edge.
+        if (!w.only && !list.length && nudged < 5 && Date.now() - seen > 900 + nudged * 500) { const r = now.elements.filter((e) => e.role === 'link' && e.rect[1] > 250 && e.rect[2] > 60).at(-1)?.rect; if (r) { nudged++; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 40) / 2, dx: 0, dy: 10 }); continue; } }
+        list = offers(now.elements, w.shop).filter(fits); if (list.length && list.length === had) break; had = list.length; }
       if (stopped()) return false;
       if (w.only) {
         if (!last) return false; const coin = w.shop === 'flipkart' || w.shop === 'amazon.in' ? '₹' : '$', to = (n: number) => coin + n.toLocaleString('en-US'), range = w.shop === 'bestbuy' ? '' : w.min !== undefined && w.max !== undefined ? ` from ${to(w.min)} to ${to(w.max)}` : w.max !== undefined ? ` up to ${to(w.max)}` : w.min !== undefined ? ` from ${to(w.min)}` : '', ms = Date.now() - started;
@@ -743,9 +748,9 @@ export class Pilot {
       for (const o of list) on.set(key(o), 0);
       // Some shops show only two on a screen, and a page that is still loading swallows the first scroll.
       // Sorted by price, or taking the first that fits, what comes further down can't win.
-      const known = !again && w.by === 'price' ? alike(w.what, list).length > 1 : w.by === 'fit' && alike(w.what, list).length > 0;
+      const known = () => w.by === 'fit' ? alike(w.what, list).length > 0 : w.by === 'price' && !again && Object.hasOwn(shopName, w.shop) && alike(w.what, list).length > 1;
       const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
-      for (let k = 0, none = 0, held = 0; !known && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
+      for (let k = 0, none = 0, held = 0; !known() && k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
         const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); await sleep(230);
         const now = await look(); if (!now) { held++; continue; } last = now;
         // Nothing moved: still loading, or the end. That says nothing about what is further down.
