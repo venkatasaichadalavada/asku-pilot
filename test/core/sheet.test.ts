@@ -4,7 +4,7 @@ import { bookOf, missing, newEntry, rowPlan } from '../../src/core/sheet.ts';
 
 const cell = (name: string, value: string) => ({ role: 'cell' as const, name, value });
 const sheet = [cell('A1', 'Name'), cell('B1', 'Phone'), cell('A2', 'Maya Ravi'), cell('B2', '555 0101')];
-const plan = (t: string, s = sheet) => rowPlan(t, s)?.steps.map((x) => `${x.name}=${x.text}`).join(' ') ?? null;
+const plan = (t: string, s = sheet, before = '') => rowPlan(t, s, before)?.steps.flatMap((x) => { const m = /([A-Z]+)(\d+)/.exec(x.name!)!; return x.text!.split('\n').map((v, i) => `${m[1]}${Number(m[2]) + i}=${v}`); }).join(' ') ?? null;
 test('each person in the row they were given', () => {
   assert.equal(plan('keep Maya in row 1 and Ravi in row 2'), 'A2=Maya A3=Ravi'); assert.equal(plan('No, I told you Maya in row one and Ravi in row two'), 'A2=Maya A3=Ravi'); assert.equal(plan('clear Maya Ravi from there, keep Maya in row 1 and Ravi in row 2'), 'A2=Maya A3=Ravi');
   assert.equal(plan('no, remove Ravi from there and put it in the third row'), 'A2=Maya A3=Ravi'); assert.equal(plan('No remove Ravi from there keep it in the third row'), 'A2=Maya A3=Ravi'); assert.equal(plan('move Ravi to row 5'), 'A2=Maya A5=Ravi'); assert.equal(plan('Ravi goes in the 4th row'), 'A2=Maya A4=Ravi');
@@ -35,4 +35,7 @@ test('what was written is looked for where it was written', () => {
 });
 test('a book keeps its name while it is edited and saved', () => {
   for (const w of ['Budget.xlsx', 'Budget — Edited', 'Budget.xlsx - Saved - Excel', ' Budget  -  Excel']) assert.equal(bookOf(w), 'budget', w); assert.notEqual(bookOf('Go To'), bookOf('Budget'));
+});
+test('rows are counted the way they were a moment ago', () => {
+  const now = [cell('A1', 'Name'), cell('A2', 'Maya'), cell('A3', 'Ravi')]; assert.equal(plan('no, Ravi in row 4', now, 'add Maya in row 1 and Ravi in row 2'), 'A3= A5=Ravi'); assert.equal(plan('no, Ravi in row 4', now), 'A3= A4=Ravi');
 });

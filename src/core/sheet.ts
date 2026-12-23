@@ -26,7 +26,7 @@ const header = (v: string) => /^(?:(?:full |first |last )?names?|phone(?: number
 const count = ['zeroth', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
 /** "Keep Maya in row 1 and Ravi in row 2", as cells to write. Null when it is not clearly that. */
-export function rowPlan(task: string, elements: Cell[]): { steps: Step[]; reply: string } | null {
+export function rowPlan(task: string, elements: Cell[], before = ''): { steps: Step[]; reply: string } | null {
   // Where no cell can be read, as in Google Sheets, or the top is out of sight, a plan could write over something.
   if (!elements.some((e) => e.role === 'cell') || topHidden(elements)) return null;
   const cells = at(elements), heads = headPlan(task, cells); if (heads) return heads;
@@ -45,12 +45,15 @@ export function rowPlan(task: string, elements: Cell[]): { steps: Step[]; reply:
   // Nobody of them is there yet: they go under the header for names, or in the first column.
   const column = from.find(Boolean)?.column ?? (cells.every((c) => c.row === 1) && /\b(?:add|put|keep|write|enter|type|insert)\b/i.test(task) ? cells.find((c) => c.row === 1 && /\bnames?$/i.test(c.value))?.column ?? (cells.some((c) => c.row === 1 && header(c.value)) ? undefined : 'A') : undefined); if (!column || from.some((c) => c && c.column !== column)) return null;
   // Under headers, their "row 1" is the first row below.
-  const top = cells.find((c) => c.column === column && c.row === 1), down = top && header(top.value) && asks.some((a) => a.row === 1) ? 1 : 0, put = new Map<number, string>();
+  const top = cells.find((c) => c.column === column && c.row === 1), down = top && header(top.value) && (asks.some((a) => a.row === 1) || /\b(?:row (?:number )?(?:1|one)|first row)\b/i.test(before)) ? 1 : 0, put = new Map<number, string>();
   for (const c of new Set(from.filter((c) => !!c))) put.set(c.row, c.value.split(/\s+/).filter((w) => !asks.some((a) => a.who === w)).join(' '));
   for (const a of asks) { const r = a.row + down; if (r === 1 && top && header(top.value)) return null; const there = cells.find((c) => c.column === column && c.row === r); if (there && !from.includes(there)) return null; put.set(r, [put.get(r), a.who].filter(Boolean).join(' ')); }
   if ([...put.keys()].some((r) => r > goesOn(elements))) return null;
   const name = asks.map((a) => `${a.who} in row ${a.row}`);
-  return { steps: [...put].map(([r, text]) => ({ do: 'cells' as const, name: `${column}${r}`, text })), reply: `**${name.length > 1 ? `${name.slice(0, -1).join(', ')} and ${name.at(-1)}` : name[0]}${down ? ', under the headers' : ''}.**` };
+  // Rows that follow each other are written in one go.
+  const blocks: { from: number; lines: string[] }[] = [];
+  for (const [r, text] of [...put].sort((a, b) => a[0] - b[0])) { const last = blocks.at(-1); if (last && last.from + last.lines.length === r) last.lines.push(text); else blocks.push({ from: r, lines: [text] }); }
+  return { steps: blocks.map((b) => ({ do: 'cells' as const, name: `${column}${b.from}`, text: b.lines.join('\n') + (b.lines.length > 1 && !b.lines.at(-1) ? '\n' : '') })), reply: `**${name.length > 1 ? `${name.slice(0, -1).join(', ')} and ${name.at(-1)}` : name[0]}${down ? ', under the headers' : ''}.**` };
 }
 const headWord = /(?:full|first|last|company|user) ?names?|names?|(?:phone|mobile|contact|account|roll|order|invoice|serial|id) (?:numbers?|no\.?)|phone|mobile|e-?mail(?: (?:address(?:es)?|ids?))?|(?:home |street |postal )?address|(?:start |end |due |birth )?dates?(?: of birth)?|items?|products?|unit price|prices?|costs?|amounts?|quantity|qty|totals?|city|state|country|zip(?: code)?|pin ?code|age|gender|status|notes?|remarks|department|salary|category|description|company|title|marks|grade|subject|time|id/;
 /** "Keep headers like name phone number email address": each one in its own column, though nobody says the commas. */
