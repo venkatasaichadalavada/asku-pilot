@@ -30,3 +30,6 @@ test('a search right after a browser', () => {
   assert.equal(does('open youtube and search for Telugu songs'), 'url https://www.youtube.com/results?search_query=Telugu%20songs YouTube');
   for (const t of ['search for 2026 music', 'open safari and search for my passport in finder', 'open notes and search for milk']) assert.equal(instant(t, { apps: ['Safari', 'Notes'], mac: true }), null, t);
 });
+test('a search in YouTube leaves out the word for', () => {
+  assert.equal(does('Search for best Hindi music in YouTube'), 'url https://www.youtube.com/results?search_query=best%20Hindi%20music YouTube');
+});

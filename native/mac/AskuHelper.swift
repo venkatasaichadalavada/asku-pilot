@@ -371,6 +371,29 @@ func display(holding r: CGRect) -> CGRect {
     return area(best) > 0 ? best : CGDisplayBounds(CGMainDisplayID())
 }
 
+// MARK: - One window to follow
+
+enum Windows {
+    static func list() -> [JSON] { CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [JSON] ?? [] }
+    private static func frame(_ w: JSON) -> CGRect? { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+
+    /// The camera app's window, or one that was found before. Windows come front to back, so what is above it is known too.
+    static func find(_ p: JSON) -> JSON {
+        let own = Set((p["excludePids"] as? [Int] ?? []).map { pid_t($0) }), title = ProcessInfo.processInfo.environment["ASKU_CAMERA_TITLE"]
+        let camera = Set(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.PhotoBooth").map(\.processIdentifier))
+        var above: [CGRect] = []
+        for w in list() where w[kCGWindowLayer as String] as? Int == 0 || p["id"] as? Int == w[kCGWindowNumber as String] as? Int {
+            guard let id = w[kCGWindowNumber as String] as? Int, let pid = w[kCGWindowOwnerPID as String] as? pid_t, let r = frame(w), r.width > 60, r.height > 60 else { continue }
+            let it = p["id"] as? Int != nil ? p["id"] as? Int == id : title != nil ? w[kCGWindowName as String] as? String == title : camera.contains(pid) && r.width > 250 && r.height > 200
+            if it { return ["id": id, "rect": rect(r), "covered": above.contains { let i = $0.intersection(r); return !i.isNull && i.width * i.height > r.width * r.height * 0.3 }] }
+            if !own.contains(pid) { above.append(r) }
+        }
+        // Minimized or on another desktop: it is still there, only not to be seen.
+        if let id = p["id"] as? Int, let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id)) as? [JSON])?.first, let r = frame(w) { return ["id": id, "rect": rect(r), "covered": true] }
+        return [:]
+    }
+}
+
 // MARK: - Acting
 
 final class Hands {
@@ -741,6 +764,11 @@ final class Server {
             if let what = p["request"] as? String { try Allowed.ask(what) }
             DispatchQueue.main.async { self.watch.start() }   // the person may have just allowed it
             return Allowed.all()
+        case "window": return Windows.find(p)
+        case "close_window":
+            // Only ever used for the camera app that Asku opened, which has nothing to save.
+            if let id = p["id"] as? Int, let pid = Windows.list().first(where: { $0[kCGWindowNumber as String] as? Int == id })?[kCGWindowOwnerPID as String] as? pid_t { NSRunningApplication(processIdentifier: pid)?.terminate() }
+            return [:]
         case "wake": if AXIsProcessTrusted(), let app = try? Front.shared.current() { Front.shared.wake(app, AXUIElementCreateApplication(app.processIdentifier)) }; return [:]
         case "snapshot": return try eyes.snapshot(p)
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)

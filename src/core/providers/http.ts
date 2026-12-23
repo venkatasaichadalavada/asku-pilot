@@ -28,7 +28,7 @@ const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((done, stop
   signal?.addEventListener('abort', () => { clearTimeout(t); stop(signal.reason); }, { once: true });
 });
 
-/** POSTs JSON and returns the response once it is a good one. A busy server is tried twice more. */
+/** POSTs JSON and returns the response once it is a good one. A busy server or a dropped connection is tried twice more. */
 export async function post(url: string, body: unknown, headers: Record<string, string>, who: string, signal?: AbortSignal): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     let response: Response;
@@ -36,7 +36,9 @@ export async function post(url: string, body: unknown, headers: Record<string, s
       response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new ProviderProblem('offline', `I can’t reach ${who}.`, 0, String(e));
+      // One lost connection in the middle of a task is common, for example after the computer changed networks.
+      if (attempt < 2) { await wait(attempt ? 1200 : 200, signal); continue; }
+      throw new ProviderProblem('offline', `I can’t reach ${who}.`, 0, `${e} ${(e as { cause?: unknown }).cause ?? ''}`.trim());
     }
     if (response.ok) return response;
     const p = problem(response.status, await response.text().catch(() => ''), who);

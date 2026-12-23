@@ -44,7 +44,7 @@ function one(raw: string, k: Known): Quick[] | null {
   let m: RegExpExecArray | null;
   if (/^(?:(?:open|show|go to|where (?:is|are)|wheres|where's|so where is) )?(?:the |your |my )?(?:asku(?:'?s)?(?: pilot)?(?:'?s)? (?:settings|preferences)|settings (?:for|of) asku(?: pilot)?|settings icon)\??$/.exec(s)) return [{ do: 'settings' }];
   const at = (n: number) => said.slice(said.toLowerCase().indexOf(m![n]!), said.toLowerCase().indexOf(m![n]!) + m![n]!.length).trim();
-  if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:play|search|search for|find|open) (.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(at(1))}`, name: 'YouTube' }];
+  if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:play|search for|search|look for|find|open) (.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(at(1))}`, name: 'YouTube' }];
   if ((m = /^(?:google|search (?:the web|the internet|online|google)(?: for)?|look up)\s+(.+)$/.exec(s)) && !/^(for|in|on|my|this|here|maps|docs|drive|sheets|photos|calendar)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(at(1))}`, name: 'the web' }];
   if ((m = /^(?:search for|find) (.+)$/.exec(s)) && sites[m[1]!]) return [{ do: 'url', url: sites[m[1]!]!, name: m[1]! }];
   if ((m = /^(?:open|launch|start|run|go to|show|show me|switch to|bring up|take me to|visit)(?: up)? (?:the |my )?(.+?)(?: app| application| website| site| folder)?$/.exec(s))) {

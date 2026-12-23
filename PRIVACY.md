@@ -24,9 +24,10 @@ the microphone. It then stays on, also after a restart, until you turn it off or
 
 ## The camera
 
-The camera is on only while its window is open, after you ask for it. Faces and hands are found on your computer by two small
-models that come with the app. Asku follows where a face is; he does not recognize whose it is. The picture is never saved and
-never sent, also not to the model you chose. Names, captions and scores are gone when the window closes.
+Asku never uses the camera himself. "Open the camera" opens the computer's own camera app, and Asku looks at its window. Faces
+and hands are found on your computer by two small models that come with the app. Asku follows where a face is; he does not
+recognize whose it is. The picture is never saved and never sent, also not to the model you chose. Names, captions and scores
+are gone when you close the camera app.
 
 ## What is kept on your computer
 

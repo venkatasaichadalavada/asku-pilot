@@ -55,8 +55,8 @@ Clicking through Photoshop is slow and brittle, so there are two tools that skip
 
 `src/core/automation.ts` reads times out of ordinary sentences and says what is due. The main process looks every ten seconds
 and marks a task as handled before it starts, so nothing runs twice. `src/core/camera.ts` holds the words for the camera, the
-rules of the game and the tracking that keeps a name with its face. `src/ui/camera.ts` runs the models in the camera window,
-which is the only window that may use the camera.
+rules of the game and the tracking that keeps a name with its face. The main process opens the computer's own camera app and
+keeps a clear window exactly on top of it. `src/ui/camera.ts` runs the models there, on what the camera app shows.
 
 ## Choices worth knowing
 

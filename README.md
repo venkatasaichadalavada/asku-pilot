@@ -31,7 +31,7 @@ and type) and, if you want to speak, the microphone and speech recognition.
 - **Automations.** Say "every weekday at 9, open my email" or "remind me in 20 minutes to check the oven", or add one in
   Settings. The app has to be open and the computer unlocked. He gives you 10 seconds to skip it.
 - **Forms.** He fills text boxes, menus, checkboxes, radio buttons and dates, asks for what is missing, and stops before Submit.
-- **Camera.** Say "open the camera, my name is Ana and his name is Sam" and the names stay above your heads. Say "let's play
+- **Camera.** Asku opens the computer's own camera app and draws on it. Say "open the camera, my name is Ana and his name is Sam" and the names stay above your heads. Say "let's play
   rock paper scissors" and he keeps score. On your own, you play against him. Say "swap names" if they are the wrong way round.
 
 ## Choose a model

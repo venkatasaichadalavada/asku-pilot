@@ -2,7 +2,10 @@ import { FaceDetector, HandLandmarker } from '@mediapipe/tasks-vision';
 import { People, mostSeen, once, shapeOf, winner, type CameraDo, type Shape, type Someone } from '../core/camera.ts';
 import { $, applyLook, asku, esc, pilot, type Look } from './shared.ts';
 
-/** The camera, with names and scores that stay above people's heads. The pictures are used here and nowhere else: never saved, never sent. */
+/**
+ * Lies over the camera app's window and keeps names and scores above people's heads. It looks at what that window shows,
+ * so Asku never uses the camera himself. The pictures are used here and nowhere else: never saved, never sent.
+ */
 const v = $<HTMLVideoElement>('#v'), people = new People(), hands: Record<Shape, string> = { rock: '✊', paper: '✋', scissors: '✌️' };
 let faces: FaceDetector | null = null, palms: HandLandmarker | null = null, still = 0;
 const later = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -11,9 +14,10 @@ const say = (t: string) => { $('#call').innerHTML = t ? `<span>${esc(t)}</span>`
 interface Game { goal: number; players: number[]; rival: number | null; watching: boolean; seen: Map<number, Shape[]>; shown: Map<number, Shape>; rivalShows: Shape | null; won: number | null; over: boolean }
 let game: Game | null = null, match = 0;
 
-async function begin(): Promise<void> {
-  try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false }); await v.play(); }
-  catch (e) { return note(e instanceof DOMException && e.name === 'NotAllowedError' ? 'Asku Pilot may not use the camera yet. Allow it in System Settings, under Camera.' : 'No camera was found, or another app is using it.'); }
+async function begin(source: string): Promise<void> {
+  const look0 = { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: source, maxWidth: 1600, maxHeight: 1200, maxFrameRate: 30 } };
+  try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: look0 as unknown as MediaTrackConstraints, audio: false }); await v.play(); }
+  catch (e) { console.warn(e); pilot.send('camera:blind'); return; }
   const files = { wasmLoaderPath: new URL('vision/vision_wasm_internal.js', location.href).href, wasmBinaryPath: new URL('vision/vision_wasm_internal.wasm', location.href).href };
   const read = async (n: string) => new Uint8Array(await (await fetch(`vision/${n}`)).arrayBuffer());
   const make = async (delegate: 'GPU' | 'CPU') => {
@@ -26,10 +30,6 @@ async function begin(): Promise<void> {
 }
 function note(t: string, ms = 0): void { $('#hint').textContent = t; clearTimeout(still); if (ms) still = window.setTimeout(() => note(''), ms); }
 
-/** Where a point of the picture is in the window, mirrored and cropped the way the video is shown. */
-function frame(): { w: number; h: number; dx: number; dy: number } {
-  const s = Math.max(innerWidth / v.videoWidth, innerHeight / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s; return { w, h, dx: (innerWidth - w) / 2, dy: (innerHeight - h) / 2 };
-}
 /** The model sees a small square, so people further back are lost in a wide picture. The left and right parts are searched up close too. */
 const close = new OffscreenCanvas(384, 384), near = close.getContext('2d', { willReadFrequently: true })!;
 const cut = new OffscreenCanvas(256, 256), pen = cut.getContext('2d', { willReadFrequently: true })!;
@@ -39,7 +39,7 @@ function find(w: number, h: number) {
     pen.fillRect(0, 0, 256, 256); pen.drawImage(v, x, y, side, side, 0, 0, 256, 256);
     for (const d of faces!.detect(cut as unknown as HTMLCanvasElement).detections) {
       const b = d.boundingBox, k = side / 256; if (!b) continue;
-      const bw = b.width * k, bh = b.height * k; found.push({ x: 1 - (x + b.originX * k + bw) / w, y: (y + b.originY * k) / h, w: bw / w, h: bh / h, sure: d.categories[0]?.score ?? 0 });
+      const bw = b.width * k, bh = b.height * k; found.push({ x: (x + b.originX * k) / w, y: (y + b.originY * k) / h, w: bw / w, h: bh / h, sure: d.categories[0]?.score ?? 0 });
     }
   }
   return once(found);
@@ -50,17 +50,18 @@ function look(now: number): void {
   if (v.readyState < 2 || v.currentTime === last || !faces) return;
   last = v.currentTime;
   const w = v.videoWidth, h = v.videoHeight;
+  if (!w || !h) return;
   people.update(find(w, h), now);
   const here = people.here(now);
   if (game?.watching && palms) {
     const g = game, players = here.filter((p) => g.players.includes(p.id));
     // Each player is looked at up close, from above the head to well below it.
     for (const p of players) {
-      const side = Math.min(h, Math.max(h * 0.55, p.box.w * w * 5.5)), cx = (1 - p.box.x - p.box.w / 2) * w, left = Math.min(w - side, Math.max(0, cx - side / 2)), top = Math.min(h - side, Math.max(0, p.box.y * h - side * 0.12));
+      const side = Math.min(h, Math.max(h * 0.55, p.box.w * w * 5.5)), cx = (p.box.x + p.box.w / 2) * w, left = Math.min(w - side, Math.max(0, cx - side / 2)), top = Math.min(h - side, Math.max(0, p.box.y * h - side * 0.12));
       near.fillRect(0, 0, 384, 384); near.drawImage(v, left, top, side, side, 0, 0, 384, 384);
       let best: { shape: Shape; d: number } | null = null;
       for (const hand of palms.detect(close as unknown as HTMLCanvasElement).landmarks) {
-        const shape = shapeOf(hand), x = 1 - (left + hand[9]!.x * side) / w, d = Math.abs(p.box.x + p.box.w / 2 - x);
+        const shape = shapeOf(hand), x = (left + hand[9]!.x * side) / w, d = Math.abs(p.box.x + p.box.w / 2 - x);
         // A hand that is closer to the other player is theirs.
         if (shape && !players.some((o) => o !== p && Math.abs(o.box.x + o.box.w / 2 - x) < d) && (!best || d < best.d)) best = { shape, d };
       }
@@ -72,7 +73,7 @@ function look(now: number): void {
 
 const nodes = new Map<number, { el: HTMLElement; x: number; y: number; html: string }>();
 function tags(here: Someone[]): void {
-  const f = frame();
+  const f = { w: innerWidth, h: innerHeight, dx: 0, dy: 0 };
   for (const [id, n] of nodes) if (!here.some((p) => p.id === id)) { n.el.remove(); nodes.delete(id); }
   for (const p of here) {
     const x = f.dx + (p.box.x + p.box.w / 2) * f.w, above = f.dy + (p.box.y - p.box.h * 0.42) * f.h, tall = nodes.get(p.id)?.el.firstElementChild?.getBoundingClientRect().height ?? 34, room = above - tall > 34, y = room ? above : f.dy + (p.box.y + p.box.h * 1.18) * f.h + tall, playing = game?.players.includes(p.id), shape = game?.shown.get(p.id);
@@ -137,8 +138,7 @@ function act(c: CameraDo): void {
 const early: CameraDo[] = [];
 const drain = async () => { while (!document.body.dataset.ready || !people.here(performance.now()).length) { await later(120); if (!early.length) return; if (early.some((c) => c.do === 'play') && document.body.dataset.ready) break; } await later(500); for (const c of early.splice(0)) act(c); };
 pilot.on('camera:do', (list: CameraDo[]) => { if (document.body.dataset.ready && people.here(performance.now()).length) return list.forEach(act); early.push(...list); if (early.length === list.length) void drain(); });
-pilot.on('look', (l: Look) => { applyLook(l); document.body.dataset.mode = 'dark'; });
-document.addEventListener('click', (e) => { const a = (e.target as HTMLElement).closest('button')?.dataset.act; if (a === 'play') void play(3); else if (a === 'swap') act({ do: 'swap' }); else if (a === 'close') pilot.send('camera:close'); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') pilot.send('camera:close'); });
+pilot.on('look', (l: Look) => applyLook(l));
 addEventListener('pagehide', () => (v.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop()));
-void begin(); pilot.send('camera:ready');
+pilot.on('camera:look', (source: string) => void begin(source));
+pilot.send('camera:ready');

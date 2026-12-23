@@ -104,7 +104,7 @@ export const scheduleTool: ToolSpec = {
   parameters: { type: 'object', properties: { task: s('What to do then, as they would say it'), time: s('24-hour clock, such as 09:00'), days: { type: 'array', items: { type: 'string', enum: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] }, description: 'The days it repeats. All seven for every day' }, date: s('Only for something that happens once: 2026-12-24') }, required: ['task', 'time'] },
 };
 export const cameraTool: ToolSpec = {
-  name: 'camera', description: 'Asku has his own camera window. It keeps names, short captions and points above people\'s heads, and plays rock paper scissors with them. You cannot see the picture.',
+  name: 'camera', description: 'Opens the computer\'s camera app and draws on it: names, short captions and points above people\'s heads, and rock paper scissors with a score.',
   parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'close', 'names', 'caption', 'play', 'stop', 'point', 'reset', 'swap'] }, names: { type: 'array', items: { type: 'string' }, description: 'names: people from left to right' }, name: s('caption or point: whose'), text: s('caption: the words'), number: n('play: points needed to win. point: how many') }, required: ['action'] },
 };
 

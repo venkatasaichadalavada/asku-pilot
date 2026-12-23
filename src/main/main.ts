@@ -1,4 +1,4 @@
-import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type BrowserWindow } from 'electron';
+import { Menu, app, desktopCapturer, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
@@ -13,7 +13,7 @@ import { Engine } from './engine.ts';
 import { Helper } from './helper.ts';
 import { Pilot } from './pilot.ts';
 import { Store } from './store.ts';
-import { barSize, enginePath, helperPath, isMac, makeBar, makeCamera, makeHome, makeOverlay, placeBar } from './windows.ts';
+import { barSize, enginePath, helperPath, isMac, makeBar, makeCamera, makeHome, makeOverlay, placeBar, toDip } from './windows.ts';
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
@@ -87,33 +87,51 @@ function start(): void {
   on('bar:over', (over: boolean) => bar.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:over', (over: boolean) => overlay.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:clear', () => pilot.clear());
-  on('bar:settings', (page: string) => { if (page === 'allow:camera') return void shell.openExternal(isMac ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera' : 'ms-settings:privacy-webcam'); showHome(page.startsWith('allow:') ? 'access' : String(page || 'General')); });
+  on('bar:settings', (page: string) => { showHome(page.startsWith('allow:') ? 'access' : String(page || 'General')); });
   pilot.onSettings = (page) => showHome(page ?? 'General');
 
-  // The camera
+  // The camera app
 
-  // Only the camera window may use the camera, and nothing here may use anything else a web page could ask for.
+  // Asku never opens the camera himself. He opens the computer's own camera app, looks at its window and draws over it.
   session.defaultSession.setPermissionRequestHandler((wc, what, answer) => answer(what === 'media' && !!camera && wc === camera.webContents));
   session.defaultSession.setPermissionCheckHandler((wc, what) => what === 'media' && !!camera && wc === camera.webContents);
-  let cameraReady = false, cameraWaiting: CameraDo[] = [];
+  interface Seen { id?: number; rect?: [number, number, number, number]; covered?: boolean }
+  let watched = 0, cameraReady = false, cameraWaiting: CameraDo[] = [], follow: NodeJS.Timeout | null = null;
+  const blind = () => { unwatch(); pilot.set({ mode: 'problem', problem: { title: 'I can’t see your screen yet', text: 'The camera is open. To put names on it, Asku has to see the screen. Press the button, then Allow.', page: 'allow:screen' } }); };
+  const unwatch = () => { if (follow) clearTimeout(follow); follow = null; watched = 0; cameraReady = false; cameraWaiting = []; pilot.camera = { open: false, playing: false }; const w = camera; camera = null; if (w && !w.isDestroyed()) w.destroy(); };
+  const ownPids = () => app.getAppMetrics().map((m) => m.pid);
+  /** Keeps the sheet on the window while it moves, and hides it while another window lies on top. */
+  const track = async () => {
+    const id = watched, s = await helper.call<Seen>('window', { id, excludePids: ownPids() }).catch(() => ({}) as Seen);
+    if (id !== watched || !camera || camera.isDestroyed()) return;
+    if (!s.rect) return unwatch();   // the person closed the camera app
+    const a = toDip(s.rect[0], s.rect[1]), b = toDip(s.rect[0] + s.rect[2], s.rect[1] + s.rect[3]), to = { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(b.x - a.x), height: Math.round(b.y - a.y) }, now = camera.getBounds();
+    if (now.x !== to.x || now.y !== to.y || now.width !== to.width || now.height !== to.height) camera.setBounds(to);
+    if (s.covered && camera.isVisible()) camera.hide(); else if (!s.covered && !camera.isVisible()) camera.showInactive();
+    follow = setTimeout(() => void track(), 90);
+  };
+  const watchCamera = async () => {
+    if (!process.env.ASKU_CAMERA_TITLE) { if (isMac) await helper.call('open_app', { name: 'Photo Booth' }); else await shell.openExternal('microsoft.windows.camera:'); }
+    if (watched) return;
+    let s: Seen = {};
+    for (let i = 0; i < 60 && !s.id; i++) { s = await helper.call<Seen>('window', { app: 'camera', excludePids: ownPids() }).catch(() => ({}) as Seen); if (!s.id) await new Promise((r) => setTimeout(r, 150)); }
+    if (!s.id) throw new Error('The camera app did not open.');
+    if ((await helper.call('permissions')).screen !== 'granted') return blind();
+    const source = (await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })).find((x) => x.id.startsWith(`window:${s.id}:`));
+    if (!source) return blind();
+    watched = s.id; pilot.camera = { open: true, playing: false }; const w = camera = makeCamera();
+    w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('camera:look', source.id); });
+    void track();
+  };
   pilot.onCamera = (list) => {
-    if (list.some((c) => c.do === 'close')) return camera?.close();
-    void (async () => {
-      const rest = list.filter((c) => c.do !== 'open');
-      if (!camera) {
-        if (isMac && !app.commandLine.hasSwitch('use-fake-device-for-media-stream') && !await systemPreferences.askForMediaAccess('camera')) return pilot.set({ mode: 'problem', problem: { title: 'I can’t use the camera yet', text: 'Turn on Asku Pilot in System Settings, under Camera, then ask again.', page: 'allow:camera' } });
-        if (!camera) {
-          const w = camera = makeCamera(); cameraReady = false; pilot.camera = { open: true, playing: false };
-          w.webContents.on('did-finish-load', () => w.webContents.send('look', look()));
-          w.on('closed', () => { camera = null; cameraReady = false; cameraWaiting = []; pilot.camera = { open: false, playing: false }; });
-        }
-      } else camera.show();
-      if (cameraReady) camera?.webContents.send('camera:do', rest); else cameraWaiting.push(...rest);
-    })();
+    if (list.some((c) => c.do === 'close')) { const id = watched; unwatch(); if (id) void helper.call('close_window', { id }).catch(() => {}); return; }
+    cameraWaiting.push(...list.filter((c) => c.do !== 'open'));
+    if (cameraReady) camera?.webContents.send('camera:do', cameraWaiting.splice(0));
+    if (!watched || list.some((c) => c.do === 'open')) void watchCamera().catch((e) => { unwatch(); pilot.set({ mode: 'reply', reply: e instanceof Error ? e.message : 'The camera app did not open.' }); });
   };
   on('camera:ready', () => { cameraReady = true; if (cameraWaiting.length) camera?.webContents.send('camera:do', cameraWaiting.splice(0)); });
   on('camera:playing', (yes: boolean) => { pilot.camera.playing = !!yes; });
-  on('camera:close', () => camera?.close());
+  on('camera:blind', blind);
 
   // Automations
 

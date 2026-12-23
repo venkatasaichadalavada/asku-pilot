@@ -1,3 +1,4 @@
+import { post } from '../../src/core/providers/http.ts';
 import { textCalls } from '../../src/core/providers/text-tools.ts';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -62,4 +63,13 @@ test('lists models without the ones that cannot chat', async () => {
 test('a call written like the examples is still a call', () => {
   const r = textCalls('act {"say":"Opening","steps":[{"do":"open_app","name":"Safari"}]}', [{ name: 'act', description: '', parameters: {} }]);
   assert.equal(r.text, ''); assert.equal(r.calls[0]!.name, 'act'); assert.equal((r.calls[0]!.args as any).say, 'Opening');
+});
+test('a dropped connection is tried again before giving up', async () => {
+  const real = globalThis.fetch; let n = 0;
+  try {
+    globalThis.fetch = (async () => { if (++n < 3) throw new TypeError('fetch failed'); return new Response('ok'); }) as typeof fetch;
+    assert.equal((await post('https://x.test', {}, {}, 'Anthropic')).status, 200); assert.equal(n, 3);
+    globalThis.fetch = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+    await assert.rejects(post('https://x.test', {}, {}, 'Anthropic'), /can’t reach Anthropic/);
+  } finally { globalThis.fetch = real; }
 });
