@@ -36,6 +36,7 @@ import { habits, keepFact, readFact } from '../core/personal.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
+import { findFile } from './files.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
 
@@ -452,14 +453,20 @@ export class Pilot {
   private async fast(words: string, steps: Quick[]): Promise<boolean> {
     if (steps[0]!.do === 'settings') { this.set({ mode: 'rest' }); this.onSettings(); return true; }
     const started = Date.now(), pc = this.computer(), last = steps.at(-1)!, blocked = this.store.settings.blockedApps;
-    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : q.do === 'window' ? 'Moving the window' : q.do === 'quit' ? `Closing ${q.name}` : 'On it');
+    const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : q.do === 'window' ? 'Moving the window' : q.do === 'quit' ? `Closing ${q.name}` : q.do === 'file' ? 'Looking for it' : 'On it');
     if (steps.some((q) => q.do === 'app' && isBlockedApp(q.name, blocked))) return false;
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: verb(steps[0]!) });
+    let told = '';
     try {
       for (const [i, q] of steps.entries()) {
         const next = steps[i + 1], keyboard = next?.do === 'keys' || next?.do === 'type' || next?.do === 'window';
         if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
         else if (q.do === 'folder') await pc.openApp(q.name);
+        else if (q.do === 'file') {
+          const it = await findFile(q, { downloads: app.getPath('downloads'), desktop: app.getPath('desktop'), documents: app.getPath('documents') }); if (!it || this.starting?.stopped) return false;
+          if ('open' in it && await shell.openPath(it.open.path)) return false;
+          told = 'open' in it ? `Opened “${it.open.name}”.` : it.say;
+        }
         else if (q.do === 'window') { if (!await this.moveWindow(q, blocked)) return false; }
         else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name });
         else if (q.do === 'url') {
@@ -479,12 +486,12 @@ export class Pilot {
       }
     } catch { return false; }
     const find = steps.findLast((q) => q.do === 'url' && /youtube\.com\/results\?/.test(q.url)); if (find?.do === 'url') this.sought = { what: searched(find.url), at: Date.now() };
-    const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? windowSays[last.how] : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
+    const ms = Date.now() - started, reply = last.do === 'file' ? told : last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? windowSays[last.how] : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.answeredAt = Date.now();
     this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
     // Nothing to read here, so it leaves by itself. An answer stays.
-    if (last.do !== 'say') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 1600);
+    if (last.do !== 'say' && last.do !== 'file') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 1600);
     return true;
   }
 

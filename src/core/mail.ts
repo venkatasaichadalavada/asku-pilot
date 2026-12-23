@@ -29,7 +29,7 @@ export function mailSearch(words: string, now: Date): string | null {
   let rest = s.slice(verb[0].length).replace(/ (?:in|on|from|inside) (?:my |the )?(?:gmail|inbox|e-?mail(?: account)?|mailbox)$/, '').replace(/^(?:my )?(?:gmail|inbox|e-?mails?|mail) for (?=.*)/, gmail || /^(?:my )?(?:e-?mails?|mail) for /.test(s.slice(verb[0].length)) ? 'mails about ' : '$&');
   if (!gmail && !new RegExp(`\\b${mails}\\b`).test(rest)) return null;
   // Writing, answering or tidying up is more than a search, and so is a question about what the mails say.
-  if (/\b(?:and|then) (?:\w+ ){0,3}?(?:reply|answer|send|forward|delete|archive|move|write|mark|summari[sz]e|tell|read|count|copy|put|save|download|open)\b|\b(?:e-?mail|mail) (?:address|id|to|settings|account|template|app)\b|\bhow many\b|\bphone number\b/.test(rest)) return null;
+  if (/\b(?:and|then) (?:\w+ ){0,3}?(?:reply|answer|send|forward|delete|archive|move|write|mark|summari[sz]e|tell|read|count|copy|put|save|download|open|(?:e-?mail|share) (?:it|this|that|them))\b|\b(?:e-?mail|mail) (?:address|id|to|settings|account|template|app)\b|\bhow many\b|\bphone number\b/.test(rest)) return null;
   const parts: string[] = [];
   for (const [re, q] of kinds) if (re.test(rest)) { parts.push(q); rest = rest.replace(re, ' '); }
   const at = days(rest, now); if (at) { parts.push(at[1]); rest = rest.replace(at[0], ' '); }

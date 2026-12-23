@@ -3,6 +3,8 @@ import { compared } from './units.ts';
 import { mailSearch, mailUrl } from './mail.ts';
 import { windowWish, type How } from './windows.ts';
 import { everyday } from './everyday.ts';
+import { exchange, facts } from './facts.ts';
+import { fileWish, type FileWish } from './files.ts';
 import { browsers, mostViewed, query, searchHere, twoThings, type Site } from './sites.ts';
 
 /**
@@ -11,13 +13,16 @@ import { browsers, mostViewed, query, searchHere, twoThings, type Site } from '.
  */
 export type Quick =
   | { do: 'app'; name: string } | { do: 'folder'; name: string } | { do: 'url'; url: string; name: string }
-  | { do: 'keys'; keys: string; say: string; /** A letter the page itself listens to: only while YouTube is in front and no text box has the keyboard. */ page?: boolean } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string } | { do: 'window'; how: How; app: string | null; video: boolean };
-export interface Known { apps: string[]; mac: boolean; site?: Site | null; /** The app in front, once somebody looked. */ app?: string }
+  | { do: 'keys'; keys: string; say: string; /** A letter the page itself listens to: only while YouTube is in front and no text box has the keyboard. */ page?: boolean } | { do: 'scroll'; dy: number } | { do: 'type'; text: string; enter: boolean } | { do: 'say'; text: string } | { do: 'settings' } | { do: 'quit'; name: string } | { do: 'window'; how: How; app: string | null; video: boolean } | ({ do: 'file' } & FileWish);
+export interface Known { /** The clock, for tests. */ now?: Date; apps: string[]; mac: boolean; site?: Site | null; /** The app in front, once somebody looked. */ app?: string }
 
 const sites: Record<string, string> = {
   youtube: 'https://www.youtube.com', gmail: 'https://mail.google.com', google: 'https://www.google.com', facebook: 'https://www.facebook.com', instagram: 'https://www.instagram.com', twitter: 'https://x.com', x: 'https://x.com', reddit: 'https://www.reddit.com',
   linkedin: 'https://www.linkedin.com', whatsapp: 'https://web.whatsapp.com', 'whatsapp web': 'https://web.whatsapp.com', amazon: 'https://www.amazon.com', netflix: 'https://www.netflix.com', github: 'https://github.com', chatgpt: 'https://chatgpt.com', claude: 'https://claude.ai', wikipedia: 'https://www.wikipedia.org',
   'google maps': 'https://maps.google.com', maps: 'https://maps.google.com', 'google drive': 'https://drive.google.com', drive: 'https://drive.google.com', 'google docs': 'https://docs.google.com', 'google sheets': 'https://sheets.google.com', 'google calendar': 'https://calendar.google.com', 'google photos': 'https://photos.google.com', spotify: 'https://open.spotify.com', figma: 'https://www.figma.com', canva: 'https://www.canva.com', notion: 'https://www.notion.so', rentuku: 'https://www.rentuku.com',
+  'yahoo mail': 'https://mail.yahoo.com', yahoo: 'https://www.yahoo.com', bing: 'https://www.bing.com', 'google classroom': 'https://classroom.google.com', 'google slides': 'https://slides.google.com', 'google forms': 'https://forms.google.com', gemini: 'https://gemini.google.com', perplexity: 'https://www.perplexity.ai', 'stack overflow': 'https://stackoverflow.com', quora: 'https://www.quora.com', pinterest: 'https://www.pinterest.com', twitch: 'https://www.twitch.tv', tiktok: 'https://www.tiktok.com',
+  flipkart: 'https://www.flipkart.com', myntra: 'https://www.myntra.com', ebay: 'https://www.ebay.com', walmart: 'https://www.walmart.com', etsy: 'https://www.etsy.com', ikea: 'https://www.ikea.com', zomato: 'https://www.zomato.com', swiggy: 'https://www.swiggy.com', airbnb: 'https://www.airbnb.com', makemytrip: 'https://www.makemytrip.com', irctc: 'https://www.irctc.co.in', hotstar: 'https://www.hotstar.com', 'prime video': 'https://www.primevideo.com', hulu: 'https://www.hulu.com', 'disney plus': 'https://www.disneyplus.com',
+  cricbuzz: 'https://www.cricbuzz.com', espn: 'https://www.espn.com', bbc: 'https://www.bbc.com', cnn: 'https://www.cnn.com', imdb: 'https://www.imdb.com', 'khan academy': 'https://www.khanacademy.org', coursera: 'https://www.coursera.org', duolingo: 'https://www.duolingo.com', naukri: 'https://www.naukri.com',
 };
 const folders = new Set(['downloads', 'documents', 'desktop', 'pictures', 'music', 'videos', 'movies']);
 const nicknames: Record<string, string> = { 'claude code': 'claude', chrome: 'google chrome', brave: 'brave browser', edge: 'microsoft edge', word: 'microsoft word', excel: 'microsoft excel', powerpoint: 'microsoft powerpoint', outlook: 'microsoft outlook', teams: 'microsoft teams', 'vs code': 'visual studio code', vscode: 'visual studio code', settings: 'system settings', 'system preferences': 'system settings', 'file explorer': 'file explorer', premiere: 'adobe premiere pro', 'after effects': 'adobe after effects', photoshop: 'adobe photoshop', illustrator: 'adobe illustrator' };
@@ -36,6 +41,8 @@ function appNamed(words: string, apps: string[]): string | null {
   return near.length === 1 ? near[0]! : null;
 }
 
+/** Site names the way dictation writes them. */
+const heardSite: Record<string, string> = { 'chat gpt': 'chatgpt', 'chat gbt': 'chatgpt', 'chat gpd': 'chatgpt', 'git hub': 'github', 'linked in': 'linkedin', 'insta gram': 'instagram', 'face book': 'facebook', 'net flix': 'netflix', 'you tube': 'youtube', 'flip kart': 'flipkart', stackoverflow: 'stack overflow', 'disney +': 'disney plus', 'amazon prime video': 'prime video' };
 const makers = /^(?:adobe|microsoft|google|apple|mozilla) /;
 /** What the recognizer writes for a few names it does not know well. */
 const misheard: Record<string, string> = { brav: 'brave', breve: 'brave', rave: 'brave', braves: 'brave', 'brave brother': 'brave', crome: 'chrome', krome: 'chrome', 'whats up': 'whatsapp', 'what sup': 'whatsapp', 'whats app': 'whatsapp', 'photo shop': 'photoshop', 'spot if i': 'spotify', spotifi: 'spotify', 'note ion': 'notion', 'fig ma': 'figma', 'tell a gram': 'telegram', 'vs coat': 'vs code' };
@@ -64,27 +71,28 @@ export function sum(text: string): number | null {
 
 const q = encodeURIComponent, qs = (s: string) => q(query(s));
 /** Pages inside a site that people ask for by name. */
-const pages: Record<string, string> = { 'facebook marketplace': 'https://www.facebook.com/marketplace', 'linkedin jobs': 'https://www.linkedin.com/jobs', 'youtube shorts': 'https://www.youtube.com/shorts', 'youtube history': 'https://www.youtube.com/feed/history', 'youtube studio': 'https://studio.youtube.com', 'instagram messages': 'https://www.instagram.com/direct/inbox', 'instagram reels': 'https://www.instagram.com/reels', 'amazon orders': 'https://www.amazon.com/gp/css/order-history', 'google translate': 'https://translate.google.com', 'google news': 'https://news.google.com', 'google flights': 'https://www.google.com/travel/flights', 'google meet': 'https://meet.google.com', 'google keep': 'https://keep.google.com' };
+const pages: Record<string, string> = { 'facebook marketplace': 'https://www.facebook.com/marketplace', 'linkedin jobs': 'https://www.linkedin.com/jobs', 'youtube shorts': 'https://www.youtube.com/shorts', 'youtube history': 'https://www.youtube.com/feed/history', 'youtube studio': 'https://studio.youtube.com', 'instagram messages': 'https://www.instagram.com/direct/inbox', 'instagram reels': 'https://www.instagram.com/reels', 'amazon orders': 'https://www.amazon.com/gp/css/order-history', 'google translate': 'https://translate.google.com', 'google news': 'https://news.google.com', 'google flights': 'https://www.google.com/travel/flights', 'google meet': 'https://meet.google.com', 'google keep': 'https://keep.google.com', 'youtube subscriptions': 'https://www.youtube.com/feed/subscriptions', 'youtube watch later': 'https://www.youtube.com/playlist?list=WL' };
+const fresh: Record<string, [string, string]> = { doc: ['https://docs.new', 'a new document'], docs: ['https://docs.new', 'a new document'], document: ['https://docs.new', 'a new document'], sheet: ['https://sheets.new', 'a new sheet'], sheets: ['https://sheets.new', 'a new sheet'], spreadsheet: ['https://sheets.new', 'a new sheet'], slides: ['https://slides.new', 'new slides'], slide: ['https://slides.new', 'new slides'], form: ['https://forms.new', 'a new form'], meet: ['https://meet.new', 'a new meeting'] };
 const titled = (w: string) => ({ youtube: 'YouTube', linkedin: 'LinkedIn', github: 'GitHub', ebay: 'eBay', bestbuy: 'Best Buy', 'amazon.in': 'Amazon India', 'google maps': 'Google Maps', maps: 'Google Maps', 'google images': 'Google Images' } as Record<string, string>)[w] ?? w[0]!.toUpperCase() + w.slice(1);
 /** Pages of the computer's own settings: what people call them, on a Mac, on Windows. */
 const panes: Record<string, [string, string, string]> = {
   bluetooth: ['Bluetooth', 'com.apple.BluetoothSettings', 'bluetooth'], wifi: ['Wi-Fi', 'com.apple.wifi-settings-extension', 'network-wifi'], network: ['Network', 'com.apple.Network-Settings.extension', 'network'], sound: ['Sound', 'com.apple.Sound-Settings.extension', 'sound'],
   display: ['Display', 'com.apple.Displays-Settings.extension', 'display'], battery: ['Battery', 'com.apple.Battery-Settings.extension', 'powersleep'], notifications: ['Notifications', 'com.apple.Notifications-Settings.extension', 'notifications'], keyboard: ['Keyboard', 'com.apple.Keyboard-Settings.extension', 'typing'],
   wallpaper: ['Wallpaper', 'com.apple.Wallpaper-Settings.extension', 'personalization-background'], appearance: ['Appearance', 'com.apple.Appearance-Settings.extension', 'colors'], storage: ['Storage', 'com.apple.settings.Storage', 'storagesense'], updates: ['Update', 'com.apple.Software-Update-Settings.extension', 'windowsupdate'],
+  home: ['Settings', '', ''], mouse: ['Mouse', 'com.apple.Mouse-Settings.extension', 'mousetouchpad'], trackpad: ['Trackpad', 'com.apple.Trackpad-Settings.extension', 'devices-touchpad'], printers: ['Printer', 'com.apple.Print-Scan-Settings.extension', 'printers'], focus: ['Focus', 'com.apple.Focus-Settings.extension', 'quiethours'], date: ['Date and time', 'com.apple.Date-Time-Settings.extension', 'dateandtime'], language: ['Language', 'com.apple.Localization-Settings.extension', 'regionlanguage'],
   accessibility: ['Accessibility', 'com.apple.Accessibility-Settings.extension', 'easeofaccess'], privacy: ['Privacy', 'com.apple.settings.PrivacySecurity.extension', 'privacy'],
 };
-const paneNames: Record<string, string> = { 'wi-fi': 'wifi', 'wi fi': 'wifi', wireless: 'wifi', internet: 'network', audio: 'sound', volume: 'sound', screen: 'display', displays: 'display', monitor: 'display', power: 'battery', notification: 'notifications', background: 'wallpaper', theme: 'appearance', 'dark mode': 'appearance', update: 'updates', 'software update': 'updates', 'windows update': 'updates', 'privacy and security': 'privacy', security: 'privacy' };
+const paneNames: Record<string, string> = { 'wi-fi': 'wifi', 'wi fi': 'wifi', wireless: 'wifi', internet: 'network', audio: 'sound', volume: 'sound', screen: 'display', displays: 'display', monitor: 'display', power: 'battery', notification: 'notifications', background: 'wallpaper', theme: 'appearance', 'dark mode': 'appearance', update: 'updates', 'software update': 'updates', 'windows update': 'updates', 'privacy and security': 'privacy', security: 'privacy', touchpad: 'trackpad', printer: 'printers', 'do not disturb': 'focus', 'date and time': 'date', time: 'date', 'time zone': 'date' };
 export const settingsPage = (page: string, mac: boolean): string => mac ? `x-apple.systempreferences:${panes[page]![1]}` : `ms-settings:${panes[page]![2]}`;
 /** Where a site puts its own search. */
 const finders: Record<string, string> = { amazon: 'https://www.amazon.com/s?k=', 'amazon.in': 'https://www.amazon.in/s?k=', flipkart: 'https://www.flipkart.com/search?q=', ebay: 'https://www.ebay.com/sch/i.html?_nkw=', walmart: 'https://www.walmart.com/search?q=', google: 'https://www.google.com/search?q=', bing: 'https://www.bing.com/search?q=', wikipedia: 'https://en.wikipedia.org/w/index.php?search=', reddit: 'https://www.reddit.com/search/?q=', github: 'https://github.com/search?q=', netflix: 'https://www.netflix.com/search?q=', spotify: 'https://open.spotify.com/search/', linkedin: 'https://www.linkedin.com/search/results/all/?keywords=', 'google maps': 'https://www.google.com/maps/search/', maps: 'https://www.google.com/maps/search/', 'google images': 'https://www.google.com/search?tbm=isch&q=', instagram: 'https://www.instagram.com/explore/search/keyword/?q=', x: 'https://x.com/search?q=', twitter: 'https://x.com/search?q=', etsy: 'https://www.etsy.com/search?q=', bestbuy: 'https://www.bestbuy.com/site/searchpage.jsp?st=', target: 'https://www.target.com/s?searchTerm=' };
 const number = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
-function talk(s: string): string | null {
+function talk(s: string, now: Date): string | null {
   if (/^(?:thanks|thank you|thankyou|thx|ty|great|nice|good job|well done|perfect|awesome)(?: (?:so much|a lot|very much|asku|buddy|man|bro))*$/.test(s)) return 'You’re welcome.';
   if (/^(?:hi|hello|hey|hey there|hi there|good (?:morning|afternoon|evening))(?: asku)?$/.test(s)) return 'Hi! What shall we do?';
   if (/^(?:how are you|how are you doing|how is it going|hows it going|whats up)(?: asku)?(?: today)?$/.test(s)) return 'I’m good, thanks. What shall we do?';
   if (/^(?:help me|help|i need (?:some |your )?help|what do you do|what (?:all )?can you do|what can i (?:ask|say)(?: you)?)(?: asku)?$/.test(s)) return '**Of course. Tell me what you want done.** I can open apps, search, fill forms, write emails, design a poster, or show you how something works.';
   if (/^(?:hear me|are you there|you there|are you listening|do you hear me)(?: asku)?$/.test(s)) return 'Yes, I hear you.';
-  const now = new Date();
   if (/^(?:what(?:s| is) the time|what time is it|time|tell me the time|current time|whats the time)(?: now| right now| please)?$/.test(s)) return `It’s ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
   if (/^(?:what(?:s| is) (?:the |todays )?(?:date|day)|what day is it|what(?:s| is) today|todays date|which day is it)(?: today| now)?$/.test(s)) return `It’s ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.`;
   // "18% gst on 4500", "20% off 80", "15 percent tip on 64"
@@ -92,12 +100,23 @@ function talk(s: string): string | null {
   if (p?.[2]) { const rate = Number(p[1]), base = Number(p[3]!.replace(/,/g, '')), part = base * rate / 100, less = /off|discount/.test(p[2]); return `${number(rate)}% of ${number(base)} is ${number(part)}. ${less ? 'You pay' : 'Together that is'} **${number(less ? base - part : base + part)}**.`; }
   return null;
 }
+const web = (what: string, name: string): Quick[] => [{ do: 'url', url: `https://www.google.com/search?q=${q(what)}`, name }];
+/** The request without what people say around it, letters kept as they were: "um can I open the open chrome real quick". */
+export function polite(text: string): string {
+  const front = /^(?:(?:hey|hi|ok|okay|alright|so|yeah|basically|like|um+|uh+|hmm+|and|then|also|now|well|please|kindly|actually|just|asku)[, ]+|(?:can|could|will|would) (?:you|u|i|we) |i (?:want|need|would like)(?: you)? to |i['’]d like to |go ahead and |let['’]?s |let me )/i, end = /[, ]+(?:please|for me|real quick|quickly|right away|asap|thanks|thank you|if you can|yaar|bro)[.!?]*$/i;
+  // "Can I open an account without a card" is a real question.
+  if (/^(?:can|could|will|would) (?:i|we)\b/i.test(text.trim()) && /\b(?:without|legally|if|or|when|while|offline|still|safely|ever)\b/i.test(text)) return text;
+  let s = text.trim().replace(/[, ]+(?:um+|uh+|you know)(?=[, ])/gi, '');
+  for (let was = ''; was !== s; ) { was = s; s = s.replace(front, '').replace(end, ''); }
+  // A false start, "open the open Chrome", and an end that was cut off, "open YouTube and keep".
+  return s.replace(/^(open|play|search|close|show|go to)(?: the| my| up)?,? (?=\1\b)/i, '').replace(/ (?:and then|and|then)(?: (?:then|also|keep|put|just))*[.!?]*$/i, '').trim();
+}
 function one(raw: string, k: Known): Quick[] | null {
   const said = raw.trim().replace(/[.!…]+$/, '').replace(/^(hey |hi |ok |okay )?(asku|also|then|and)[, ]+/i, '').replace(/^(please |can you |could you |will you |would you |i want you to |i want to |just )+/i, '').replace(/[, ]+(please|now|for me|quickly|asap)+$/i, '').trim(), s = said.toLowerCase();
   let m: RegExpExecArray | null;
   if (/^(?:(?:open|show|go to|where (?:is|are)|wheres|where's|so where is) )?(?:the |your |my )?(?:asku(?:'?s)?(?: pilot)?(?:'?s)? (?:settings|preferences)|settings (?:for|of) asku(?: pilot)?|settings icon)\??$/.exec(s)) return [{ do: 'settings' }];
   const set = /^(?:open |go to |show |show me |take me to )?(?:the |my )?(.+?) settings?(?: page)?$/.exec(s) ?? /^(?:open|go to|show|show me) (?:the |my )?settings (?:for|of) (?:the |my )?(.+)$/.exec(s), pane = set && (paneNames[set[1]!] ?? set[1]!);
-  if (pane && Object.hasOwn(panes, pane)) return [{ do: 'url', url: `settings:${pane}`, name: `${panes[pane]![0]} settings` }];
+  if (pane && pane !== 'home' && Object.hasOwn(panes, pane)) return [{ do: 'url', url: `settings:${pane}`, name: `${panes[pane]![0]} settings` }];
   const at = (n: number) => said.slice(said.toLowerCase().indexOf(m![n]!), said.toLowerCase().indexOf(m![n]!) + m![n]!.length).trim();
   if ((m = /^(?:open|show|show me|go to|take me to) (?:the |my )?(.+?)(?: folder)? in (?:the )?(?:finder|file explorer|explorer|files)$/.exec(s)) && folders.has(m[1]!)) return [{ do: 'folder', name: m[1]! }];
   if ((m = /^(?:open|use|with|on) (?:the |my )?calculator(?: app)?,?(?: to| and| for)?(?: (?:work out|calculate|find out|find|do|get|solve|compute|type|tell me))? (?:what(?:'s| is) )?(.+?)\??$/.exec(s))) {
@@ -107,13 +126,24 @@ function one(raw: string, k: Known): Quick[] | null {
   if (k.mac && (m = /^(?:open|go to) (?:the |my )?calendar and (?:then )?(?:go to|show me|show|open|move to) (?:the )?(next|previous|last) (day|week|month|year)$/.exec(s))) {
     const app = appNamed('calendar', k.apps), kind = m[2]!; if (app) return [{ do: 'app', name: app }, { do: 'keys', keys: 'cmd+t', say: '' }, { do: 'keys', keys: `cmd+${['day', 'week', 'month', 'year'].indexOf(kind) + 1}`, say: '' }, { do: 'keys', keys: m[1] === 'next' ? 'cmd+right' : 'cmd+left', say: `Calendar shows the ${m[1]} ${kind}.` }];
   }
+  // The files, the pages for something new, and the few settings that are a page and not a switch.
+  const file = fileWish(said); if (file) return [{ do: 'file', ...file }];
+  if ((m = /^(?:open|create|make|start|new)(?: me)? (?:a )?(?:new |blank |fresh )*google (docs?|document|sheets?|spreadsheet|slides?|form|meet)(?: presentation| document| meeting| file)?$/.exec(s)) && /^(?:create|make|start|new)|\b(?:new|blank|fresh)\b/.test(s)) return [{ do: 'url', url: fresh[m[1]!]![0], name: fresh[m[1]!]![1] }];
+  if (/^(?:compose|start|create|open|write) (?:a )?(?:new |blank )(?:e-?mail|mail)$/.test(s)) return [{ do: 'url', url: 'https://mail.google.com/mail/?view=cm&fs=1', name: 'a new email in Gmail' }];
+  if (/^(?:change|set) (?:the |my )?(?:desktop )?(?:wallpaper|desktop background|desktop picture)$/.test(s)) return [{ do: 'url', url: 'settings:wallpaper', name: 'Wallpaper settings' }];
+  if (/^check for (?:(?:any|new|mac|macos|windows|software|system) )*updates?$/.test(s)) return [{ do: 'url', url: 'settings:updates', name: 'Update settings' }];
+  if (k.site === 'youtube' && (m = /^(?:open|show|show me|go to|take me to) my (subscriptions|history|watch later|watch history)$/.exec(s))) return [{ do: 'url', url: pages[`youtube ${m[1]!.replace('watch history', 'history')}`]!, name: `your ${m[1]}` }];
   const mail = mailSearch(said, new Date()); if (mail) return [{ do: 'url', url: mailUrl(mail), name: 'Gmail' }];
   const wish = windowWish(raw, (n) => appNamed(n, k.apps)); if (wish) return wish.map((w) => ({ do: 'window', ...w }));
   // One whole command, however politely said ("do one thing, close the tab"). Before "open", which would take "open another tab" for the name of an app.
   const daily = everyday(raw, k); if (daily) return daily;
   // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
   if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
-  if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${qs(at(1))}`, name: 'YouTube' }];
+  if ((m = /^search (?:on )?(google|spotify|linkedin|netflix|google maps|instagram|bing) for (.+)$/.exec(s))) return [{ do: 'url', url: finders[m[1]!] + qs(at(2)), name: m[1] === 'google' ? 'the web' : titled(m[1]!) }];
+  if ((m = /^(?:show me|show|find|find me|get me|search for) (?:some |a few )?(?:pictures?|images?|photos?|pics?) of (.+)$/.exec(s)) && !/\b(?:my|me|us|our|this|that|it|him|her|them)\b/.test(m[1]!) && !/ (?:in|on|from) \S+$/.test(m[1]!) && !twoThings(m[1]!)) return [{ do: 'url', url: finders['google images']! + qs(at(1)), name: 'Google Images' }];
+  if ((m = /^(?:show me |show |get me |what(?:'s|s| is) |give me |tell me )?(?:the )?(?:(?:latest|top|today'?s?|todays|recent|breaking) )*(?:news|headlines)(?: (?:today|right now|now))?(?: (?:about|on) (.+?))?(?: (?:today|right now|now))?$/.exec(s)) && !/^(?:it|this|that|these|my|the (?:page|screen)|screen|youtube|hold)\b/.test(m[1] ?? '') || /^what(?:'s|s| is) (?:in|on) the news(?: today| right now| now)?$/.test(s)) return [{ do: 'url', url: m?.[1] ? `https://news.google.com/search?q=${qs(at(1))}` : 'https://news.google.com', name: 'the news' }];
+  if (/^(?:what(?:'s|s| is) |show me |check |tell me )?(?:the )?(?:(?:live )?(?:cricket|football|nba|nfl|ipl|match) score(?:s|card)?|(?:live )?score of (?:the )?[a-z ]{2,40}(?:match|game)|(?:gold|silver|petrol|diesel|gas|bitcoin|crude oil) (?:price|rate)|[a-z&. ]{2,30} (?:stock|share) price)(?: today| now| right now)?\??$/.test(s)) return web(said.replace(/^(?:what(?:'s|s| is|’s)|show me|check|tell me) (?:the )?/i, '').replace(/\?$/, ''), 'the web');
+  if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^you ?tube (how to .+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${qs(at(1))}`, name: 'YouTube' }];
   if ((m = /^(?:search for|search|look for|find|show me|look up) (.+?) (?:on|in|from) (amazon(?:\.in| india)?|flipkart|ebay|walmart|google|bing|wikipedia|reddit|github|netflix|spotify|linkedin|google maps|maps|google images|instagram|x|twitter|etsy|best ?buy|target)$/.exec(s)) || (m = /^(?:search|look on) (amazon(?:\.in| india)?|flipkart|ebay|walmart|wikipedia|reddit|github|spotify|linkedin|etsy|best ?buy|target) for (.+)$/.exec(s))) {
     const first = m[1]! in finders || /^amazon/.test(m[1]!), where = (first && !(m[2]! in finders) ? m[1]! : m[2]!).replace('best buy', 'bestbuy').replace('amazon india', 'amazon.in'), what = first && !(m[2]! in finders) ? at(2) : at(1);
     if (finders[where]) return [{ do: 'url', url: finders[where] + qs(what), name: titled(where) }];
@@ -128,9 +158,10 @@ function one(raw: string, k: Known): Quick[] | null {
   const here = searchHere(said, k.site ?? null), finder = k.site === 'youtube' ? 'https://www.youtube.com/results?search_query=' : k.site === 'web' ? finders.google : finders[k.site ?? ''];
   if (here && finder) return [{ do: 'url', url: finder + q(here), name: k.site === 'web' ? 'the web' : titled(k.site!) }];
   if ((m = /^(?:go|scroll|jump) to (?:the )?(top|bottom|end)(?: of the page)?$/.exec(s))) { const up = m[1] === 'top'; return [{ do: 'keys', keys: k.mac ? (up ? 'cmd+up' : 'cmd+down') : up ? 'ctrl+home' : 'ctrl+end', say: up ? 'At the top' : 'At the bottom' }]; }
-  if ((m = /^(?:open|launch|start|run|go to|show|show me|switch to|bring up|take me to|visit)(?: up)? (?:the |my )?(.+?)(?: app| application| website| site| folder)?$/.exec(s))) {
-    const what = m[1]!, folder = what.replace(/ folder$/, '');
+  if ((m = /^(?:open|launch|start|run|go to|show me|show|switch to|bring up|take me to|visit)(?: up)? (?:the |my )?(.+?)(?: app| application| website| site| folder)?$/.exec(s))) {
+    const what = (heardSite[m[1]!] ?? m[1]!).replace(/ dot (com|org|net|in|co|io)$/, '.$1'), folder = what.replace(/ folder$/, '');
     if (folders.has(folder)) return [{ do: 'folder', name: folder }];
+    if (!k.mac && /^(?:the )?(?:computer |windows |pc )?settings$/.test(what) && !appNamed('settings', k.apps)) return [{ do: 'url', url: 'settings:home', name: 'Settings' }];
     const app = appNamed(what, k.apps); if (app) return [{ do: 'app', name: app }];
     if (/^(?:file manager|file explorer|files|explorer|my files)$/.test(what)) return [{ do: 'folder', name: 'documents' }];
     if (pages[what]) return [{ do: 'url', url: pages[what], name: what }];
@@ -140,9 +171,15 @@ function one(raw: string, k: Known): Quick[] | null {
     return null;
   }
   const which = compared(said); if (which) return [{ do: 'say', text: which }];
-  const answer = talk(s.replace(/['’?]/g, '')); if (answer) return [{ do: 'say', text: answer }];
-  if ((m = /^(?:find|search|search for|look for|show|show me|where is|where are|any)?\s*(?:the |a |some )?(?:best |nearest |closest |good )*(.+?) (?:near|around|close to) (?:me|here|my place)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/search/${q(m[1]!)}`, name: 'Maps' }];
-  if (/^(?:what(?:s| is|'s|’s) |hows |how is |how's |find me |find |show me |show |check |tell me |get me )?(?:the )?(?:weather|temperature|forecast)(?: (?:in|for|at|today|tomorrow|now|this|on|like)\b.*)?\??$/.test(s)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(said.replace(/^(?:what(?:s| is|'s|’s)|hows|how is|how's|find me|find|show me|show|check|tell me|get me) (?:the )?/i, '').replace(/\?$/, ''))}`, name: 'the weather' }];
+  const now = k.now ?? new Date(), rate = exchange(said); if (rate) return [...web(rate.search, 'today’s rate'), { do: 'say', text: rate.say }];
+  const fact = facts(said, now); if (fact) return [{ do: 'say', text: fact }];
+  const answer = talk(s.replace(/['’?]/g, ''), now); if (answer) return [{ do: 'say', text: answer }];
+  if ((m = /^(?:where(?:'s|s| is) |find(?: me)? |show me )?the (?:nearest|closest) ([a-z ]{3,40})$/.exec(s) ?? /^(?:nearest|closest) ([a-z ]{3,40})$/.exec(s)) && !/\b(?:to|of|star|planet|and|then|tab|window|button|friend|value|number)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/maps/search/${q(m[1]!)}`, name: 'Maps' }];
+  if ((m = /^how far is (.{3,40}?) from (.{3,40}?)( by (?:car|road))?\??$/.exec(s)) && !/\b(?:moon|sun|earth|mars|venus|jupiter|saturn|pluto|star|here|this|that|it|my|the (?:top|edge|wall))\b/.test(`${m[1]} ${m[2]}`)) return [{ do: 'url', url: `https://www.google.com/maps/dir/?api=1&origin=${q(at(2))}&destination=${q(at(1))}`, name: 'Maps' }];
+  if ((m = /^how long (?:does|will|would) it take to drive to (.{3,50}?)(?: from (?:here|home))?\??$/.exec(s)) && !/\bfrom\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/maps/dir/?api=1&destination=${q(at(1))}&travelmode=driving`, name: 'Maps' }];
+  if ((m = /^(?:find|search|search for|look for|show|show me|where is|where are|any)?\s*(?:me |us )?(?:the |a |some )?(?:best |nearest |closest |good )*(.+?) (?:near|around|close to) (?:me|here|my place)( open(?: now)?| that (?:is|are) open(?: now)?)?$/.exec(s)) && !/^(?:open|buy|call|book|order|text|message|is|are|why|how|what|who|when|if|write|make|create|remind|tell|play)\b/.test(m[1]!)) { if (m[2]) m[1] += ' open now'; return [{ do: 'url', url: `https://www.google.com/maps/search/${q(m[1]!)}`, name: 'Maps' }]; }
+  if (/^(?:will it|is it going to|is it gonna) (?:rain|snow|be (?:hot|cold|sunny|windy))(?: (?:today|tonight|tomorrow|this weekend|this evening))?(?: in [a-z ]{2,30})?\??$|^(?:do|will) i need (?:an umbrella|a jacket|a coat)(?: today| tomorrow| tonight)?\??$|^how (?:hot|cold|warm) is it(?: outside)?(?: today| right now| now)?(?: in [a-z ]{2,30})?\??$/.test(s)) { const when = /\b(?:today|tonight|tomorrow|this weekend|this evening)\b/.exec(s)?.[0], where = /\bin ([a-z ]{2,30}?)(?= today| tomorrow| tonight|\??$)/.exec(s)?.[0]; return web(['weather', where, when].filter(Boolean).join(' '), 'the weather'); }
+  if (/^(?:what(?:s| is|'s|’s) |hows |how is |how's |find me |find |show me |show |check |tell me |get me )?(?:the )?(?:weather|temperature|forecast)(?: (?:in|for|at|today|tomorrow|now|this|on|like)\b.*)?\??$/.test(s)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(said.replace(/^(?:what(?:s| is|'s|’s)|hows|how is|how's|find me|find|show me|show|check|tell me|get me) (?:the )?/i, '').replace(/\?$/, '').replace(/^((?:weather|temperature|forecast)) (?:be )?like\b/i, '$1'))}`, name: 'the weather' }];
   if ((m = /^(?:get |show |show me |give me |find )?(?:the )?(?:directions|route|way) to (.+)$/.exec(s)) || (m = /^(?:navigate|take me) to (.+)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/dir/?api=1&destination=${q(at(1))}`, name: 'Maps' }];
   if (k.mac && (m = /^(?:close|quit|exit|kill)(?: the| my)? (.+?)(?: app| application| browser)?$/.exec(s))) { const app = appNamed(m[1]!, k.apps); if (app) return [{ do: 'quit', name: app }]; }
   if ((m = /^scroll (up|down)(?: (a bit|a little|a lot|more|again))?$/.exec(s))) return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/bit|little/.test(m[2] ?? '') ? 5 : /lot/.test(m[2] ?? '') ? 30 : 12) }];
@@ -172,7 +209,7 @@ export function instant(words: string, k: Known): Quick[] | null {
   if (!text || text.length > 160 || /\n/.test(text)) return null;
   // "Search for the most viewed song and play it" has to compare the results first.
   if (mostViewed(text, k.site ?? null) !== null) return null;
-  const whole = one(text, k); if (whole) return whole;
+  const bare = polite(text), whole = one(text, k) ?? (bare && bare !== text ? one(bare, k) : null); if (whole) return whole;
   const m = /^(.*?\S)(?:,? and then | then |,? and |, |[.;] )(.+)$/i.exec(text); if (!m) return null;
   const first = one(m[1]!, k); if (!first) return null;
   // "Open calculator and work out 48 times 17": the sum also goes into the app they asked for.

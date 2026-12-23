@@ -82,6 +82,8 @@ const base = (g: string) => { const w = g.toLowerCase().replace(/ing$/, ''); ret
 
 /** Reads a request to keep going back to something. Null when it is not clearly one: "watch Avengers" and "keep it" are something else. */
 export function watchRequest(words: string, now: Date): Watch | null {
+  // The computer's own updates have a page in its settings.
+  if (/^(?:(?:please|can you|could you|asku)[, ]+)*check for (?:(?:any|new|mac|macos|windows|software|system) )*updates?(?: please)?[.!?]*$/i.test(words.trim())) return null;
   let t = tidy(words); const at = now.getTime();
   if (!opener.test(t) || /\bautomations?\b/i.test(t)) return null;
   const g = gap.exec(t); let every = 0;
