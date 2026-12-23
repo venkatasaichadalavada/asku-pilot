@@ -1261,8 +1261,10 @@ export class Pilot {
   }
   /** Waits for the page of a search: its title has the words in it, and for a name, someone by that name is on it. 'other' is a page full of others. */
   private async arrived(l: Lead): Promise<'yes' | 'other' | 'no'> {
-    let since = 0;
-    for (const until = Date.now() + 5000; Date.now() < until && !this.starting?.stopped; await sleep(80)) {
+    let since = 0, until = Date.now() + 5000; const from = Date.now(), host = hostIn(l.url);
+    for (; Date.now() < until && !this.starting?.stopped; await sleep(80)) {
+      // A slow line: while the browser is still on its way to that very site, the page gets up to half a minute.
+      if (!since && host && until - Date.now() < 400 && Date.now() - from < 30_000) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 120, excludePids: [process.pid] }), at = hostIn(addressOf(now.elements)); if (at === host || at.endsWith(`.${host}`)) { until = Date.now() + 1500; this.set({ status: 'Waiting for the page' }); } }
       const s = since ? await this.helper.call<Snapshot>('snapshot', { image: false, limit: 220, excludePids: [process.pid] }) : await this.inFront();
       if (!since && s.window.toLowerCase().includes(l.what.toLowerCase()) && siteInFront(s) === 'youtube') since = Date.now();
       if (since && !l.shorter && Date.now() - since > 700) return 'yes';
