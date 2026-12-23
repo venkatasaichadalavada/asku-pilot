@@ -707,9 +707,11 @@ final class Hands {
         let wanted = name.lowercased().replacingOccurrences(of: ".app", with: "").trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty else { throw Failure(code: "bad_request", message: "open_app needs a name.") }
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        if let app = running.first(where: { $0.localizedName?.lowercased() == wanted }) ?? running.first(where: { $0.localizedName?.lowercased().contains(wanted) ?? false }), let url = app.bundleURL {
+        if let app = running.first(where: { $0.localizedName?.lowercased() == wanted }), let url = app.bundleURL {
             return try launch(url)
         }
+        // From the start of a word: "code" is not Xcode and "word" is not 1Password.
+        let starts = { (title: String) in title.hasPrefix(wanted) || title.contains(" " + wanted) }
         var best: (Int, URL)?
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         for dir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities", home + "/Applications", "/System/Library/CoreServices"] {
@@ -720,11 +722,13 @@ final class Hands {
                 for a in apps {
                     let url = URL(fileURLWithPath: a), shown = FileManager.default.displayName(atPath: a).lowercased().replacingOccurrences(of: ".app", with: "")
                     let file = url.deletingPathExtension().lastPathComponent.lowercased()
-                    let score = shown == wanted || file == wanted ? 3 : shown.hasPrefix(wanted) || file.hasPrefix(wanted) ? 2 : shown.contains(wanted) || file.contains(wanted) ? 1 : 0
+                    let score = shown == wanted || file == wanted ? 3 : shown.hasPrefix(wanted) || file.hasPrefix(wanted) ? 2 : starts(shown) || starts(file) ? 1 : 0
                     if score > (best?.0 ?? 0) { best = (score, url) }
                 }
             }
         }
+        // An app by exactly that name comes before an open one that only has it in its name.
+        if best?.0 != 3, let url = running.first(where: { $0.localizedName.map { starts($0.lowercased()) } ?? false })?.bundleURL { return try launch(url) }
         guard let url = best?.1 ?? elsewhere(wanted) else { throw Failure(code: "not_found", message: "No app called \(name) on this computer.") }
         return try launch(url)
     }
@@ -739,7 +743,7 @@ final class Hands {
         // Parts of other apps, the trash and what programmers build are not what someone means.
         let mine = found.filter { path in path.hasSuffix(".app") && !["/System/", ".app/", "/.Trash/", "/Library/", "/DerivedData/", "/node_modules/", "/private/"].contains { path.contains($0) } }
         let title = { (path: String) in URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent.lowercased() }
-        return (mine.first { title($0) == plain } ?? mine.first { title($0).hasPrefix(plain) } ?? mine.min { $0.count < $1.count }).map { URL(fileURLWithPath: $0) }
+        return (mine.first { title($0) == plain } ?? mine.first { title($0).hasPrefix(plain) } ?? mine.filter { title($0).contains(" " + plain) }.min { $0.count < $1.count }).map { URL(fileURLWithPath: $0) }
     }
     private func launch(_ url: URL) throws -> JSON {
         let done = DispatchSemaphore(value: 0), config = NSWorkspace.OpenConfiguration()

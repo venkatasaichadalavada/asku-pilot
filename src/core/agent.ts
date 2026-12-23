@@ -2,7 +2,7 @@ import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
 import { canKeep, plainAnswer } from './personal.ts';
 import { posterScript, readArt, readPoster } from './poster.ts';
-import { newEntry, inSheet, rowPlan } from './sheet.ts';
+import { bookOf, inSheet, missing, newEntry, rowPlan } from './sheet.ts';
 import { newestCode, withoutCode } from './codes.ts';
 import { against, siteName } from './orders.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
@@ -487,15 +487,20 @@ export class Agent {
     const rows = step.text!.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
     if (rows.some((r) => r.some(hasCardNumber))) throw new StepProblem('that looks like a card number. The person types those.');
     await this.gate(c.signal);
-    await pc.key('esc'); await pc.key(sheets ? 'cmd+j' : 'ctrl+g'); 
+    await pc.key('esc');
+    // The title changes to "Edited" or "Saved" while Asku writes, so the book is known by its name, read just before.
+    const book = sheets ? '' : bookOf((await pc.look({ image: false })).window);
+    await pc.key(sheets ? 'cmd+j' : 'ctrl+g');
     // Excel's little Go To window can take a moment. Typed too early, the place would land in a cell.
-    const until = async (ok: (window: string) => boolean, ms: number) => { for (const end = Date.now() + ms; ;) { if (ok((await pc.look({ image: false })).window.trim())) return true; if (Date.now() > end) return false; await sleep(60, c.signal); } };
-    if (sheets) await sleep(260, c.signal); else if (!(await until((w) => /^go to\b/i.test(w), 1200))) await sleep(200, c.signal);
+    const until = async (ok: (window: string) => boolean, ms: number) => { for (const end = Date.now() + ms; ;) { if (ok(bookOf((await pc.look({ image: false })).window))) return true; if (Date.now() > end) return false; await sleep(60, c.signal); } };
+    let opened = true; if (sheets) await sleep(260, c.signal); else opened = await until((w) => w !== book, 1200);
     // Letters sent to the window alone can miss its box, so they go to the box itself.
     const box = sheets ? undefined : (await pc.look({ image: false })).elements.find((e) => e.role === 'textfield' && /^reference/i.test(e.name.trim()));
+    // Without that window, the place would be typed over whatever is in the chosen cell.
+    if (!opened && !box && /\bexcel\b/i.test(c.shot.app)) throw new StepProblem('Excel did not open its Go To window, so nothing was written. Try once more.');
     await pc.type(step.name!.split(':')[0]!.toUpperCase(), box?.id); await pc.key('enter');
     // Back in the same sheet, or Excel is showing a message about the place. Nothing may be typed into that.
-    if (sheets) await sleep(220, c.signal); else if (!(await until((w) => w === c.shot.window.trim(), 1500))) { await pc.key('enter'); await sleep(250, c.signal); await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
+    if (sheets) await sleep(220, c.signal); else if (!(await until((w) => w === book, 1500))) { await pc.key('enter'); await sleep(250, c.signal); await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
     for (const row of rows) {
       for (const [i, value] of row.entries()) {
         await this.gate(c.signal);
@@ -508,11 +513,11 @@ export class Agent {
     }
     this.drafting = false;
     await sleep(80, c.signal);
-    // "Done" has to be true: where the sheet can be read, the first value has to be in it.
-    const first = rows.flat().find((v) => /^[\p{L} ]{2,}$/u.test(v.trim()))?.trim(); if (!first || sheets) return;
-    let seen: Snapshot['elements'] = []; const there = () => seen.some((e) => e.role === 'cell' && e.value?.trim().toLowerCase().includes(first.toLowerCase()));
-    for (let i = 0; i < 4; i++) { seen = (await pc.look({ image: false })).elements; if (there() || !seen.some((e) => e.role === 'cell')) return; await sleep(150, c.signal); }
-    throw new StepProblem(`the sheet does not show “${first}” in ${step.name}. Nothing may have been written.`);
+    // "Done" has to be true: where the sheet can be read, what was written has to be in it.
+    if (sheets) return;
+    let gone: string | null = null;
+    for (let i = 0; i < 4; i++) { gone = missing(step.name!, rows, (await pc.look({ image: false })).elements); if (!gone) return; await sleep(150, c.signal); }
+    throw new StepProblem(`the sheet does not show “${gone}” where it was written. Nothing may have been written.`);
   }
 
   /** Sets one field of a form the way its kind needs, and makes sure a choice really took. */

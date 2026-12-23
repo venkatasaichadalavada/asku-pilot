@@ -59,5 +59,5 @@ test('pages of the computer’s own settings', () => {
 });
 test('an app that is not on the list is looked for by its name', () => {
   assert.deepEqual(maybeApp('open Blender'), { name: 'Blender', sure: false }); assert.deepEqual(maybeApp('Please launch the Wacom Tablet app.'), { name: 'Wacom Tablet', sure: true });
-  for (const no of ['open the first video', 'open it', 'open a new tab', 'open Blender and make a cube', 'start playing music', 'open the link from Maya', 'what is open']) assert.equal(maybeApp(no), null, no);
+  for (const no of ['open the first video', 'open it', 'open a new tab', 'open Blender and make a cube', 'start playing music', 'open the link from Maya', 'what is open', 'run the app', 'open box', 'open code', 'start work']) assert.equal(maybeApp(no), null, no);
 });

@@ -249,3 +249,16 @@ test('a voice in the room is not talked into a task, and leaves the talk as it w
   const real = setup(), twice = script({ text: none }, act({ do: 'click', id: 3 })); await run(real, twice.provider, 'attach it and send', { ...rules, heard: true }); assert.deepEqual(real.did, ['click 3']);
 });
 test('the last request is only told when they point back at it', () => { for (const t of ['now send it', 'make it longer', 'who won', 'the second one']) assert.ok(pointsBack(t), t); for (const t of ['keep headers like name phone number email address', 'open the bluetooth settings', 'write a packing list for a two day trip']) assert.ok(!pointsBack(t), t); });
+test('cells are written only once Excel is at the place, also when its title changes', async () => {
+  const excel = (works: boolean) => {
+    const did: string[] = []; let window = 'Budget.xlsx', book = window, held = '', at = ''; const put = new Map<string, string>();
+    const pc = { look: async () => ({ app: 'Microsoft Excel', pid: 1, window, display: [0, 0, 1000, 500], elements: ['A2', 'A3'].map((n, i) => el(i + 1, 'cell', n, { value: put.get(n) ?? '' })) }) as Snapshot, point: async () => {},
+      type: async (t: string) => { did.push(t); held = t; }, key: async (k: string) => { if (k === 'ctrl+g' && works) window = 'Go To'; else if (k === 'enter') { if (window === 'Go To') { at = held; window = book; } else { put.set(at, held); window = book = 'Budget — Edited'; } } } } as unknown as Computer;
+    return { did, put, agent: new Agent(pc, { status: () => {}, saying: () => {}, approve: async () => ({ yes: true, words: '' }) } as unknown as Person) };
+  };
+  const two = { steps: [{ do: 'cells', name: 'A2', text: 'Maya' }, { do: 'cells', name: 'A3', text: 'Ravi' }] }, ok = excel(true), m = script({ calls: [{ id: '1', name: 'act', args: two }] }, { text: 'Done.' });
+  await run({ agent: ok.agent } as ReturnType<typeof setup>, m.provider, 'fill it in'); assert.deepEqual([...ok.put], [['A2', 'Maya'], ['A3', 'Ravi']]);
+  // Its Go To window never came: typing now would put "A2" into whatever cell is chosen.
+  const no = excel(false), n = script({ calls: [{ id: '1', name: 'act', args: two }] }, { text: 'It did not work.' });
+  await run({ agent: no.agent } as ReturnType<typeof setup>, n.provider, 'fill it in'); assert.deepEqual(no.did, []);
+});
