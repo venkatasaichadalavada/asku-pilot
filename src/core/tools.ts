@@ -82,13 +82,14 @@ export const tools: ToolSpec[] = [
 /** Offered only when Photoshop is here. The design itself is ours, so a model of any size gets a good one. */
 export const posterTool: ToolSpec = {
   name: 'poster',
-  description: 'Design a poster, flyer, banner or social post in Photoshop, still or animated. Makes real layers the person can change, and saves a PSD and a GIF or PNG. Invent short, fitting words when they gave only a topic.',
+  description: 'Design a poster, flyer, banner or social post in Photoshop, still or animated. Makes real layers the person can change, and saves a PSD and a GIF or PNG. Invent short, fitting words when they gave only a topic. When they were not happy with the last one, change the drawing, the style and the colors, not only the words.',
   parameters: {
     type: 'object',
     properties: {
       title: s('The big words, two to four of them'), subtitle: s('One short line'), details: s('Date, place or address, only if they gave it'),
       style: { type: 'string', enum: ['bold', 'neon', 'elegant', 'playful'] }, background: s('A color such as #10214b, only if they asked for one'), accent: s('A second color, only if they asked for one'),
-      animated: { type: 'boolean', description: 'true when they say animated, animation, motion or GIF' }, shape: { type: 'string', enum: ['portrait', 'square', 'story'] },
+      animated: { type: 'boolean', description: 'true when they say animated, animation, motion or GIF' }, shape: { type: 'string', enum: ['portrait', 'square', 'story', 'wide'], description: 'wide (16:9) for YouTube, thumbnails, banners and slides' },
+      art: s('An SVG drawing of the subject, which makes the poster about something: for cooking a steaming pan with vegetables, for music a guitar. viewBox="0 0 800 800", transparent background, filling the square. A rich flat illustration of 25 to 60 shapes with highlights, shadows and 5 to 8 colors that stand out against the accent color behind it. Only path, circle, ellipse, rect, polygon, g and gradients. No text. Always send it.'),
     },
     required: ['title', 'style', 'animated'],
   },

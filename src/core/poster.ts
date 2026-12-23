@@ -2,7 +2,7 @@
  * A poster made of real Photoshop layers, so the person can change every part afterwards. The script is written here and
  * not by the model: a small model only has to choose the words, a style and colors, and the result is always sound.
  */
-export interface Poster { title: string; subtitle: string; details: string; style: 'bold' | 'neon' | 'elegant' | 'playful'; background: string; accent: string; animated: boolean; shape: 'portrait' | 'square' | 'story' }
+export interface Poster { title: string; subtitle: string; details: string; style: 'bold' | 'neon' | 'elegant' | 'playful'; background: string; accent: string; animated: boolean; shape: 'portrait' | 'square' | 'story' | 'wide'; /** A picture file of the subject, already drawn. */ art?: string }
 
 const looks: Record<Poster['style'], { background: string; accent: string }> = {
   bold: { background: '#ff4b2e', accent: '#ffd23f' }, neon: { background: '#0c0a1f', accent: '#ff2e93' }, elegant: { background: '#f3ece0', accent: '#b8863b' }, playful: { background: '#c9f0ff', accent: '#ff7a59' },
@@ -19,7 +19,18 @@ export function readPoster(a: Record<string, unknown>): Poster | null {
   const look = looks[style];
   let background = color(a.background, look.background), accent = color(a.accent, look.accent);
   if (background === accent) accent = look.accent === background ? '#ffffff' : look.accent;
-  return { title, subtitle: words(a.subtitle, 90), details: words(a.details, 120), style, background, accent, animated: a.animated === true || a.animated === 'true', shape: (['portrait', 'square', 'story'] as const).find((s) => s === a.shape) ?? 'portrait' };
+  return { title, subtitle: words(a.subtitle, 90), details: words(a.details, 120), style, background, accent, animated: a.animated === true || a.animated === 'true', shape: (['portrait', 'square', 'story', 'wide'] as const).find((s) => s === a.shape) ?? 'portrait' };
+}
+
+/** The model's drawing, if it is one that can be used. It is shown as a picture, which can neither run code nor load anything. */
+export function readArt(v: unknown): string | null {
+  const s = String(v ?? '').trim(), at = s.indexOf('<svg'), end = s.lastIndexOf('</svg>');
+  if (at < 0 || end < at || end - at > 60_000) return null;
+  let svg = s.slice(at, end + 6);
+  if (/<(script|foreignObject|image|iframe|text)\b|\bon\w+\s*=|(href|url)\s*[=(]\s*["']?\s*(https?|file|data):/i.test(svg)) return null;
+  if (!/\bviewBox=/i.test(svg.slice(0, 400))) return null;
+  if (!/\bxmlns=/.test(svg.slice(0, 400))) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  return svg.replace(/^<svg([^>]*)>/, (_m, a: string) => `<svg${a.replace(/\s(width|height)="[^"]*"/g, '')} width="1400" height="1400">`);
 }
 
 /** Text becomes part of a script only as an escaped literal, so words can never turn into code. */
@@ -28,7 +39,7 @@ const literal = (v: unknown) => JSON.stringify(v).replace(/[\u007f-\uffff]/g, (c
 /** ExtendScript, which is JavaScript of 1999: no let, no arrow functions, no array helpers. */
 export function posterScript(p: Poster): string {
   return `(function (P) {
-  var size = { portrait: [1080, 1350], square: [1080, 1080], story: [1080, 1920] }[P.shape], W = size[0], H = size[1], M = 84;
+  var size = { portrait: [1080, 1350], square: [1080, 1080], story: [1080, 1920], wide: [1920, 1080] }[P.shape], W = size[0], H = size[1], M = P.shape === 'wide' ? 96 : 84, wide = P.shape === 'wide', TW = wide ? W * 0.56 - M : W - 2 * M;
   var units = app.preferences.rulerUnits, type = app.preferences.typeUnits, dialogs = app.displayDialogs;
   app.preferences.rulerUnits = Units.PIXELS; app.preferences.typeUnits = TypeUnits.PIXELS; app.displayDialogs = DialogModes.NO;
   function id(s) { return stringIDToTypeID(s); }
@@ -78,13 +89,20 @@ export function posterScript(p: Poster): string {
     var ground = layer('Background'), shapes = [];
     gradient(ground, mix(P.background, '#ffffff', P.animated ? 0.04 : 0.1), mix(P.background, '#000000', P.style === 'elegant' ? 0.03 : P.animated ? 0.07 : 0.16), Math.PI / 3);
     var foot = P.details ? 150 : 90, big;
+    // The subject: a drawing on a disc of the second color. On a wide page it stands beside the words, else above them.
+    if (P.art) {
+      var side = wide ? H * 0.8 : Math.min(W * 0.78, H * (P.shape === 'square' ? 0.5 : 0.47)), ax = wide ? W * 0.77 : W / 2, ay = wide ? H / 2 : H * (P.shape === 'square' ? 0.27 : 0.28);
+      if (P.style !== 'elegant') { big = layer('Disc'); fill(big, round(ax, ay, side * 0.5), P.style === 'neon' ? mix(P.accent, P.background, 0.35) : P.accent, P.style === 'neon' ? 90 : 0); shapes.push([big, 0, -18]); }
+      var from = app.open(new File(P.art)), pic = from.activeLayer.duplicate(doc, ElementPlacement.PLACEATBEGINNING); from.close(SaveOptions.DONOTSAVECHANGES); app.activeDocument = doc; pic.name = 'Illustration';
+      var pb = box(pic), k0 = side * 0.94 / Math.max(pb[2] - pb[0], pb[3] - pb[1]); doc.activeLayer = pic; pic.resize(k0 * 100, k0 * 100, AnchorPosition.MIDDLECENTER); pb = box(pic); pic.translate(ax - (pb[0] + pb[2]) / 2, ay - (pb[1] + pb[3]) / 2); shapes.push([pic, 0, -30]);
+    }
     if (P.style === 'elegant') {
       var frame = layer('Frame'); fill(frame, rect(44, 44, W - 88, 3), P.accent); fill(frame, rect(44, H - 47, W - 88, 3), P.accent); fill(frame, rect(44, 44, 3, H - 88), P.accent); fill(frame, rect(W - 47, 44, 3, H - 88), P.accent);
-      big = layer('Moon'); fill(big, round(W * 0.68, H * 0.27, W * 0.19), P.accent); shapes.push([big, 0, 26]);
-    } else if (P.style === 'neon') {
+      if (!P.art) { big = layer('Moon'); fill(big, round(W * 0.68, H * 0.27, W * 0.19), P.accent); shapes.push([big, 0, 26]); }
+    } else if (P.style === 'neon' && !P.art) {
       big = layer('Glow'); fill(big, round(W * 0.7, H * 0.28, W * 0.3), P.accent, 120); shapes.push([big, 34, -20]);
       var ring = layer('Ring'); fill(ring, round(W * 0.62, H * 0.27, W * 0.25), mix(P.accent, '#ffffff', 0.35)); doc.selection.select(round(W * 0.62, H * 0.27, W * 0.235), SelectionType.REPLACE, 0, true); doc.selection.clear(); doc.selection.deselect(); shapes.push([ring, 24, -20]);
-    } else {
+    } else if (!P.art) {
       big = layer('Circle'); fill(big, round(W * 0.7, H * 0.25, W * 0.34), P.accent); shapes.push([big, 34, -30]);
       var small = layer('Dot'); fill(small, round(W * 0.2, H * 0.16, W * 0.075), mix(P.background, ink, 0.85)); shapes.push([small, 26, 40]);
       if (P.style === 'playful') { var dot = layer('Dot 2'); fill(dot, round(W * 0.36, H * 0.36, W * 0.045), mix(P.accent, '#ffffff', 0.45)); shapes.push([dot, -30, -34]); }
@@ -93,16 +111,18 @@ export function posterScript(p: Poster): string {
     // The title: few words to a line, each line as wide as the page
     var said = (P.style === 'elegant' ? P.title : P.title.toUpperCase()).split(' '), lines = [], line = '', want = Math.max(5, Math.ceil(P.title.length / Math.min(4, Math.max(1, Math.round(P.title.length / 8)))));
     for (var i = 0; i < said.length; i++) { if (line && (line + ' ' + said[i]).length > want + 2) { lines.push(line); line = said[i]; } else line = line ? line + ' ' + said[i] : said[i]; } if (line) lines.push(line);
-    var room = H * (P.shape === 'square' ? 0.5 : 0.52), titles = [], total = 0, gap = P.style === 'elegant' ? 26 : 20;
+    var room = H * (wide ? 0.56 : P.art ? (P.shape === 'square' ? 0.27 : 0.3) : P.shape === 'square' ? 0.5 : 0.52), titles = [], total = 0, gap = P.style === 'elegant' ? 26 : 20;
     for (i = 0; i < lines.length; i++) {
       var t = write('Title ' + (i + 1), lines[i], fonts, 200, i === lines.length - 1 && lines.length > 1 ? second : ink, P.style === 'elegant' ? -10 : -5), b = box(t);
-      t.textItem.size = new UnitValue(Math.min(200 * (W - 2 * M) / (b[2] - b[0]), 200 * room * 0.55 / (b[3] - b[1])), 'px'); titles.push(t); b = box(t); total += b[3] - b[1] + (i ? gap : 0);
+      t.textItem.size = new UnitValue(Math.min(200 * TW / (b[2] - b[0]), 200 * room * 0.55 / (b[3] - b[1])), 'px'); titles.push(t); b = box(t); total += b[3] - b[1] + (i ? gap : 0);
     }
     if (total > room) for (i = 0, total = 0; i < titles.length; i++) { var f = titles[i].textItem.size.as('px') * room / (total || room); titles[i].textItem.size = new UnitValue(Math.min(f, titles[i].textItem.size.as('px') * 0.8), 'px'); b = box(titles[i]); }
     for (i = 0, total = 0; i < titles.length; i++) { b = box(titles[i]); total += b[3] - b[1] + (i ? gap : 0); }
     var sub = null, tail = null, bottom = H - foot;
-    if (P.details) { tail = write('Details', P.details, plain, 34, ink, 20); b = box(tail); if (b[2] - b[0] > W - 2 * M) tail.textItem.size = new UnitValue(34 * (W - 2 * M) / (b[2] - b[0]), 'px'); b = box(tail); put(tail, M, H - 84 - (b[3] - b[1])); var rule = layer('Line'); fill(rule, rect(M, H - 84 - (b[3] - b[1]) - 34, W - 2 * M, 4), ink); }
-    if (P.subtitle) { sub = write('Subtitle', P.subtitle, plain, 54, ink, 0); b = box(sub); if (b[2] - b[0] > W - 2 * M) sub.textItem.size = new UnitValue(Math.max(30, 54 * (W - 2 * M) / (b[2] - b[0])), 'px'); b = box(sub); put(sub, M, bottom - (b[3] - b[1]) - 24); bottom -= b[3] - b[1] + 64; }
+    if (P.details) { tail = write('Details', P.details, plain, 34, ink, 20); b = box(tail); if (b[2] - b[0] > TW) tail.textItem.size = new UnitValue(34 * TW / (b[2] - b[0]), 'px'); b = box(tail); put(tail, M, H - 84 - (b[3] - b[1])); var rule = layer('Line'); fill(rule, rect(M, H - 84 - (b[3] - b[1]) - 34, TW, 4), ink); }
+    if (P.subtitle) { sub = write('Subtitle', P.subtitle, plain, 54, ink, 0); b = box(sub); if (b[2] - b[0] > TW) sub.textItem.size = new UnitValue(Math.max(wide ? 26 : 30, 54 * TW / (b[2] - b[0])), 'px'); b = box(sub); put(sub, M, bottom - (b[3] - b[1]) - 24); bottom -= b[3] - b[1] + 64; }
+    // Beside a picture the words stand in the middle of the page.
+    if (wide && !P.details) { var lift = Math.max(0, (bottom - total) / 2 - (H - bottom) / 2); bottom -= lift; if (sub) sub.translate(0, -lift); }
     var y = bottom - total - 10;
     for (i = 0; i < titles.length; i++) { put(titles[i], M, y); b = box(titles[i]); y += b[3] - b[1] + gap; if (P.style === 'neon') glow(titles[i], P.accent); }
     doc.backgroundLayer && (doc.backgroundLayer.visible = false);

@@ -130,6 +130,8 @@ async function go(p: string): Promise<void> {
 async function watchPermissions(): Promise<void> {
   const r = await pilot.call('permissions'); if (!['access', 'General', 'Voice'].includes(page)) return;
   if (r.ok && JSON.stringify(r.ok) !== JSON.stringify(permissions)) { permissions = r.ok; draw(); }
+  // Everything is allowed and Asku is already set up, so this window has done its job.
+  if (page === 'access' && info.settings.ready && r.ok?.screen === 'granted' && r.ok.control === 'granted') return later(1200, () => pilot.send('home:done'));
   later(1500, () => void watchPermissions());
 }
 async function checkLocal(): Promise<void> { const r = await pilot.call('local:state'); if (r.ok) local = r.ok; if (['model', 'Model'].includes(page) && document.activeElement?.tagName !== 'INPUT') draw(); }

@@ -1,5 +1,7 @@
 import { app, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, type Quick } from '../core/instant.ts';
@@ -363,6 +365,11 @@ export class Pilot {
       },
       openUrl: async (url) => { await h.call('open_url', { url }); },
       script: runScript,
+      // Drawn as an image, where an SVG can neither run code nor load anything.
+      picture: async (svg) => {
+        const url = await this.overlay.webContents.executeJavaScript(`new Promise((done, fail) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 1400; c.getContext('2d').drawImage(i, 0, 0, 1400, 1400); done(c.toDataURL('image/png')); }; i.onerror = () => fail(new Error('not a picture')); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(${JSON.stringify(svg)}); })`);
+        const file = join(app.getPath('temp'), `asku-${randomUUID()}.png`); await writeFile(file, Buffer.from(String(url).split(',')[1]!, 'base64')); setTimeout(() => void rm(file, { force: true }), 180_000); return file;
+      },
     };
   }
 

@@ -1,6 +1,6 @@
 import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
-import { posterScript, readPoster } from './poster.ts';
+import { posterScript, readArt, readPoster } from './poster.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
 import { smallTools } from './small.ts';
@@ -20,6 +20,8 @@ export interface Computer {
   key(keys: string): Promise<void>;
   openApp(name: string): Promise<string>;
   openUrl(url: string): Promise<void>;
+  /** Turns an SVG drawing into a picture file and returns where it is. */
+  picture?(svg: string): Promise<string>;
   /** Runs a script inside an app and returns what it said. */
   script?(app: string, code: string): Promise<string>;
 }
@@ -270,7 +272,8 @@ export class Agent {
         const p = readPoster(a);
         if (!p) return { text: 'The poster needs a title.', acted: false };
         this.person.status(p.animated ? 'Designing and animating' : 'Designing the poster');
-        const said = await this.inside('Photoshop', posterScript(p));
+        const svg = readArt(a.art); if (svg) p.art = await this.computer.picture?.(svg).catch(() => undefined);
+        const said = `${await this.inside('Photoshop', posterScript(p))}${a.art && !p.art ? ' The drawing could not be used: send a plain SVG with a viewBox and shapes only.' : ''}`;
         c.steps.push({ text: `Designed “${p.title}”`, ms: Date.now() - t });
         return { text: said, acted: true };
       }

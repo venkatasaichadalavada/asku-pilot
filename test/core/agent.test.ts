@@ -1,3 +1,4 @@
+import { readArt } from '../../src/core/poster.ts';
 import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -215,4 +216,10 @@ test('a reply that breaks off is asked for once more', async () => {
 test('stopping while text is typed leaves Return alone', async () => {
   const s = setup({ app: 'Terminal', elements: [el(1, 'textarea', 'Shell')], onDo: (d) => { if (d.startsWith('type')) s.agent.stop(); } });
   const r = await run(s, script(act({ do: 'type', id: 1, text: 'ls', enter: true })).provider); assert.equal(r.outcome, 'stopped'); assert.ok(!s.did.includes('key enter'));
+});
+
+test('takes a drawing only when it is plain shapes', () => {
+  const ok = readArt('Here: <svg viewBox="0 0 800 800" width="20"><circle r="5"/></svg> done')!;
+  assert.match(ok, /^<svg viewBox="0 0 800 800" xmlns|^<svg xmlns/); assert.match(ok, /width="1400" height="1400">/); assert.ok(!ok.includes('width="20"'));
+  for (const bad of ['', '<svg viewBox="0 0 1 1"><script>x</script></svg>', '<svg viewBox="0 0 1 1"><image href="https://x"/></svg>', '<svg viewBox="0 0 1 1" onload="x()"></svg>', '<svg><circle/></svg>']) assert.equal(readArt(bad), null, bad);
 });
