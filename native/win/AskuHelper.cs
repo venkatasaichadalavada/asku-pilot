@@ -415,6 +415,7 @@ namespace AskuPilot
 
             Hooks.Start();
             Speech.StartThread();
+            Eyes.WarmUp();
             Thread worker = new Thread(Work);
             worker.IsBackground = true;
             worker.Name = "requests";
@@ -1286,6 +1287,21 @@ namespace AskuPilot
     {
         const int ScanLimitMs = 640;
         const int WalkAfterMs = 250;
+        // An app that has never been asked before needs a moment to start answering. An empty list costs far more time than waiting.
+        const int FirstLookMs = 2500;
+
+        // Loads Windows' accessibility system before the first task needs it.
+        public static void WarmUp()
+        {
+            Thread t = new Thread(delegate()
+            {
+                try { using (NewCache().Activate()) AutomationElement.RootElement.FindAll(TreeScope.Children, Automation.ControlViewCondition); }
+                catch (Exception e) { Wire.Log("warm up: " + e.Message); }
+            });
+            t.IsBackground = true;
+            t.SetApartmentState(ApartmentState.MTA);
+            t.Start();
+        }
 
         // An id is forgotten once this many newer ones have been given out.
         const int Remembered = 800;
@@ -1640,6 +1656,7 @@ namespace AskuPilot
                     Launch(WalkAll);
                     int left = ScanLimitMs - (int)sw.ElapsedMilliseconds;
                     if (left > 0) WaitHandle.WaitAny(new WaitHandle[] { wholeDone, walkDone }, left);
+                    while (Empty() && !wholeDone.WaitOne(0) && !walkDone.WaitOne(0) && sw.ElapsedMilliseconds < FirstLookMs) Thread.Sleep(20);
                 }
                 stop = true;
                 List<Found> all = new List<Found>();
@@ -1650,6 +1667,15 @@ namespace AskuPilot
                     all.AddRange(InReadingOrder(WithoutRepeats(part)));
                 }
                 return Trim(all, limit);
+            }
+
+            bool Empty()
+            {
+                lock (walked)
+                {
+                    for (int i = 0; i < roots.Count; i++) if (whole[i] != null || walked[i].Count > 0) return false;
+                    return true;
+                }
             }
 
             void SearchAll()

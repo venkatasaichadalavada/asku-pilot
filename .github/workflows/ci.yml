@@ -26,6 +26,7 @@ jobs:
       - name: Test the helper on a real desktop
         run: npm run test:helper
       - name: Open the app and take its picture
+        if: always()
         run: node scripts/smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()

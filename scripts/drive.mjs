@@ -14,7 +14,8 @@ export function startApp(settings) {
   const port = 9300 + Math.floor(Math.random() * 600), profile = mkdtempSync(join(tmpdir(), 'asku-pilot-check-')), windows = {};
   mkdirSync('smoke', { recursive: true });
   if (settings) writeFileSync(join(profile, 'settings.json'), JSON.stringify(settings));
-  const app = spawn(electron, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const packaged = process.env.ASKU_APP;   // a packaged app to check instead of the one in dist/
+  const app = spawn(packaged ?? electron, [...(packaged ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], { stdio: ['ignore', 'inherit', 'inherit'] });
   return {
     pid: app.pid,
   async open(page) {
