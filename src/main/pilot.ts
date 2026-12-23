@@ -732,9 +732,12 @@ export class Pilot {
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
       // Some shops show only two on a screen, and a page that is still loading swallows the first scroll.
-      for (let k = 0, none = 0; k < 10 && none < 3 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
-        const [x, y, wide, high] = list[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); deep++; await sleep(230);
+      const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
+      for (let k = 0, none = 0, held = 0; k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
+        const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); await sleep(230);
         last = await look(); if (!last) return false;
+        // Nothing moved: still loading, or the end. That says nothing about what is further down.
+        if (lies(last) === lay) { held++; continue; } held = 0; deep++;
         const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); none = more.length ? 0 : none + 1;
         for (const o of more) { on.set(key(o), deep); list.push(o); }
       }
@@ -1114,7 +1117,7 @@ export class Pilot {
       };
       let shown = 0, kept = 0;
       /** Looks at these places, asks about a sheet as soon as it is full, and says which ones show it, best first. */
-      const through = async (times: number[], one: (t: number) => Promise<Cell>, says: string): Promise<number[]> => {
+      const through = async (times: number[], one: (t: number) => Promise<Cell>, says: string, last = false): Promise<number[]> => {
         const asks: Promise<number[]>[] = [], all: Cell[] = [], size = Math.min(12, Math.ceil(times.length / Math.ceil(times.length / 12))); let full: Cell[] = [], prior: Cell | null = null;
         const send = () => { if (!full.length) return; const a = ask(full); a.catch(() => {}); asks.push(a); full = []; };
         if (one === see) one = await film(times) ?? see;
@@ -1125,6 +1128,8 @@ export class Pilot {
         }
         if (times.length > 8 && kept === 1) throw new Error('stuck');
         send(); if (!all.length) return []; status('Comparing the pictures'); const lists = (await Promise.all(asks)).filter((l) => l.length); check(); if (lists.length < 2) return lists[0] ?? [];
+        // The closer look goes to the best three places anyway, so up to three sheets need no comparing before it.
+        if (!last && lists.length < 4) return apart(woven(lists), 0.1);
         // The best of several sheets have to be seen side by side.
         const some = apart(woven(lists), 0.1).slice(0, 12), final = await ask(some.map((t) => all.find((c) => c.t === t)!).sort((a, b) => a.t - b.t)); check();
         return [...final, ...some.filter((t) => !final.includes(t))];
@@ -1140,7 +1145,7 @@ export class Pilot {
       await pointerBack(); if (!kept) throw new Error('blind');
       if (!hits.length) { await seek(was, of, 0.6, 8); await play(ran); step('Put it back'); return finish(`**I didn’t find ${skip.length ? 'another place for ' : ''}${it.say} in this video.** I looked at ${shown} pictures from all of it and put it back to ${clock(was)}.`, 'failed'); }
       while (gap > 8) { const near = await through(closer(apart(ordered(hits), gap / 2).slice(0, 2), gap, gap / 5, of, 12), see, 'Looking closer'); gap /= 3; if (near.length) hits = [...near, ...hits.filter((t) => !near.some((n) => Math.abs(n - t) < gap))]; }
-      const top = apart(ordered(hits), gap * 1.1), fine = await through(fresh(closer(top.slice(0, 3), gap, 1.5, of, 21)), see, 'Looking closer'); step('Looked closer');
+      const top = apart(ordered(hits), gap * 1.1), fine = await through(fresh(closer(top.slice(0, 3), gap, 1.5, of, 21)), see, 'Looking closer', true); step('Looked closer');
       const best = fine.length ? ordered(fine)[0]! : top[0]!, start = fine.length ? begins(best, fine, Math.max(1.5, (2 * gap) / 7)) : best;
       return await arrive(start, apart([start, ...ordered(fine), ...top], Math.max(5, gap)).slice(1).filter((t) => Math.abs(t - best) > 5));
     } catch (e) {
