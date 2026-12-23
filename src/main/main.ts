@@ -37,8 +37,10 @@ function start(): void {
     if (!bar.isVisible()) placeBar(bar, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), store.settings.position);
     if (type && pilot.state.mode !== 'approve' && pilot.state.mode !== 'ask' && !pilot.state.listening && ['rest', 'reply', 'problem'].includes(pilot.state.mode)) pilot.set({ mode: 'type' });
     if (type) { pilot.prepare(); bar.show(); bar.focus(); bar.webContents.focus(); } else bar.showInactive();
+    void resumeMic();
   };
-  const hideBar = () => { pilot.mic(false); if (pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); bar.hide(); };
+  const hideBar = () => { pilot.mic(false);   // hidden means not listening, but the choice is kept for when he is back
+    if (pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); bar.hide(); };
   const toggle = () => { if (bar.isVisible() && (bar.isFocused() || pilot.state.mode === 'rest')) hideBar(); else showBar(true); };
 
   /** The first free shortcut wins, because another app may already own the usual one. */
@@ -88,11 +90,16 @@ function start(): void {
     change({ position: at < 0.36 ? 'left' : at > 0.64 ? 'right' : 'center' });
   });
   const toggleMic = async () => {
-    if (pilot.state.listening) return pilot.mic(false);
+    if (pilot.state.listening) { change({ listen: false }); return pilot.mic(false); }
     const p = await helper.call('permissions').catch(() => null);
     if (p?.speech !== 'granted') { const q = await helper.call('permissions', { request: 'speech' }, 70_000).catch(() => null); if (q?.speech !== 'granted') return pilot.set({ mode: 'problem', problem: { title: 'I can’t hear you yet', text: 'Allow the microphone and speech recognition for Asku Pilot in System Settings. Typing always works.', page: 'Voice' } }); }
-    pilot.mic(true);
+    change({ listen: true }); pilot.mic(true);
   };
+  /** Turned on once, the microphone stays on until the person turns it off, also after a restart. */
+  async function resumeMic(): Promise<void> {
+    if (!store.settings.listen || pilot.state.listening) return;
+    if ((await helper.call('permissions').catch(() => null))?.speech === 'granted' && bar.isVisible()) pilot.mic(true);
+  }
 
   // Setup and settings
 

@@ -113,7 +113,7 @@ export class Agent {
       if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task), image: this.unclear(shot) ? shot.image : undefined });
       else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
 
-      let before = '', same = 0, nudged = false, doubted = false;
+      let before = '', same = 0, nudged = false, doubted = false, told = false;
       for (let round = 1; ; round++) {
         await this.gate(signal);
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
@@ -126,8 +126,10 @@ export class Agent {
         this.turns.push({ role: 'assistant', text: reply.text, calls: reply.calls, raw: reply.raw });
 
         if (!reply.calls.length) {
-          if (this.added.length) { this.turns.push({ role: 'user', text: this.takeAdded() }); continue; }
+          if (this.added.length) { told = true; this.turns.push({ role: 'user', text: this.takeAdded() }); continue; }
           if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
+          // Asked to do something, answered with advice: he is here to do it.
+          if (!steps.length && !told && !isQuestion(task)) { told = true; this.turns.push({ role: 'user', text: 'Don\'t explain it: do it now on the computer with the act tool. Answer in words only if it was a question or it truly cannot be done.' }); continue; }
           // Small models sometimes answer from memory. A figure that is nowhere on the screen or in the request gets a second look.
           if (rules.small && steps.length) {
             const known = this.turns.map((t) => (t.role === 'results' ? t.results.map((r) => r.text).join(' ') : t.role === 'user' && !t.text.includes(' is not on the screen. Look') ? t.text : '')).join(' ').replace(/[,\u00a0\u202f]/g, '');
@@ -135,7 +137,7 @@ export class Agent {
             if (guess && !doubted) { doubted = true; this.turns.push({ role: 'user', text: `${guess} is not on the screen. Look at the newest list: what is still missing? Do that step now, or say what the screen really shows.` }); continue; }
             if (guess && !/not (shown|displayed|visible|on the screen)|incorrect/i.test(reply.text)) reply.text = `${reply.text.trim()} I couldn’t see that on the screen, so please check it.`;
           }
-          this.last = { task, reply: reply.text.trim() || 'Done.' };
+          this.last = { task, reply: reply.text.replace(/\*\*|`/g, '').trim() || 'Done.' };
           return end('done', this.last.reply);
         }
 
@@ -280,7 +282,9 @@ export class Agent {
     if (step.do !== 'open_app' && step.do !== 'open_url' && step.do !== 'wait' && isBlockedApp(c.shot.app, c.rules.blockedApps)) throw new StepProblem(`${c.shot.app} is off limits. The person must do that part.`);
     switch (step.do) {
       case 'click': case 'double_click': case 'right_click': case 'type': {
-        const target = await this.target(step, c);
+        let target = await this.target(step, c);
+        // Typing "into" a button would press it first. The words belong wherever the keyboard already is.
+        if (step.do === 'type' && target && ['button', 'menu', 'menuitem', 'checkbox', 'radio', 'tab', 'link'].includes(target.role)) target = undefined;
         if (step.do === 'type') {
           if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
           if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
@@ -404,6 +408,11 @@ export class Agent {
     const last = this.turns.at(-1);
     if (last?.role === 'assistant' && last.calls.length) this.turns.push({ role: 'results', results: last.calls.map((c) => ({ id: c.id, name: c.name, text: 'Stopped by the person.' })) });
   }
+}
+
+/** A question or small talk gets words; everything else is something to do. */
+function isQuestion(task: string): boolean {
+  return /\?\s*$/.test(task) || /^(what|which|who|whose|where|when|why|how|is|are|was|were|does|did|do i|has|have|can i|should|tell me|explain|describe|read|summari[sz]e|translate|hi|hello|hey|thanks|thank you|good (morning|evening|night)|no|yes|ok(ay)?|never ?mind)\b/i.test(task.trim());
 }
 
 function name(s: Step): string {

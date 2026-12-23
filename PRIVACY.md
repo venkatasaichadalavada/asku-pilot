@@ -13,7 +13,8 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 | You open the model settings | A request for the list of models, with your key | The provider you chose |
 | You download a model for your computer | A request for the files | Hugging Face |
 
-Asku looks at the screen only while he works on something you asked for. He listens only while you see "Listening".
+Asku looks at the screen only while he works on something you asked for. He listens only after you turn on
+the microphone. It then stays on, also after a restart, until you turn it off or hide Asku; a green ring shows it.
 
 ## What is left out
 

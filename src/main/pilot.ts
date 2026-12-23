@@ -78,8 +78,8 @@ export class Pilot {
   more(go: boolean): void { const s = this.settleMore; this.settleMore = null; s?.(go); }
   resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
   stop(): void {
-    this.mic(false);
-    if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar) }); }
+    // Stops the work, not the listening: the microphone has its own button.
+    if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
     this.agent.stop();
     this.settleApproval?.({ yes: false, words: '' }); this.settleQuestion?.(''); this.settleMore?.(false);
     this.settleApproval = this.settleQuestion = this.settleMore = null;
@@ -96,7 +96,11 @@ export class Pilot {
   private heard(text: string, final: boolean): void {
     if (!this.state.listening) return;
     this.set({ heard: text });
-    if (final) { this.set({ heard: '' }); this.submit(text); }
+    if (!final) return;
+    this.set({ heard: '' });
+    // With the microphone always on, a cough or an "uh" is not a request.
+    const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
+    if (/[\p{L}\p{N}]{2}/u.test(said)) this.submit(said);
   }
 
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */

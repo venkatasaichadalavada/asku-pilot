@@ -43,7 +43,7 @@
       }
     ],
     "extendInfo": {
-      "NSMicrophoneUsageDescription": "Asku listens only while you see “Listening”, to hear what you want done.",
+      "NSMicrophoneUsageDescription": "Asku listens after you turn on the microphone, to hear what you want done.",
       "NSSpeechRecognitionUsageDescription": "Turns what you say into text."
     }
   },

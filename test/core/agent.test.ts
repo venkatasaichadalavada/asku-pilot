@@ -152,3 +152,10 @@ test('a small model that answers from memory has to look again', async () => {
   const r = await run(s, m.provider, 'work out 48 times 17', { ...rules, small: true });
   assert.deepEqual(s.did, ['click 2', 'click 2']); assert.match(r.reply, /please check it/);
 });
+
+test('advice instead of work is sent back once, a question is not', async () => {
+  const s = setup(), m = script({ text: 'You can press Attach.' }, act({ do: 'click', id: 3 }), { text: 'Attached.' });
+  assert.equal((await run(s, m.provider, 'attach the file')).reply, 'Attached.'); assert.deepEqual(s.did, ['click 3']);
+  const q = setup(), n = script({ text: 'It is a draft.' });
+  assert.equal((await run(q, n.provider, 'what is this')).reply, 'It is a draft.'); assert.equal(n.seen.length, 1);
+});

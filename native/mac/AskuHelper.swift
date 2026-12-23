@@ -589,13 +589,16 @@ final class Watch {
 final class Ears {
     private var engine: AVAudioEngine?, request: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?, turn = 0, words = "", quiet: Timer?, lastLevel = Date.distantPast
+    private var language = "en-US", watch: NSObjectProtocol?
 
     func start(_ locale: String) {
         stop()
         guard Allowed.speech == "granted" else { return Out.event("speech_error", ["code": "permission", "message": "The microphone or speech recognition is off for Asku Pilot."]) }
         let r = SFSpeechRecognizer(locale: Locale(identifier: locale)) ?? SFSpeechRecognizer()
         guard let r, r.isAvailable else { return Out.event("speech_error", ["code": "failed", "message": "Speech recognition is not available for this language."]) }
-        recognizer = r
+        recognizer = r; language = locale
+        // Headphones that come or go stop the audio engine, so listening starts again with the new microphone.
+        if watch == nil { watch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in if let self, self.engine != nil { self.start(self.language) } } }
         let e = AVAudioEngine(), format = e.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else { return Out.event("speech_error", ["code": "failed", "message": "No microphone was found."]) }
         e.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
@@ -622,16 +625,19 @@ final class Ears {
                     self.quiet?.invalidate()
                     self.quiet = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: false) { [weak self] _ in self?.phraseDone() }
                 }
-                if result?.isFinal == true || error != nil { self.phraseDone() }
+                if result?.isFinal == true || error != nil { self.phraseDone(after: error != nil && self.words.isEmpty ? 0.4 : 0) }
             }
         }
     }
     /// A pause ends the phrase; listening goes on with a fresh request so the next one starts clean.
-    private func phraseDone() {
+    private func phraseDone(after rest: TimeInterval = 0) {
         quiet?.invalidate(); quiet = nil
         if !words.isEmpty { Out.event("speech", ["text": words, "final": true]) }
         request?.endAudio(); task?.cancel()
-        if engine != nil, let r = recognizer { listen(r) }
+        guard engine != nil, let r = recognizer else { return }
+        // Silence ends a request with an error too. A short rest keeps that from turning into a loop.
+        turn += 1; let mine = turn
+        if rest == 0 { listen(r) } else { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in if let self, self.turn == mine, self.engine != nil { self.listen(r) } } }
     }
     func stop() {
         quiet?.invalidate(); quiet = nil; turn += 1

@@ -9,6 +9,8 @@ export interface Settings {
   keepTyping: boolean; openAtLogin: boolean;
   color: string; surface: 'glass' | 'white' | 'dark'; theme: 'system' | 'light' | 'dark';
   language: string;
+  /** The microphone was left on, so it comes back on with the bar. */
+  listen: boolean;
   askFor: Record<Guard, boolean>; blockedApps: string[];
   instructions: string; memory: string[]; routes: Route[];
 }
@@ -16,7 +18,7 @@ export interface Settings {
 export const defaults: Settings = {
   ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US',
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
   instructions: '', memory: [], routes: [],
 };
@@ -25,7 +27,7 @@ export const defaults: Settings = {
 export function readSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, s: Settings = structuredClone(defaults);
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
-  for (const k of ['ready', 'keepTyping', 'openAtLogin'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
+  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
   pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
