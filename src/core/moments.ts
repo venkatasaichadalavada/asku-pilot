@@ -45,6 +45,8 @@ export function moment(words: string): Moment | null {
   else if ((m = /^(where|when) (.+)$/.exec(s)) && !/^(?:is|are|do|does|did|can|could|was|were|will|would|should|has|have|to|and|am|in|on)\b/.test(m[2]!) && !/'s\b/.test(m[2]!.split(' ')[0]!)) [, link, what] = m as unknown as [string, string, string];
   // "Go to the car chase scene", "the explosion scene"
   else if ((m = new RegExp(`^(?:${move}|${see}) ${the}${rank}(.+?) (scene|moment|sequence|shot|part)$`).exec(s)) && (!/part|shot/.test(m[3]!) || new RegExp(`^${move} `).test(s))) { [, order, what, place] = m as unknown as [string, string, string, string]; link = 'named'; }
+  // "Go to the Marvel logo", "skip to the credits"
+  else if ((m = new RegExp(`^${move} ${the}((?:[^ ]+ ){0,4}(?:logo|credits|title card|explosion|fight|battle|chase|kiss|wedding|car crash))$`).exec(s)) && !/^(?:last|first|final|next)\b/.test(m[1]!)) { [, what] = m as unknown as [string, string]; link = 'plain'; }
   // "Go to the last fight"
   else if ((m = new RegExp(`^${move} the (very first|first|last|final|opening) (.+)$`).exec(s))) { [, order, what] = m as unknown as [string, string, string]; link = 'plain'; }
   else return null;

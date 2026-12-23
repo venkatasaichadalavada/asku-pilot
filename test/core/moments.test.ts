@@ -117,3 +117,8 @@ test('exact times, and after the middle the whole video is still looked at', asy
 test('a video that does not move, and a page without one', async () => {
   const w = cinema({ stuck: true }); assert.match(await w.run('go to where Thor is fighting'), /doesn’t move/); const none = cinema(); none.v.window = 'News'; none.v.app = 'Notes'; await none.run('go to where Thor is fighting'); assert.equal(none.did.length, 0); assert.equal(none.sheets.length, 0);
 });
+
+test('a logo, the credits or a battle can be the part itself', () => {
+  for (const [said, what] of [['go to the Marvel Studios logo', 'Marvel Studios logo'], ['skip to the credits', 'credits'], ['go to the big battle', 'big battle']]) assert.equal(moment(said!)?.what, what);
+  for (const said of ['go to my account', 'go to the settings', 'go to the next video']) assert.equal(moment(said), null);
+});

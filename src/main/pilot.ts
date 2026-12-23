@@ -735,7 +735,7 @@ export class Pilot {
       const lies = (l: Snapshot) => l.elements.slice(0, 400).map((e) => e.rect[1]).join();
       for (let k = 0, none = 0, held = 0; k < 16 && none < 5 && held < 8 && last && list.length < 16 && Date.now() - started < 9000 && !stopped(); k++) {
         const [x, y, wide, high] = list[0]!.it.rect, lay = lies(last); await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); await sleep(230);
-        last = await look(); if (!last) return false;
+        const now = await look(); if (!now) { held++; continue; } last = now;
         // Nothing moved: still loading, or the end. That says nothing about what is further down.
         if (lies(last) === lay) { held++; continue; } held = 0; deep++;
         const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); none = more.length ? 0 : none + 1;
@@ -756,7 +756,14 @@ export class Pilot {
       const by = async (dy: number, wait: number) => { const r = shot?.elements.find((e) => e.role === 'link' && e.rect[3] > 20 && e.rect[1] > 250)?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy }); await sleep(wait); shot = await look(); };
       // Pages grow while pictures load, so counting back is not enough: up to the top, down to where it was, and then in small steps.
       if (!here()) { await by(-32 * (deep + 3), 280); if (deeper && !here()) await by(32 * deeper - 18, 280); for (let i = 0; i < 9 && !here() && !stopped(); i++) await by(12, 170); }
-      if (!shot || !it || stopped()) return false;
+      // Shops shuffle their pages. Its own name in the search box brings it back to the top.
+      if (!it && !stopped()) {
+        const url = new URL(w.url), box = [...url.searchParams].find(([, v]) => v.toLowerCase().includes(parts[0] ?? ' '))?.[0], name = top.offer.title.split(/\s+/).slice(0, 9).join(' ');
+        if (box) { url.searchParams.set(box, name); await this.openPage(url.href); for (const until = Date.now() + 5000; !it && Date.now() < until && !stopped(); await sleep(200)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (siteInFront(now) !== w.shop) continue; shot = now; it = offers(now.elements, w.shop).find((o) => o.title === top.offer.title)?.it; } }
+      }
+      if (stopped()) return false;
+      // What was found out is worth more than a model pressing around for it again.
+      if (!shot || !it) { if (list.length < 3) return false; this.tell(`**“${top.offer.title.slice(0, 80)}” on ${name}** has ${top.why}, of the ${list.length} I compared. I couldn’t open its page.`); return true; }
       const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(150)) { const now = await this.inFront(); there = now.app === shot.app && !!now.window && now.window !== shot.window; }
