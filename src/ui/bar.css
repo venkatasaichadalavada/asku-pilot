@@ -3,10 +3,10 @@ body{background:transparent}
 body[data-position=left] #root{align-items:flex-start}body[data-position=right] #root{align-items:flex-end}
 
 /* Three surfaces to choose from. Glass is drawn here: a window that floats over everything cannot blur what is behind it. */
-body{--surface:#ffffffd9;--on:#0e0e0e;--on2:#4d4d52;--edge:#ffffffb3;--rim:#00000024;--soft:#0000000f;--soft2:#0000001f}
-body[data-mode=dark]{--surface:#232325d9;--on:#fff;--on2:#c4c4c9;--edge:#ffffff40;--rim:#00000073;--soft:#ffffff1a;--soft2:#ffffff30}
-body[data-surface=white]{--surface:#fff;--on:#0e0e0e;--on2:#5c5c61;--edge:#fff;--rim:#0000001f;--soft:#0000000d;--soft2:#0000001a}
-body[data-surface=dark]{--surface:#111;--on:#fff;--on2:#b0b0b5;--edge:#ffffff26;--rim:#000;--soft:#ffffff1a;--soft2:#ffffff2e}
+body{--surface:#ffffffd9;--paper:#fffffff5;--on:#0e0e0e;--on2:#4d4d52;--edge:#ffffffb3;--rim:#00000024;--soft:#0000000f;--soft2:#0000001f}
+body[data-mode=dark]{--surface:#232325d9;--paper:#1f1f21f5;--on:#fff;--on2:#c4c4c9;--edge:#ffffff40;--rim:#00000073;--soft:#ffffff1a;--soft2:#ffffff30}
+body[data-surface=white]{--surface:#fff;--paper:#fff;--on:#0e0e0e;--on2:#5c5c61;--edge:#fff;--rim:#0000001f;--soft:#0000000d;--soft2:#0000001a}
+body[data-surface=dark]{--surface:#111;--paper:#111;--on:#fff;--on2:#b0b0b5;--edge:#ffffff26;--rim:#000;--soft:#ffffff1a;--soft2:#ffffff2e}
 .top,.head,.say,.top .side .rb{color:var(--on)}
 
 .top{position:relative;display:flex;align-items:center;gap:6px}
@@ -27,12 +27,12 @@ body[data-position=right] .side{left:auto;right:64px;flex-direction:row-reverse}
 .side .rb{background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 3px 10px #0000002e}
 .rb.go,.top .rb.live{background:var(--lime);color:#0e0e0e}.top .rb.stop{background:var(--red)}.rb.stop::before{content:"";width:12px;height:12px;border-radius:3px;background:#fff}
 
-.top.open{width:430px;height:52px;padding:0 7px 0 64px;border-radius:26px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 12px 34px #00000040;animation:opens .3s cubic-bezier(.2,.9,.25,1)}@keyframes opens{from{width:58px}}
+.top.open{width:430px;height:52px;padding:0 7px 0 64px;border-radius:26px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 12px 34px #00000040;animation:opens .3s cubic-bezier(.2,.9,.25,1)}@keyframes opens{from{width:58px}}
 .open .head{position:absolute;left:0;bottom:0;width:62px;height:62px;border-radius:0 0 14px 26px;background:none;box-shadow:none}.open .head::before{display:none}.open .head .asku{width:60px;left:3px;bottom:-4px}
 #ask{flex:1;height:40px;border:0;background:none;outline:0;font-size:15px;user-select:text}#ask::placeholder{color:var(--on2)}
 
 /* Asku's words, right on the screen */
-.say{position:relative;margin-top:9px;max-width:380px;padding:8px 14px 9px;border-radius:16px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 8px 22px #0000002e;font-size:14px;line-height:1.4;overflow-wrap:break-word;animation:drop var(--settle);user-select:text}
+.say{position:relative;margin-top:9px;max-width:380px;padding:8px 14px 9px;border-radius:16px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 8px 22px #0000002e;font-size:14px;line-height:1.4;overflow-wrap:break-word;animation:drop var(--settle);user-select:text}
 .say.small{padding:4px 12px 5px;border-radius:13px;font-size:13px;font-weight:500;animation:none}.say.heard{padding:5px 13px 6px;font-size:14px;font-weight:500;text-align:center;max-width:340px;animation:none}
 .say.card{width:370px;padding:12px 15px 14px;font-size:14px}.say h3{font-size:14.5px;line-height:1.3}.say .q{color:var(--on2);font-size:13px;margin-top:3px}
 .quote{margin-top:11px;padding:11px 14px;border-radius:13px;background:var(--soft);font-size:13px;white-space:pre-line;max-height:260px;overflow:auto}
@@ -41,3 +41,6 @@ body[data-position=right] .side{left:auto;right:64px;flex-direction:row-reverse}
 .foot{display:flex;gap:16px;margin-top:5px;font-size:12px;color:var(--on2)}.foot button:hover{color:var(--on)}
 .answer ul{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.answer li{display:flex;gap:14px;padding:5px 0;border-top:1px solid var(--soft2)}.answer li span{margin-left:auto;color:var(--on2);font-variant-numeric:tabular-nums}
 .name{display:flex;gap:8px;margin-top:12px}.name input{flex:1;height:38px;border:0;border-radius:12px;background:var(--soft);padding:0 13px}
+/* A task that is about to start: the button fills up while the time runs. */
+.count{position:relative;overflow:hidden}.count::before{content:"";position:absolute;inset:0;background:#0000001f;transform-origin:0 50%;animation:count 10s linear both}@keyframes count{from{transform:scaleX(0)}}
+@media(prefers-reduced-motion:reduce){.count::before{display:none}}

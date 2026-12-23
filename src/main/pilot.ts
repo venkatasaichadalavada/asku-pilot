@@ -113,9 +113,9 @@ export class Pilot {
     if (words) return this.tell(words);
     const answer = await new Promise<string>((done) => {
       const t = setTimeout(() => { if (this.settleQuestion === settle) this.answerQuestion('start'); }, 10_000), settle = (w: string) => { clearTimeout(t); done(w); };
-      this.settleQuestion = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', question: `Starting in 10 seconds: ${a.task}`, choices: ['Start now', 'Skip'] });
+      this.settleQuestion = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', soon: a.task });
     });
-    if (!answer || /^(skip|no|not now|later|stop|cancel|don.?t)\b/i.test(answer)) return this.set({ mode: 'rest', question: '', choices: [] });
+    if (!answer || /^(skip|no|not now|later|stop|cancel|don.?t)\b/i.test(answer)) return this.set({ mode: 'rest', soon: '' });
     await this.run(a.task);
   }
   private nextRun(): void { setTimeout(() => { if (this.busy) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
@@ -142,7 +142,7 @@ export class Pilot {
     this.settleApproval = null; this.set({ mode: 'work', approval: null, status: ok ? 'On it' : 'Leaving it' });
     s?.({ yes: ok, words: ok || no.test(words) && words.split(/\s+/).length < 3 ? '' : words });
   }
-  answerQuestion(text: string): void { const s = this.settleQuestion; this.settleQuestion = null; this.set({ mode: 'work', question: '', choices: [], status: 'Thanks' }); s?.(text); }
+  answerQuestion(text: string): void { const s = this.settleQuestion; this.settleQuestion = null; this.set({ mode: 'work', question: '', choices: [], status: this.state.soon ? 'Starting' : 'Thanks', soon: '' }); s?.(text); }
   more(go: boolean): void { const s = this.settleMore; this.settleMore = null; s?.(go); }
   resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
   stop(): void {

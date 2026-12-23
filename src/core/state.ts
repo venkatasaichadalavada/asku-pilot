@@ -62,12 +62,12 @@ export type BarMode = 'rest' | 'type' | 'work' | 'approve' | 'ask' | 'paused' | 
 /** Everything the bar draws. The main process owns it; the window only shows it. */
 export interface BarState {
   mode: BarMode; listening: boolean; heard: string; status: string;
-  approval: Approval | null; question: string; choices: string[];
+  approval: Approval | null; question: string; choices: string[]; /** A scheduled task that starts by itself unless the person says no. */ soon: string;
   reply: string; steps: LogStep[]; ms: number; cost: number | null; canSave: boolean;
   problem: { title: string; text: string; page: string } | null;
 }
 export const restingBar: BarState = {
-  mode: 'rest', listening: false, heard: '', status: '', approval: null, question: '', choices: [], reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null,
+  mode: 'rest', listening: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null,
 };
 
 export interface HomeInfo {
