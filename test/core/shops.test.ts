@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addButton, alike, best, checkoutButton, inCart, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
+import { addButton, alike, best, checkoutButton, inCart, mainAdd, offers, price, real, realQuestion, refined, stands, wanted, within } from '../../src/core/shops.ts';
 
 const brief = (t: string) => { const w = wanted(t); return w && [w.shop, w.what.toLowerCase(), w.by].join('|'); };
 test('which shop, what, and what decides', () => {
@@ -74,4 +74,17 @@ test('limits, stars and sorting go to the shop itself', () => {
   const on = 'amazon.com/s?k=mouse&page=2'; assert.equal(refined('sort by price low to high', 'amazon', on)?.url, 'https://amazon.com/s?k=mouse&s=price-asc-rank'); assert.match(refined('show only under $50', 'amazon', on)!.url, /high-price=50$/); assert.equal(refined('only 10 to 20 dollars', 'amazon', on)?.said, 'Only $10 to $20');
   for (const t of ['sort by date', 'show my orders', 'open the first one']) assert.equal(refined(t, 'amazon', on), null, t); assert.equal(refined('sort by price', 'amazon', 'amazon.com/dp/B0'), null);
   const o = { price: 60, rating: 4.2 } as never; assert.ok(within({ max: 60, stars: 4 }, o)); assert.ok(!within({ max: 59 }, o)); assert.ok(!within({ stars: 4.5 }, o));
+});
+
+test('the shop first, no "and", and which one', () => {
+  const w = wanted('Okay Best Buy open Apple Apple Watch ultra three and search for the open box one add it to the cart')!; assert.deepEqual([w.shop, w.what, w.buy, w.must], ['bestbuy', 'Apple Watch ultra 3', 'cart', 'open box']);
+  assert.equal(brief('target find desk lamp and add it to the cart'), 'target|desk lamp|fit'); assert.equal(wanted('order a refurbished iphone thirteen from best buy')?.must, 'refurbished');
+  for (const t of ['on amazon open my orders', 'go to best buy', 'open best buy', 'best buy']) assert.equal(wanted(t), null, t);
+  const o = { title: 'Open-Box Orbit Watch', price: 60, rating: null } as never; assert.ok(within({ must: 'open box' }, o)); assert.ok(!within({ must: 'refurbished' }, o));
+});
+
+test('the cart button of the page itself, not one under what is recommended', () => {
+  const b = (id: number, x: number, y: number, w: number, h = 32) => ({ ...el(id, 'button', 'Add to cart', x, y, w, h), enabled: true }), row = [0, 1, 2, 3].map((i) => b(10 + i, 60 + i * 134, 900, 82));
+  assert.equal(mainAdd([...row, b(1, 780, 420, 330, 48)])?.id, 1); assert.equal(mainAdd(row), null); assert.equal(mainAdd([b(2, 500, 400, 110)])?.id, 2); assert.equal(mainAdd([]), null);
+  assert.match(decodeURIComponent(wanted('find headphones between 50 and 100 on best buy')!.url), /qp=currentprice_facet=Price~50 to 100/); assert.match(decodeURIComponent(wanted('find an open box macbook on best buy')!.url), /condition_facet=Condition~Open-Box/);
 });

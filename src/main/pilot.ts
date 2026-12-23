@@ -9,7 +9,7 @@ import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { addButton, alike, best, checkoutButton, inCart, known, offers, pageTitle, price, real, realQuestion, refined, shopName, signIn, sorted, stands, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
+import { alike, best, checkoutButton, inCart, known, mainAdd, offers, pageTitle, price, real, realQuestion, refined, shopName, signIn, sorted, stands, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
 import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
@@ -729,7 +729,7 @@ export class Pilot {
       const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return atStore(w.shop, w.store, now) && !isBlockedApp(now.app, s.blockedApps) && (!Object.hasOwn(shopName, w.shop) || parts.every((p) => now.window.toLowerCase().includes(p))) ? now : null; };
       if (hostIn(w.url) === 'google.com') return await this.viaWeb(words, w, started);
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
-      const fits = (o: Offer) => (w.by === 'fit' ? o.price : o[w.by]) !== null && within(w, o);
+      const vouched = w.shop === 'bestbuy' && /_facet=Condition/.test(decodeURIComponent(w.url)), fits = (o: Offer) => (w.by === 'fit' ? o.price : o[w.by]) !== null && within(w, vouched ? { ...o, said: true } : o);
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
       const opened = Date.now(); let seen = 0, nudged = 0;
       for (const until = opened + 7000; Date.now() < until && !stopped(); await sleep(140)) {
@@ -739,11 +739,12 @@ export class Pilot {
         list = offers(now.elements, w.shop).filter(fits); if (list.length && list.length === had) break; had = list.length; }
       if (stopped()) return false;
       if (w.only) {
-        if (!last) return false; const coin = w.shop === 'flipkart' || w.shop === 'amazon.in' ? '₹' : '$', to = (n: number) => coin + n.toLocaleString('en-US'), range = w.shop === 'bestbuy' ? '' : w.min !== undefined && w.max !== undefined ? ` from ${to(w.min)} to ${to(w.max)}` : w.max !== undefined ? ` up to ${to(w.max)}` : w.min !== undefined ? ` from ${to(w.min)}` : '', ms = Date.now() - started;
+        if (!last) return false; const coin = w.shop === 'flipkart' || w.shop === 'amazon.in' ? '₹' : '$', to = (n: number) => coin + n.toLocaleString('en-US'), range = w.min !== undefined && w.max !== undefined ? ` from ${to(w.min)} to ${to(w.max)}` : w.max !== undefined ? ` up to ${to(w.max)}` : w.min !== undefined ? ` from ${to(w.min)}` : '', ms = Date.now() - started;
         const reply = `**${name} shows “${w.what}”${range}${w.stars !== undefined ? ', the best rated first' : ''}.**`; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Filtered ${name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
       }
       // Sorted by the shop, a page can begin with things that only mention it, or with none that keep to the limit.
       const plain = async () => { if (again || w.by === 'fit') return false; const url = new URL(w.url), bare = new URL(sorted(w.shop, w.url, {})); for (const k of ['s', 'sort', '_sop', 'sp']) bare.searchParams.delete(k); return url.href !== bare.href && this.openBest(words, { ...w, url: bare.href }, true); };
+      if (!list.length && w.must && last) { this.tell(`**I don’t see “${w.what}” as ${w.must} on ${name}.** The search is open, so you can look at the others.`); return true; }
       if (!list.length) return (w.buy || w.by === 'fit') && !Object.hasOwn(shopName, w.shop) ? this.viaWeb(words, w, started) : plain();
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
@@ -928,10 +929,10 @@ export class Pilot {
   private async toCart(w: Wanted, o: Offer): Promise<string> {
     const name = w.store.name, title = o.title.slice(0, 80), cost = o.shown ? `, ${o.shown},` : '', stopped = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
     const safe = (l: Snapshot) => !isBlockedApp(l.app, this.store.settings.blockedApps) && atStore(w.shop, w.store, l), find = (l: Snapshot, r: RegExp) => l.elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && r.test(e.name.trim())).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0];
-    this.set({ status: 'Putting it in the cart' }); let shot = await look(), add = find(shot, addButton);
+    this.set({ status: 'Putting it in the cart' }); let shot = await look(), add = mainAdd(shot.elements);
     for (const until = Date.now() + 9000; !add && Date.now() < until && !stopped();) {
       if (Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
-      await sleep(250); shot = await look(); if (safe(shot)) add = find(shot, addButton);
+      await sleep(250); shot = await look(); if (safe(shot)) add = mainAdd(shot.elements);
     }
     if (stopped()) return ''; if (!add || !safe(shot)) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I don’t see a button for the cart. It may be sold out, or a size or color comes first.`;
     await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });

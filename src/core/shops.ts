@@ -1,11 +1,11 @@
 import type { ScreenElement } from './types.ts';
 import { query, twoThings } from './sites.ts';
-import { storeNamed, type Store } from './stores.ts';
+import { storeNamed, stores, type Store } from './stores.ts';
 
 /** A shop with a sorting Asku knows. `Wanted.shop` can be any other one, too. */
 export type Shop = 'amazon' | 'amazon.in' | 'flipkart' | 'ebay' | 'walmart' | 'bestbuy';
 export type By = 'price' | 'rating' | 'reviews';
-export interface Wanted { shop: string; store: Store; what: string; /** What decides. 'fit' takes the first one that really is the thing. */ by: By | 'fit'; url: string; min?: number; max?: number; /** At least so many stars. */ stars?: number; /** Into the cart, or on to the checkout. The last press is always the person's. */ buy?: 'cart' | 'order'; /** Only the page with these filters. */ only?: true }
+export interface Wanted { shop: string; store: Store; what: string; /** What decides. 'fit' takes the first one that really is the thing. */ by: By | 'fit'; url: string; min?: number; max?: number; /** At least so many stars. */ stars?: number; /** Into the cart, or on to the checkout. The last press is always the person's. */ buy?: 'cart' | 'order'; /** Only the page with these filters. */ only?: true; /** "The open box one": its name has to say so. */ must?: string }
 
 const finders: Record<Shop, string> = {
   amazon: 'https://www.amazon.com/s?k=', 'amazon.in': 'https://www.amazon.in/s?k=', flipkart: 'https://www.flipkart.com/search?q=', walmart: 'https://www.walmart.com/search?q=',
@@ -19,13 +19,18 @@ const sorts: Record<Shop, { key: string } & Record<By | 'dear' | 'new', string>>
   ebay: { key: '_sop', price: '15', dear: '16', rating: '12', reviews: '12', new: '10' }, bestbuy: { key: 'sp', price: '+currentprice skuidsaas', dear: '-currentprice skuidsaas', rating: '-customerrating skuidsaas', reviews: '-bestsellingsort skuidsaas', new: '-releasedate skuidsaas' },
 };
 const limits: Partial<Record<Shop, [string, string]>> = { amazon: ['low-price', 'high-price'], 'amazon.in': ['low-price', 'high-price'], walmart: ['min_price', 'max_price'], ebay: ['_udlo', '_udhi'] };
-type Filter = { by?: By | 'dear' | 'new' | 'fit'; min?: number; max?: number };
+type Filter = { by?: By | 'dear' | 'new' | 'fit'; min?: number; max?: number; must?: string };
 /** The same page of results, sorted and filtered by the shop itself. */
 export function sorted(id: string, address: string, f: Filter): string {
   if (!Object.hasOwn(sorts, id)) return address; const shop = id as Shop;
   const url = new URL(address), set = (k: string, v: string) => url.searchParams.set(k, v), by = f.by; if (by && by !== 'fit') set(sorts[shop].key, sorts[shop][by]);
   const names = limits[shop]; if (names) for (const [k, v] of [[names[0], f.min], [names[1], f.max]] as const) if (v !== undefined) set(k, String(v));
   if (shop === 'flipkart' && (f.min !== undefined || f.max !== undefined)) { const rest = url.searchParams.getAll('p[]').filter((v) => !/price_range/.test(v)); url.searchParams.delete('p[]'); for (const v of [...rest, `facets.price_range.from=${f.min ?? 'Min'}`, `facets.price_range.to=${f.max ?? 'Max'}`]) url.searchParams.append('p[]', v); }
+  if (shop === 'bestbuy') {
+    // Its filters share one field: "price~50 to 100^condition~Open-Box".
+    const had = (url.searchParams.get('qp') ?? '').split('^').filter((x) => x && !(f.min !== undefined || f.max !== undefined ? /^currentprice_facet/ : /^$/).test(x)), kind = f.must === 'open box' ? 'Open-Box' : f.must === 'refurbished' || f.must === 'renewed' ? 'Refurbished' : '';
+    if (f.min !== undefined || f.max !== undefined) had.push(`currentprice_facet=Price~${f.min ?? 0} to ${f.max ?? 100000}`); if (kind) had.push(`condition_facet=Condition~${kind}`); if (had.length) set('qp', had.join('^'));
+  }
   for (const page of ['page', '_pgn', 'cp']) url.searchParams.delete(page);
   return url.href.replace(/\+/g, '%20');
 }
@@ -72,10 +77,21 @@ function elsewhere(s: string, buying: boolean): { id: string; store: Store; rest
   }
   return null;
 }
+const counted: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12', thirteen: '13', fourteen: '14', fifteen: '15', sixteen: '16', seventeen: '17', eighteen: '18' };
+/** "Best Buy open Apple Watch ultra three and search for the open box one add it to the cart": the shop first, no "and", and a word about which one. */
+function runOn(s: string): { s: string; must?: string } {
+  const lead = new RegExp(`^(?:(?:open|go to|on|in) )?(?:the )?(${place}|${Object.keys(stores).join('|')})(?: website| app| site)?,? (?:(?:and|then|now) )*(?:open|find|search(?: for)?|look(?:ing)? for|show me|get me) (.+)$`, 'i').exec(s); let must: string | undefined;
+  let t = s; const add = /(?:,| and| then)* add (?:it|that|that one|this|this one)(?: (?:to|in|into) (?:the |my )?(?:cart|car|card|kart|basket|bag))?$/i.exec(t), wants = add && (lead || new RegExp(`\\b${place}\\b`, 'i').test(t)); if (wants) t = t.slice(0, add.index);
+  const which = /(?:,| and| then)* (?:(?:search|look)(?: for)?|find|choose|pick|select|get|open)?(?: the| an?)? ?(open[- ]box|refurbished|renewed|used|pre-?owned|second[- ]hand) (?:one|ones|version|item)\b/i.exec(t); if (which) { must = which[1]!.toLowerCase().replace('-', ' '); t = (t.slice(0, which.index) + t.slice(which.index + which[0].length)).trim(); }
+  else { const said = /^(?:find|order|buy|purchase|get|show|search)\b.*\b(open[- ]box|refurbished|renewed|pre-?owned)\b/i.exec(t); if (said && /\b(?:on|from|at)\b/i.test(t)) must = said[1]!.toLowerCase().replace('-', ' '); }
+  if (lead) { const thing = new RegExp(`^(?:(?:open|go to|on|in) )?(?:the )?(?:${place}|${Object.keys(stores).join('|')})(?: website| app| site)?,? (?:(?:and|then|now) )*(?:open|find|search(?: for)?|look(?:ing)? for|show me|get me) (.+)$`, 'i').exec(t)?.at(-1); if (thing && !new RegExp(`\\b(?:on|in|from) ${place}$`, 'i').test(thing)) t = `find ${thing} on ${lead[1]}`; }
+  t = t.replace(/\b(\p{L}{3,}) (?:\1\b ?)+/giu, '$1 ').replace(/\b(ultra|pro|max|series|iphone|galaxy|air|gen|generation|version|pixel|watch|s|m|fold|flip|switch|playstation|xbox|quest) (one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen)\b/gi, (_, a, b) => `${a} ${counted[b.toLowerCase()]}`);
+  return { s: `${t.replace(/\s+/g, ' ').trim()}${wants ? ' and add it to my cart' : ''}`, ...(must && { must }) };
+}
 /** "Find the cheapest wireless mouse on Amazon": where to look, for what, and what decides. Null for anything more than a look. */
 export function wanted(words: string): Wanted | null {
   let s = words.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:hey|hi|ok|okay|asku|also|now|please|kindly|can you|could you|will you|would you|just|i want you to|i want to|i need to)[, ]+)+/i, '').replace(/(?:[, ]+(?:please|now|for me|only|na|yaar))+$/i, '').trim();
-  let buy: Wanted['buy'], only: true | undefined, said: ReturnType<typeof elsewhere> = null;
+  const told = runOn(s); s = told.s; let buy: Wanted['buy'], only: true | undefined, said: ReturnType<typeof elsewhere> = null;
   // "Order a MacBook on Best Buy", "buy me the cheapest mouse on Amazon", "add a lamp to my Walmart cart"
   const get = /^(order|buy|purchase|get|add)(?: me)? (.+)$/i.exec(s.replace(new RegExp(` (?:to|in|into) (?:my |the )?${place} (?:cart|basket|bag)$`, 'i'), ' to my cart on $1')), opens = get ? null : new RegExp(`^(?:(?:open|go to) (.{2,30}?)(?:,? and(?: then)?|,? then|,)|(?:on|in) ${place},?) (order|buy|purchase|add)(?: me)? (.+)$`, 'i').exec(s);
   if (get || opens) {
@@ -98,13 +114,14 @@ export function wanted(words: string): Wanted | null {
     const hit = [a, b].filter((r) => r.test(left)); if (!hit.length) continue;
     if (by || hit.length > 1) return null; by = kind; left = left.replace(hit[0]!, '').trim();
   }
+  if (!by && told.must) { by = 'fit'; }
   if (!by && (buy || filtered)) { by = buy ? 'fit' : b.stars !== undefined ? 'rating' : 'fit'; if (!buy) only = true; }
   // "The cheapest and best rated" has two winners, and "the second cheapest" is another one than the first.
   if (!by || kinds.some(([, before, after]) => new RegExp(`\\b(?:${before}|${after})\\b`, 'i').test(left))) return null;
   const what = query(left.replace(/^(?:(?:and|the|a|an|some) )+/i, '')).slice(0, 100); if (!/\p{L}{2}/u.test(what) || vague.test(what) || new RegExp(`\\b${place}\\b`, 'i').test(what)) return null;
   const name = said ? '' : (first ? first.slice(1).find(Boolean) : last![1])!.toLowerCase().replace('-', ''), shop = said ? said.id : /^amazon(?:\.in| india)$/.test(name) ? 'amazon.in' : name.replace('.com', '').replace(' ', ''), at = said?.store ?? known[shop as Shop], { min, max, stars } = b;
   if (min !== undefined && max !== undefined && min > max) return null;
-  return { shop, store: at, what, by, url: sorted(shop, findIn(at, what), { by, min, max }), ...(min !== undefined && { min }), ...(max !== undefined && { max }), ...(stars !== undefined && { stars }), ...(buy && { buy }), ...(only && { only }) };
+  return { shop, store: at, what, by, url: sorted(shop, findIn(at, told.must && shop !== 'bestbuy' && !what.toLowerCase().includes(told.must) ? `${what} ${told.must}` : what), { by, min, max, ...(told.must && { must: told.must }) }), ...(min !== undefined && { min }), ...(max !== undefined && { max }), ...(stars !== undefined && { stars }), ...(buy && { buy }), ...(only && { only }), ...(told.must && { must: told.must }) };
 }
 /** "Sort by price", "only under $50" and "4 stars and up" on a page of results that is open: the address with that in it. */
 export function refined(words: string, shop: Shop, address: string): { url: string; said: string } | null {
@@ -116,13 +133,19 @@ export function refined(words: string, shop: Shop, address: string): { url: stri
     const by = /high(?:est)?(?: price)? to low|expensive|price.*(?:high(?:est)? (?:first|to)|descending)|highest price/.test(order) ? 'dear' : /price|cheap|low(?:est)? to high|cost/.test(order) ? 'price' : /rating|rated|reviews?\b.*(?:best|average|customer)|(?:best|average|customer|top) reviews?|stars?/.test(order) ? 'rating' : /review|popular|best ?sell/.test(order) ? 'reviews' : /new/.test(order) ? 'new' : null;
     if (by && !/\d/.test(order)) return { url: sorted(shop, url.href, { by }), said: by === 'price' ? 'Lowest price first' : by === 'dear' ? 'Highest price first' : by === 'rating' ? shop === 'flipkart' || shop === 'ebay' ? 'Best matches first' : 'Best rated first' : by === 'reviews' ? 'Most popular first' : 'Newest first' };
   }
-  const only = /^(?:(?:show|filter|find|give|keep|see|set)(?: me)?(?: (?:it|them|the results?|the price|results|by price|only|just|the ones|ones|items|products|to|by))*|only|just) (.+)$/.exec(s)?.[1]; if (!only || shop === 'bestbuy') return null;
+  const only = /^(?:(?:show|filter|find|give|keep|see|set)(?: me)?(?: (?:it|them|the results?|the price|results|by price|only|just|the ones|ones|items|products|to|by))*|only|just) (.+)$/.exec(s)?.[1]; if (!only) return null;
   const b = bounds(` ${only.replace(/^(?=[$₹£]?\d[\d,.]*k? ?(?:to|-) ?[$₹£]?\d)/, 'between ')}`); if (b.left.replace(/^(?:the )?(?:ones?|items?|products?|things?)$/, '') || b.min === undefined && b.max === undefined) return null;
   const coin = shop === 'flipkart' || shop === 'amazon.in' ? '₹' : '$', n = (v: number) => coin + v.toLocaleString('en-US');
   return { url: sorted(shop, url.href, b), said: b.min !== undefined && b.max !== undefined ? `Only ${n(b.min)} to ${n(b.max)}` : b.max !== undefined ? `Only up to ${n(b.max)}` : `Only from ${n(b.min!)}` };
 }
 /** What a page of a product and a cart say. */
 export const addButton = /^(?:add (?:this )?(?:item )?to (?:your |my |shopping )?(?:cart|basket|bag|trolley)|add to cart)\b(?!.*\b(?:protection|warranty|plan|both|all|bundle)\b)/i;
+/** The button for the product of the page itself. The same words stand under everything the shop recommends beside it, in rows of small ones. */
+export function mainAdd<T extends Pick<ScreenElement, 'role' | 'name' | 'rect' | 'enabled'>>(elements: T[]): T | null {
+  const all = elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && addButton.test(e.name.trim()));
+  const alone = all.filter((e) => !all.some((x) => x !== e && Math.abs(x.rect[1] - e.rect[1]) < 12 && Math.abs(x.rect[2] - e.rect[2]) < 12)), big = alone.filter((e) => e.rect[2] >= 150 || e.rect[3] >= 40).sort((a, b) => a.rect[1] - b.rect[1])[0];
+  return big ?? (all.length === 1 ? all[0]! : null);
+}
 export const checkoutButton = /^(?:(?:proceed|continue|go) to )?check ?out\b(?!.*\b(?:paypal|klarna|affirm)\b)/i;
 export const viewCart = /^(?:(?:view|go to|see|open|show) (?:my |your |the )?(?:shopping )?)?(?:cart|bag|basket)(?: ?(?:&|and) check ?out)?(?:[ ,(]*\d+(?: items?)?\)?)?$/i;
 /** The first result of a web search that is this shop's page of the thing, without ads. */
@@ -138,10 +161,10 @@ export function inCart(elements: Seen[]): number | null { for (const e of elemen
 /** Whether this very product stands there: most of the first words of its name do, in one place. */
 export function stands(title: string, elements: Seen[]): boolean { const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []), want = [...new Set(bits(title).slice(0, 8))]; return want.length > 0 && elements.some((e) => { const have = new Set(bits(e.name)); return want.filter((x) => have.has(x)).length >= Math.max(1, Math.ceil(want.length * 0.75)); }); }
 /** Whether an offer keeps to what they said about price and stars. The shop's own filter lets some through. */
-export const within = (w: Pick<Wanted, 'min' | 'max' | 'stars'>, o: Offer): boolean => (w.max === undefined || o.price !== null && o.price <= w.max) && (w.min === undefined || o.price !== null && o.price >= w.min) && (w.stars === undefined || o.rating !== null && o.rating >= w.stars);
+export const within = (w: Pick<Wanted, 'min' | 'max' | 'stars' | 'must'>, o: Offer): boolean => (!w.must || o.said || o.title.toLowerCase().replace(/-/g, ' ').includes(w.must)) && (w.max === undefined || o.price !== null && o.price <= w.max) && (w.min === undefined || o.price !== null && o.price >= w.min) && (w.stars === undefined || o.rating !== null && o.rating >= w.stars);
 
 type Seen = Pick<ScreenElement, 'id' | 'role' | 'name' | 'rect'>;
-export interface Offer { it: Seen; title: string; price: number | null; currency: string; /** Out of 5. */ rating: number | null; reviews: number | null; /** The price as the shop writes it. */ shown: string }
+export interface Offer { it: Seen; title: string; price: number | null; currency: string; /** Out of 5. */ rating: number | null; reviews: number | null; /** The price as the shop writes it. */ shown: string; /** The shop's own filter already vouches for "the open box one". */ said?: true }
 
 const million: Record<string, number> = { k: 1e3, m: 1e6, lakh: 1e5, crore: 1e7 };
 const count = (n: string, unit = '') => Math.round(Number(n.replace(/,/g, '')) * (million[unit.toLowerCase()] ?? 1));
