@@ -95,3 +95,8 @@ test('a watch is no case, and Best Buy has a search of its own', () => {
   for (const [t, by, buy, must] of [['open Best Buy and search for Apple Watch Ultra 3 and choose the open box one and add it to the cart', 'fit', 'cart', 'open box'], ['open best buy search for apple watch ultra 3 and select open box and add to cart', 'fit', 'cart', 'open box'], ['go to amazon and search for wireless mouse and choose the cheapest one and add it to the cart', 'price', 'cart', undefined], ['open best buy and search for macbook air and choose the first one and add to cart', 'fit', 'cart', undefined], ['open amazon and search for air fryer and pick the best rated one', 'rating', undefined, undefined]] as const) { const w = wanted(t)!; assert.deepEqual([w?.by, w?.buy, w?.must], [by, buy, must], t); }
   assert.equal(wanted('open amazon and search for how to train your dragon'), null);
 });
+
+test('a price in three pieces', () => {
+  const t = (id: number, n: string, x: number, y: number, w: number, h: number) => el(id, 'text', n, x, y, w, h), page = [el(1, 'link', 'Apple Watch Ultra 3 (GPS+Cellular) 49mm Titanium Case with Black Ocean Band', 319, 100, 210, 48), t(2, '(763 reviews)', 402, 160, 68, 13), t(3, 'Open-box as low as', 319, 185, 93, 12), t(4, '$', 319, 197, 8, 20), t(5, '532', 327, 197, 43, 28), t(6, '99', 370, 197, 15, 20), t(7, 'More options from $424.99', 319, 233, 156, 15)];
+  const o = offers(page, 'bestbuy')[0]!; assert.equal(o.price, 532.99); assert.equal(o.shown, '$532.99');
+});

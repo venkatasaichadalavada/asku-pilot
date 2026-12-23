@@ -217,11 +217,21 @@ const clean = (n: string) => n.replace(/^sponsored ad ?[-–:] ?/i, '').replace(
 /** Only the name of the thing, when a link holds the whole card. */
 const nameOnly = (n: string) => { const s = clean(n), cut = s.search(new RegExp(`(?:current price |now )?${money.source}|\\b[0-5](?:\\.\\d+)? out of 5|\\b[1-5]\\.\\d ?★|\\b[1-5]\\.\\d [\\d,]+ (?:ratings|reviews)`, 'i')); return (cut > 0 ? s.slice(0, cut) : cut === 0 ? '' : s).trim(); };
 
+/** Some shops draw a price in three pieces, "$", "532" and "99", side by side. They are read as one. */
+function joined(elements: Seen[]): Seen[] {
+  const used = new Set<Seen>(), made: Seen[] = [], next = (a: Seen, r: RegExp) => elements.find((e) => !used.has(e) && e !== a && r.test(e.name.trim()) && Math.abs(e.rect[1] - a.rect[1]) < 9 && e.rect[0] >= a.rect[0] + a.rect[2] - 3 && e.rect[0] <= a.rect[0] + a.rect[2] + 6);
+  for (const s of elements) {
+    if (!/^[$₹£]$/.test(s.name.trim())) continue; const whole = next(s, /^\d[\d,]*$/); if (!whole) continue; const cents = next(whole, /^\d\d$/), last = cents ?? whole;
+    for (const e of [s, whole, ...(cents ? [cents] : [])]) used.add(e); made.push({ ...s, name: `${s.name.trim()}${whole.name.trim()}${cents ? `.${cents.name.trim()}` : ''}`, rect: [s.rect[0], s.rect[1], last.rect[0] + last.rect[2] - s.rect[0], Math.max(s.rect[3], whole.rect[3])] });
+  }
+  return made.length ? [...elements.filter((e) => !used.has(e)), ...made] : elements;
+}
 /**
  * The things for sale on a page of results, with the price, the stars and the reviews that stand with each, without ads.
  * Most shops write the price under the title or to its right. Walmart writes it above.
  */
-export function offers(elements: Seen[], shop?: string): Offer[] {
+export function offers(all: Seen[], shop?: string): Offer[] {
+  const elements = joined(all);
   const across = (a: Seen, b: Seen) => a.rect[0] < b.rect[0] + b.rect[2] && a.rect[0] + a.rect[2] > b.rect[0], end = (e: Seen) => e.rect[1] + e.rect[3];
   const links = elements.filter((e) => e.role === 'link' && !notTitle.test(e.name.trim()) && (nameOnly(e.name).match(/\p{L}/gu)?.length ?? 0) > 7);
   // The picture is a link of the same name beside or above the title. It belongs to the same card.

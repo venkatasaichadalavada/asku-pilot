@@ -792,7 +792,7 @@ export class Pilot {
       const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return atStore(w.shop, w.store, now) && !isBlockedApp(now.app, s.blockedApps) && (!Object.hasOwn(shopName, w.shop) || parts.every((p) => now.window.toLowerCase().includes(p))) ? now : null; };
       if (hostIn(w.url) === 'google.com') return await this.viaWeb(words, w, started);
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
-      const vouched = w.shop === 'bestbuy' && /_facet=Condition/.test(decodeURIComponent(w.url)), fits = (o: Offer) => (w.by === 'fit' ? o.price : o[w.by]) !== null && within(w, vouched ? { ...o, said: true } : o);
+      const vouched = w.shop === 'bestbuy' && /_facet=Condition/.test(decodeURIComponent(w.url)), fits = (o: Offer) => (w.by === 'fit' || o[w.by] !== null) && within(w, vouched ? { ...o, said: true } : o);
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
       const opened = Date.now(); let seen = 0, nudged = 0;
       for (const until = opened + 7000; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
@@ -934,7 +934,7 @@ export class Pilot {
       const called = name, most = q.then === 'buy' ? 1 : 3, whole = q.shop ? `${called} ${q.shop}` : called;
       /** Opens the results in a new tab, so what they were looking at stays, and waits until `enough` says so. */
       const search = async (plain: boolean, enough: (l: Find[]) => boolean): Promise<{ shot: Snapshot; list: Find[] }> => {
-        check(); await h.call('open_url', { url: googled(whole, plain) }); let last: { shot: Snapshot; list: Find[] } | null = null, had = -1; const begin = whole.toLowerCase().split(' ').slice(0, 3).join(' ');
+        check(); const asked = plain ? `buy ${whole}` : whole; await h.call('open_url', { url: googled(asked, plain) }); let last: { shot: Snapshot; list: Find[] } | null = null, had = -1; const begin = asked.toLowerCase().split(' ').slice(0, 3).join(' ');
         for (const until = Date.now() + 9000; Date.now() < until; await sleep(200)) {
           check(); const now = await look(); if (!browsers.test(now.app.trim())) continue; if (isBlockedApp(now.app, s.blockedApps)) throw new Error('blocked');
           const stands = wall(now.window, now.elements, addressIn(now.elements)); if (stands) throw new Error(stands);
@@ -946,9 +946,9 @@ export class Pilot {
         if (!last) throw new Error('nothing'); return last;
       };
       this.set({ status: `Searching for ${called.slice(0, 40)}` });
-      // For one certain shop the plain results are better: their links say where they go.
-      let plain = !!q.shop, best: Find[] = [], at: { shot: Snapshot; list: Find[] } | null = null;
-      for (const way of plain ? [true] : [false, true]) { plain = way; at = await search(way, (l) => bestOf(called, l, most, q.shop).length > 0); best = bestOf(called, at.list, most, q.shop); if (best.length) break; }
+      // The plain results come first: their links say where they go. A shopping card only opens a panel, with paid shops on top.
+      let plain = true, best: Find[] = [], at: { shot: Snapshot; list: Find[] } | null = null;
+      for (const way of q.shop ? [true] : [true, false]) { plain = way; at = await search(way, (l) => bestOf(called, l, most, q.shop).length > 0); best = bestOf(called, at.list, most, q.shop); if (best.length) break; }
       step(`Searched Google for “${whole}”`);
       if (!best.length) return finish(`**This looks like “${called}”.** ${q.shop ? `I don’t see it at ${q.shop}` : 'No page I found is clearly that one'}, so I left the Google results open.`);
       const opened: { title: string; shop: string; shown: string }[] = [];
