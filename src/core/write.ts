@@ -13,6 +13,12 @@ export function piece(words: string): string | null {
   if (/\b(?:in|into|on|to) (?:the |my |a new )?(?:excel|sheet|spreadsheet|word|notes|gmail|mail|slack|whatsapp|messages|photoshop|powerpoint|slides?|canva|browser|brave|chrome|safari|new (?:document|page|file|note))\b|\b(?:this|that|these|those|above|below|selected|screen|it)\b|\bsend\b/i.test(s)) return null;
   return m[1]!.toLowerCase();
 }
+/** "Open Word, make a new document and write a letter": the app, and what to write there. */
+export function pageIn(words: string): { app: string; text: string } | null {
+  const s = words.trim().replace(/^(?:(?:please|can you|could you|now|ok(?:ay)?|hey asku|asku|just)[, ]+)+/i, '');
+  const m = /^(?:open|launch|start|go to|use|in) (?:up )?(?:the |my )?(textedit|text edit|notes|pages|(?:microsoft )?word|notepad|wordpad|stickies)(?: app)?(?:,| and| then| to|\b)+ *(?:(?:make|create|open|start|begin)(?: me)? (?:a |an )?(?:new|blank|empty) (?:document|page|file|note|doc|one)(?:,| and| then)+ *)?(?:(?:then|also) )?((?:write|draft|compose|type|make|create|jot down) .+)$/i.exec(s); if (!m) return null;
+  const app = m[1]!.toLowerCase().replace('text edit', 'textedit').replace(/^word$/, 'microsoft word'); return { app: app.replace(/\b\w/g, (c) => c.toUpperCase()).replace('Textedit', 'TextEdit').replace('Wordpad', 'WordPad'), text: m[2]! };
+}
 /** The empty page in front that has the keyboard, or null. */
 export function emptyPage(shot: Paper): Paper['elements'][number] | null {
   if (!editor.test(`${shot.app} ${/docs/i.test(shot.window) ? shot.window : ''}`)) return null;

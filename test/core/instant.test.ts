@@ -65,3 +65,9 @@ test('two amounts are compared without a model', () => {
   const say = (w: string) => { const q = instant(w, { apps: [], mac: true }); return q?.[0]?.do === 'say' ? q[0].text : null; };
   assert.match(say('which is heavier, 3 pounds or 1 kilo?')!, /^\*\*3 pounds is heavier\.\*\* 3 pounds is about 1\.36 kilograms\.$/); assert.match(say('Which is longer 5 km or 3 miles')!, /^\*\*5 km is longer/); assert.match(say('what is lighter, a kilo or 2 pounds')!, /^\*\*2 pounds is lighter/); assert.match(say('which is longer, 60 minutes or an hour')!, /same/); assert.equal(say('which is bigger, 3 pounds or 5 miles'), null); assert.equal(say('which is better, 3 apples or 4 pears'), null);
 });
+test('small jobs in the computer\'s own apps need no model', () => {
+  const k = { apps: ['Calculator', 'Maps', 'Calendar'], mac: true };
+  assert.deepEqual(instant('use the calculator to work out 48 times 27', k), [{ do: 'app', name: 'Calculator' }, { do: 'keys', keys: 'esc', say: '' }, { do: 'type', text: '48*27', enter: true }, { do: 'say', text: '48 times 27 = 1,296' }]);
+  assert.deepEqual(instant('show my Downloads folder in Finder', k), [{ do: 'folder', name: 'downloads' }]); assert.deepEqual(instant('open Maps and search for coffee in Hartford', k), [{ do: 'url', url: 'maps://?q=coffee%20in%20Hartford', name: 'Maps' }]);
+  assert.match((instant('open google maps and search for coffee', k)![0] as { url: string }).url, /google/); assert.equal(instant('open Calendar and go to next month', k)!.length, 3);
+});

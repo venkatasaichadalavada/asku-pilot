@@ -47,8 +47,10 @@ function appBegun(words: string, apps: string[]): string | null {
 }
 
 /** "48 times 17", "12.5% of 80" and "(3+4)*2", worked out by hand instead of with eval. */
+/** "48 times 27" the way a calculator takes it. */
+export const plainSum = (text: string) => text.toLowerCase().replace(/,(?=\d{3})/g, '').replace(/\b(multiplied by|times|into|x)\b|×/g, '*').replace(/\b(divided by|over)\b|÷/g, '/').replace(/\bplus\b/g, '+').replace(/\bminus\b|−/g, '-').replace(/(\d(?:\.\d+)?) ?(?:%|percent) of/g, '$1/100*').replace(/\s+/g, '');
 export function sum(text: string): number | null {
-  const t = text.toLowerCase().replace(/,(?=\d{3})/g, '').replace(/\b(multiplied by|times|into|x)\b|×/g, '*').replace(/\b(divided by|over)\b|÷/g, '/').replace(/\bplus\b/g, '+').replace(/\bminus\b|−/g, '-').replace(/(\d(?:\.\d+)?) ?(?:%|percent) of/g, '$1/100*').replace(/\s+/g, '');
+  const t = plainSum(text);
   if (!/^[\d.+\-*/()]+$/.test(t) || !/\d[+\-*/]+\(?-?\d/.test(t) || t.length > 60) return null;
   let i = 0;
   const atom = (): number => { if (t[i] === '-') { i++; return -atom(); } if (t[i] === '(') { i++; const v = add(); if (t[i++] !== ')') throw 0; return v; } const m = /^\d+(\.\d+)?|^\.\d+/.exec(t.slice(i)); if (!m) throw 0; i += m[0].length; return Number(m[0]); };
@@ -94,6 +96,14 @@ function one(raw: string, k: Known): Quick[] | null {
   const set = /^(?:open |go to |show |show me |take me to )?(?:the |my )?(.+?) settings?(?: page)?$/.exec(s) ?? /^(?:open|go to|show|show me) (?:the |my )?settings (?:for|of) (?:the |my )?(.+)$/.exec(s), pane = set && (paneNames[set[1]!] ?? set[1]!);
   if (pane && Object.hasOwn(panes, pane)) return [{ do: 'url', url: `settings:${pane}`, name: `${panes[pane]![0]} settings` }];
   const at = (n: number) => said.slice(said.toLowerCase().indexOf(m![n]!), said.toLowerCase().indexOf(m![n]!) + m![n]!.length).trim();
+  if ((m = /^(?:open|show|show me|go to|take me to) (?:the |my )?(.+?)(?: folder)? in (?:the )?(?:finder|file explorer|explorer|files)$/.exec(s)) && folders.has(m[1]!)) return [{ do: 'folder', name: m[1]! }];
+  if ((m = /^(?:open|use|with|on) (?:the |my )?calculator(?: app)?,?(?: to| and| for)?(?: (?:work out|calculate|find out|find|do|get|solve|compute|type|tell me))? (?:what(?:'s| is) )?(.+?)\??$/.exec(s))) {
+    const app = appNamed('calculator', k.apps), is = sum(m[1]!); if (app && is !== null) return [{ do: 'app', name: app }, { do: 'keys', keys: 'esc', say: '' }, { do: 'type', text: plainSum(m[1]!), enter: true }, { do: 'say', text: `${m[1]!.trim()} = ${Number(is.toPrecision(12)).toLocaleString('en-US', { maximumFractionDigits: 8 })}` }];
+  }
+  if (k.mac && (m = /^(?:(?:open|go to|use) (?:the )?maps and (?:then )?(?:search for|search|look for|look up|find|show me|show)|(?:search|look in|look on) maps for) (.+)$/.exec(s)) && !twoThings(m[1]!) && appNamed('maps', k.apps)) return [{ do: 'url', url: `maps://?q=${qs(at(1))}`, name: 'Maps' }];
+  if (k.mac && (m = /^(?:open|go to) (?:the |my )?calendar and (?:then )?(?:go to|show me|show|open|move to) (?:the )?(next|previous|last) (day|week|month|year)$/.exec(s))) {
+    const app = appNamed('calendar', k.apps), kind = m[2]!; if (app) return [{ do: 'app', name: app }, { do: 'keys', keys: `cmd+${['day', 'week', 'month', 'year'].indexOf(kind) + 1}`, say: '' }, { do: 'keys', keys: m[1] === 'next' ? 'cmd+right' : 'cmd+left', say: `Calendar shows the ${m[1]} ${kind}.` }];
+  }
   // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
   if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
   if ((m = /^(?:search|look|find) (?:on )?(?:youtube|you tube) for (.+)$/.exec(s)) || (m = /^(?:search for|search|look for|find) (?!.*\bchannel\b)(.+?) (?:on|in) (?:youtube|you tube)$/.exec(s))) return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${qs(at(1))}`, name: 'YouTube' }];

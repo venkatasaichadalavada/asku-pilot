@@ -5,7 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
-import { emptyPage, oneMore, piece, ready, writerPrompt } from '../core/write.ts';
+import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/write.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
@@ -366,7 +366,8 @@ export class Pilot {
         else if (q.do === 'url') {
           // "Open Brave and search": in the browser they named, whichever one this computer uses otherwise.
           const named = steps.slice(0, i).findLast((x) => x.do === 'app' && browsers.test(x.name));
-          if (q.url.startsWith('settings:')) await shell.openExternal(settingsPage(q.url.slice(9), isMac));
+          if (q.url.startsWith('maps:')) await shell.openExternal(q.url);
+          else if (q.url.startsWith('settings:')) await shell.openExternal(settingsPage(q.url.slice(9), isMac));
           else if (steps.length === 1) await this.openPage(q.url); else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
         }
         else if (q.do === 'keys' || q.do === 'type') {
@@ -421,8 +422,22 @@ export class Pilot {
 
   /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
   private async writeNow(words: string): Promise<boolean> {
-    const s = this.store.settings, kind = piece(words), page = this.page; if (!kind && !page) return false;
-    const started = Date.now(), shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null); if (!shot || isBlockedApp(shot.app, s.blockedApps)) return false;
+    const s = this.store.settings, inApp = pageIn(words), ask = inApp?.text ?? words, kind = piece(ask), page = this.page; if (!kind && !page) return false;
+    const started = Date.now(), see = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null);
+    let shot = inApp ? null : await see();
+    if (inApp) {
+      const mine = s.instructions; if (!kind || against(mine, inApp.app) || isBlockedApp(inApp.app, s.blockedApps)) return false;
+      this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Opening ${inApp.app}` });
+      try {
+        const { app: name } = await this.helper.call<{ app: string }>('open_app', { name: inApp.app }); let asked = false;
+        for (const from = Date.now(); Date.now() - from < 9000 && !this.starting?.stopped; await sleep(120)) {
+          const now = await see(); if (!now || now.app !== name) continue; if (emptyPage(now)) { shot = now; break; }
+          // A start page, or a text that is already there: a new one, once the app can take the key.
+          if (!asked && Date.now() - from > (now.elements.length > 14 ? 250 : 1200)) { asked = true; await this.helper.call('key', { keys: isMac ? 'cmd+n' : 'ctrl+n', pid: now.pid, own: process.pid }); }
+        }
+      } catch { return false; }
+    }
+    if (!shot || isBlockedApp(shot.app, s.blockedApps)) return false;
     this.place = shot.pid;
     const pc = this.computer(), done = (reply: string, step: string, who: Who | null, input: number, output: number) => {
       const ms = Date.now() - started, cost = who && input ? costOf(who.model, input, output) : 0;
@@ -444,7 +459,7 @@ export class Pilot {
     try {
       const facts = [...s.memory.slice(0, 20), ...(s.words.length ? [`names spelled right: ${knownNames(s.words).slice(0, 12).join(', ')}`] : [])].join('; ').slice(0, 900);
       const provider = await this.connect(who); if (quit.signal.aborted) return true;
-      const whole = provider.complete({ system: writerPrompt(s.instructions, facts), tools: [], turns: [{ role: 'user', text: words }], signal: quit.signal, max: 1500, onText: (t) => { text = t; } }).then((r) => { text = r.text; used = r.usage; }).finally(() => { over = true; });
+      const whole = provider.complete({ system: writerPrompt(s.instructions, facts), tools: [], turns: [{ role: 'user', text: ask }], signal: quit.signal, max: 1500, onText: (t) => { text = t; } }).then((r) => { text = r.text; used = r.usage; }).finally(() => { over = true; });
       whole.catch(() => {});
       while (!over || put.length < ready(text, true).length) {
         if (quit.signal.aborted) break;
