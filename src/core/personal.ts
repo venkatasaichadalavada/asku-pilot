@@ -10,7 +10,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const name = (s: string) => s.trim().split(/\s+/).map(cap).join(' ');
 
 /** A question or a wish behind the statement: "I use Excel a lot, teach me pivot tables". */
-const asks = /\b(?:how (?:do|can|to|should|much|many)|what (?:do|can|should|is|are)|why|where (?:do|can|is)|(?:can|could|should|would|do) (?:i|you|we)|help|(?:show|teach|make|give|tell|find|get|send|write|book|suggest|recommend|explain|draft|remind|reply(?: to)?|open|play|order|fix|change|delete|remove|stop|cancel|call|text|email|plan) (?:me|him|her|them|us|it|an?|the|my|this|that|some|something))\b/i;
+const asks = /\b(?:(?:is|are) (?:this|that|there|it|these|those)|how (?:do|can|to|should|much|many)|what (?:do|can|should|is|are)|why|where (?:do|can|is)|(?:can|could|should|would|do) (?:i|you|we)|help|(?:show|teach|make|give|tell|find|get|send|write|book|suggest|recommend|explain|draft|remind|reply(?: to)?|open|play|order|fix|change|delete|remove|stop|cancel|call|text|email|plan) (?:me|him|her|them|us|it|an?|the|my|this|that|some|something))\b/i;
 /** Said about what is on the screen, to somebody else, or only about now. "I love this song" is nothing to keep. */
 const passing = /^i (?:\w+ |do not |don't )?(?:like|love|hate|prefer|use|work with|live|want) (?:how|this|that|it|these|those|them|you|him|her|the)\b|\b(?:me|you|it)$|\btoo (?:much|many)\b|\b(?:can'?t|cannot|won'?t|anymore|right now|today|tonight|tomorrow|at the moment|sick|broken|missing|lost|late)\b|^my (?!favou?rite)[\w ]+? (?:is|are) (?!called|named)\w+ing (?:me|us|for|in|out|up|to|at|the|a)\b/i;
 

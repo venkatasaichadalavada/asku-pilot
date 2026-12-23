@@ -62,8 +62,8 @@ export function message(words: string, apps: string[]): Message | null {
 
   // A person, with the app before the words: "message Maya on WhatsApp that…", "send a message to Maya on Slack saying…".
   const reach = '(?:message|msg|text|ping|dm|tell|write(?: to)?|(?:send|drop|write)(?: an?)? (?:message|msg|text|dm|note|line) to|send(?: this| that)? to)', sep = '(?: ?: ?|, ?(?:that )?| that | saying(?: that)?:? | to say(?: that)? | )';
-  if ((m = re(`^${reach} (${N}) ${on} (${P})(?: app)?(${sep})(.+)$`))) return someone(m[2]!, m[1]!, m[3]!, m[4]!);
   if ((m = re(`^(?:tell|ask) (${N}) ${on} (${P}) (to) (.+)$`))) return someone(m[2]!, m[1]!, m[3]!, m[4]!);
+  if ((m = re(`^${reach} (${N}) ${on} (${P})(?: app)?(${sep})(.+)$`))) return someone(m[2]!, m[1]!, m[3]!, m[4]!);
   if ((m = re(`^(?:send|type|write)(?: this| that)?(?: message)? ${on} (${P}) to (${N})(${sep})(.+)$`))) return someone(m[1]!, m[2]!, m[3]!, m[4]!);
   if ((m = re(`^(?:send|write|drop)(?: an?)? (${P})(?: message| msg| text)? to (${N})(${sep})(.+)$`))) return someone(m[1]!, m[2]!, m[3]!, m[4]!);
   if ((m = re(`^send (${N}) an? (${P}|text)(?: message| msg)?(${sep})(.+)$`))) return someone(m[2]!.toLowerCase() === 'text' ? 'messages' : m[2]!, m[1]!, m[3]!, m[4]!);

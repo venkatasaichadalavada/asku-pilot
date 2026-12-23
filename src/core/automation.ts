@@ -54,7 +54,7 @@ export function describeWhen(a: When): string {
 const part: Record<string, number> = { morning: 8, afternoon: 14, evening: 18, night: 21 };
 const day = '(?:sun|mon|tues|wednes|thurs|fri|satur)days?';
 const often = new RegExp(`\\b(?:every ?day|each day|daily|every single day|(?:on |every |each )?(weekdays?|weekends?)|(?:every|each) (morning|afternoon|evening|night)|(?:every|each|on) (${day}(?:(?:, and |, | and )(?:every )?${day})*))\\b(?: (?:in the )?(morning|afternoon|evening|night))?`, 'i');
-const hour = /\b(?:at|by|around)\s+(?:(noon|midnight)|(\d{1,2})(?:(?:[:.]| (?=[0-5]\d ?(?:[ap]\.?m\b|$)))(\d{2}))?\s*(?:o.?clock)?\s*(a\.?m\b\.?|p\.?m\b\.?)?)(?:\s*in the (morning|afternoon|evening)|\s*(tonight))?|\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)(?: in the (?:morning|afternoon|evening))?/i;
+const hour = /\b(?:at|by|around)\s+(?:(noon|midnight)|(\d{1,2})(?:(?:[:.]| (?=[0-5]\d ?(?:[ap]\.?m\b|$)|[0-5][05] (?!(?:people|persons?|min(?:ute)?s?|percent|dollars|rupees|pounds|euros|times|of|more|and|to|or|kids|guests|years?|days?|hours?)\b)[a-z]))(\d{2}))?\s*(?:o.?clock)?\s*(a\.?m\b\.?|p\.?m\b\.?)?)(?:\s*in the (morning|afternoon|evening)|\s*(tonight))?|\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)(?: in the (?:morning|afternoon|evening))?/i;
 
 function readTime(t: string, hint: string | undefined): { time: string; text: string } | null {
   const m = hour.exec(t); if (!m) return null;
@@ -71,7 +71,7 @@ const many: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, fo
 /** "Set a timer for 10 minutes" and "set an alarm for 7 AM" are reminders. Seconds, and an alarm "for 7" that could be morning or evening, are not read here. */
 function timerOrAlarm(text: string, now: Date): (When & { task: string }) | null {
   const n = `(\\d{1,3}|${Object.keys(many).sort((a, b) => b.length - a.length).join('|')})`, long = `(?:${n}[ -](hours?|hrs?)(?:(?: and)? ${n} (?:minutes?|mins?))?|${n}[ -](?:minutes?|mins?))`, go = '^(?:(?:set|start|put|make|create|begin|give me)(?: up)?(?: me)? )?(?:an? |the |my )?', what = '((?: for (?:the |my )?[a-z][a-z ]{1,30})?)';
-  const s = text.toLowerCase(), m = new RegExp(`${go}${long} timer${what}$`).exec(s) ?? new RegExp(`${go}timer (?:on )?(?:for|of) ${long}${what}$`).exec(s), named = m ? null : new RegExp(`${go}timer for (?:the |my )?([a-z][a-z ]{1,30}?),? (?:for )?${long}$`).exec(s);
+  const s = text.toLowerCase().replace(/\b(?:an|one) hour and a half\b/, '1 hour 30 minutes'), m = new RegExp(`${go}${long} timer${what}$`).exec(s) ?? new RegExp(`${go}timer (?:on )?(?:for|of) ${long}${what}$`).exec(s), named = m ? null : new RegExp(`${go}timer for (?:the |my )?([a-z][a-z ]{1,30}?),? (?:for )?${long}$`).exec(s);
   const p = m ? [m[1], m[2], m[3], m[4]] : named ? [named[2], named[3], named[4], named[5]] : null;
   if (p) {
     const count = (w: string | undefined) => (w ? many[w] ?? Number(w) : 0), hours = count(p[0]), mins = count(p[2] ?? p[3]), all = hours * 60 + mins; if (!(all >= 1 && all <= 1440)) return null;

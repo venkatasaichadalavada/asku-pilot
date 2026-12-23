@@ -134,7 +134,7 @@ const slips: [RegExp, string][] = [
 ];
 export const repaired = (s: string): string => slips.reduce((t, [r, to]) => t.replace(r, to), s);
 
-const unsay = '(?:no|nope|nah|wait|sorry|oops|actually|rather|scratch that|i mean|i meant)', back = new RegExp(`^(.*?\\S)[,. ]+(${unsay}(?:[,. ]+${unsay})*)[,. ]+(\\S.*)$`, 'i');
+const unsay = '(?:no|nope|nah|wait|sorry|oops|actually|rather|hang on|hold on|scratch that|i mean|i meant)', back = new RegExp(`^(.*?\\S)[,. ]+(${unsay}(?:[,. ]+${unsay})*)[,. ]+(\\S.*)$`, 'i');
 /** "Open Chrome, no sorry, Safari": what came before the change of mind, how sure that is, and what is meant instead. */
 export function takenBack(s: string): { before: string; sure: boolean; after: string } | null {
   const m = back.exec(s.trim()); return m && m[1]!.trim().includes(' ') || m && /^(?:minimi[sz]e|maximi[sz]e|mute|pause|play|undo|refresh)$/i.test(m[1]!) ? { before: m![1]!, sure: /\s/.test(m![2]!), after: m![3]! } : null;

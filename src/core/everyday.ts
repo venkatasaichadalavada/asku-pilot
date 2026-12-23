@@ -118,13 +118,13 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (/^(?:(?:play|go to|go back to) )?(?:previous|last) (?:song|track)(?: again)?$/.test(t)) return key('prevtrack', 'Previous');
 
   // Sound and light
-  const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|little|little bit|some|more|slightly))*';
+  const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|touch|notch|little|little bit|some|more|slightly))*';
   // A video may have its own switch, so the page in front is looked at first.
-  if (new RegExp(`^(?:mute(?: (?:it|${snd}|computer|laptop|mac|pc|system))?|turn off ${snd}|turn ${snd} off|(?:make it )?silent|silence)$`).test(t) || seen && new RegExp(`^mute ${film}$`).test(t)) return key('mute', 'Muted');
-  if (new RegExp(`^(?:unmute(?: (?:it|${snd}|computer|laptop|mac|pc))?|un mute|turn on (?:volume|sound|audio)|turn (?:volume|sound|audio) (?:back )?on)$`).test(t)) return key('volumeup', 'Sound on');
+  if (new RegExp(`^(?:mute(?: (?:it|${snd}|computer|laptop|mac|pc|system))?|turn off ${snd}|turn ${snd} off|(?:sound|volume) off|(?:make it )?silent|silence)$`).test(t) || seen && new RegExp(`^mute ${film}$`).test(t)) return key('mute', 'Muted');
+  if (new RegExp(`^(?:unmute(?: (?:it|${snd}|computer|laptop|mac|pc))?|un mute|turn on (?:volume|sound|audio)|turn (?:volume|sound|audio) (?:back )?on|(?:sound|volume) (?:back )?on)$`).test(t)) return key('volumeup', 'Sound on');
   const lot = /\b(?:lot|way)\b/.test(t) ? 6 : 2;
-  if (new RegExp(`^(?:(?:turn|crank|put) up ${snd}${bit}|(?:turn|crank|bring|put) (?:it|${snd}) (?:way )?up${bit}|(?:it's|it is|its|${snd} is) too (?:quiet|low)|(?:increase|raise|boost|up) ${snd}${bit}|${snd} (?:up|increase|high|higher)${bit}|(?:make it |(?:play )?it |bit |little |little bit |more )*(?:louder)${bit}|(?:more|bit more|little more) volume)$`).test(t)) return key('volumeup', 'Louder', lot);
-  if (new RegExp(`^(?:turn down ${snd}${bit}|(?:turn|bring|put) (?:it|${snd}) (?:way )?down${bit}|(?:decrease|lower|reduce|down|less) ${snd}${bit}|${snd} (?:down|decrease|low|lower|less)${bit}|(?:make it |bit |little |little bit |more )*(?:quieter|softer)${bit}|(?:it's|it is|its|${snd} is) too loud)$`).test(t)) return key('volumedown', 'Quieter', lot);
+  if (new RegExp(`^(?:(?:turn|crank|put) up ${snd}${bit}|(?:turn|crank|bring|put|bump|nudge|push) (?:it|${snd}) (?:way |right )?up${bit}|(?:it's|it is|its|${snd} is) too (?:quiet|low)|(?:increase|raise|boost|up) ${snd}${bit}|${snd} (?:up|increase|high|higher)${bit}|(?:make it |(?:play )?it |bit |little |little bit |more )*(?:louder)${bit}|(?:more|bit more|little more) volume)$`).test(t)) return key('volumeup', 'Louder', lot);
+  if (new RegExp(`^(?:turn down ${snd}${bit}|(?:turn|bring|put|knock|nudge) (?:it|${snd}) (?:way |right )?down${bit}|(?:decrease|lower|reduce|down|less) ${snd}${bit}|${snd} (?:down|decrease|low|lower|less)${bit}|(?:make it |bit |little |little bit |more )*(?:quieter|softer)${bit}|(?:it's|it is|its|${snd} is) too loud)$`).test(t)) return key('volumedown', 'Quieter', lot);
   // Sixteen presses go all the way on a Mac, so any level can be reached by going down first and then up.
   if (k.mac && (m = /^(?:(?:set|put|make|turn|change|keep|increase|decrease|reduce|raise|lower|bring)(?: up| down)? (?=.* (?:to|at) |.*(?:full|max|half))|(?:set|put|make|keep) )?(?:volume|sound)(?: up| down)?(?: level)? (?:to |at )?(?:(\d{1,3}|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?: percent)|(half|full|max|maximum))$/.exec(t) ?? /^(full|max|maximum|half) volume$/.exec(t) ?? /^(?:set|put|turn|change|keep|bring) (?:volume|sound)(?: up| down)? (?:to|at) ([1-9]\d|100)$/.exec(t))) {
     const w = m[1] && !/^(?:max|full|half)/.test(m[1]) ? num(m[1]) : (m[2] ?? m[1]) === 'half' ? 50 : 100, ups = Math.round(w * 16 / 100); if (w > 100) return null;
@@ -133,7 +133,7 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (k.mac) {
     const lit = '(?:brightness|screen brightness|display brightness)', shown = '(?:it|screen|display)', by = /\blot\b/.test(t) ? 6 : 3;
     if (new RegExp(`^(?:turn up ${lit}${bit}|turn ${lit} up${bit}|(?:increase|raise|up) ${lit}${bit}|${lit} (?:up|increase|higher|high)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?brighter${bit}|${shown} is too (?:dark|dim))$`).test(t)) return key('brightnessup', 'Brighter', by);
-    if (new RegExp(`^(?:turn down ${lit}${bit}|turn ${lit} down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
+    if (new RegExp(`^(?:turn down ${lit}${bit}|turn ${lit} (?:right |way )?down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
   }
 
   // The computer

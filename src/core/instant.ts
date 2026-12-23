@@ -103,7 +103,7 @@ function talk(s: string, now: Date): string | null {
 const web = (what: string, name: string): Quick[] => [{ do: 'url', url: `https://www.google.com/search?q=${q(what)}`, name }];
 /** The request without what people say around it, letters kept as they were: "um can I open the open chrome real quick". */
 export function polite(text: string): string {
-  const front = /^(?:(?:hey|hi|ok|okay|alright|so|yeah|basically|like|um+|uh+|hmm+|and|then|also|now|well|please|kindly|actually|just|quickly|maybe|asku)[, ]+|(?:no[, ]+)?i said |(?:can|could|will|would) (?:you|u|i|we) |i (?:want|need|would like)(?: you)? to |i['’]?d like(?: you)? to |go ahead and |let['’]?s |let me )/i, end = /[, ]+(?:please|for me|real quick|quickly|right away|asap|thanks|thank you|if you can|yaar|bro)[.!?]*$/i;
+  const front = /^(?:(?:hey|hi|ok|okay|alright|so|yeah|basically|like|um+|uh+|hmm+|and|then|also|now|well|please|kindly|actually|just|quickly|maybe|asku)[, ]+|(?:no[, ]+)?i said |(?:can|could|will|would) (?:you|u|i|we) |i (?:want|need|would like)(?: you)? to |i (?:wanna|gotta) |i['’]?d like(?: you)? to |go ahead and |let['’]?s |let me )/i, end = /[, ]+(?:please|for me|real quick|quickly|right away|asap|thanks|thank you|if you can|yaar|bro|mate|yeah)[.!?]*$/i;
   // "Can I open an account without a card" is a real question.
   if (/^(?:can|could|will|would) (?:i|we)\b/i.test(text.trim()) && /\b(?:without|legally|if|or|when|while|offline|still|safely|ever)\b/i.test(text)) return text;
   let s = text.trim().replace(/[, ]+(?:um+|uh+|you know)(?=[, ])/gi, '');
@@ -133,7 +133,7 @@ function one(raw: string, k: Known): Quick[] | null {
   if (/^(?:change|set) (?:the |my )?(?:desktop )?(?:wallpaper|desktop background|desktop picture)$/.test(s)) return [{ do: 'url', url: 'settings:wallpaper', name: 'Wallpaper settings' }];
   if (/^check for (?:(?:any|new|mac|macos|windows|software|system) )*updates?$/.test(s)) return [{ do: 'url', url: 'settings:updates', name: 'Update settings' }];
   if (k.site === 'youtube' && (m = /^(?:open|show|show me|go to|take me to) my (subscriptions|history|watch later|watch history)$/.exec(s))) return [{ do: 'url', url: pages[`youtube ${m[1]!.replace('watch history', 'history')}`]!, name: `your ${m[1]}` }];
-  const mail = mailSearch(said, new Date()); if (mail) return [{ do: 'url', url: mailUrl(mail), name: 'Gmail' }];
+  const mail = mailSearch(said, k.now ?? new Date()); if (mail) return [{ do: 'url', url: mailUrl(mail), name: 'Gmail' }];
   const wish = windowWish(raw, (n) => appNamed(n, k.apps)); if (wish) return wish.map((w) => ({ do: 'window', ...w }));
   // One whole command, however politely said ("do one thing, close the tab"). Before "open", which would take "open another tab" for the name of an app.
   const daily = everyday(raw, k); if (daily) return daily;
@@ -260,7 +260,7 @@ const toKeys = (t: string) => t.toLowerCase().replace(/,(?=\d{3})/g, '').replace
 const phrase = /^up$|\b(?:sheets?|extensions?|ideas?|tips|advice|questions?|answers?|plan|meaning|template|lyrics|recipes?|scene|doors?|computer|laptop|pc|mac|playlist|files?|faster|slower|better|recent|about|your|his|her|their|our|me|us|you|at|by|as|is|are|bracket|air|position|account|email|hours|day|date|party|business|strategy|discussion|story|speech|feelings|letter|jar|bottle|curtains?)\b/i;
 /** "Open Blender": an app that is not on the list of known ones may still be somewhere on this computer. */
 export function maybeApp(words: string): { name: string; sure: boolean } | null {
-  const m = /^(?:(?:please|can you|could you|now|just|hey asku|asku)[, ]+)*(?:open|launch|start|run)(?: up)? (?:the |my )?(.{2,40}?)( app| application| program| software)?(?:,? (?:please|for me|now))*[.!?]*$/i.exec(words.trim()); if (!m) return null;
+  const m = /^(?:(?:please|can you|could you|now|just|hey asku|asku)[, ]+)*(?:open|launch|start|run)(?: up)? (?:the |my )?(.{2,40}?)( app| application| program| software)?(?:,? (?:please|for me|now))*[.!?]*$/i.exec(polite(words)); if (!m) return null;
   const name = m[1]!.trim(); if (twoThings(words) || name.split(/\s+/).length > (m[2] ? 5 : /^(?:\W*\w+ )*?(?:open|launch)(?: up)? the /i.test(words) ? 2 : 3)) return null;
   // What people say about other things: "open relationship advice", "start my computer faster".
   if (!m[2] && (phrase.test(name) || / dot (?:\w+)$/i.test(name))) return null;
