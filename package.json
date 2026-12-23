@@ -5,7 +5,8 @@
   "description": "Say it or type it, and Asku does it on your computer. Works with your own API key or a model on your own machine.",
   "license": "MIT",
   "author": "Rentuku Technologies LLC",
-  "homepage": "https://github.com/venkatasaichadalavada/asku-pilot",
+  "homepage": "https://www.rentuku.com/asku-pilot",
+  "keywords": ["computer-use", "ai-agent", "desktop-assistant", "voice-control", "offline-ai", "local-llm", "macos", "windows"],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/venkatasaichadalavada/asku-pilot.git"

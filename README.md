@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icon.png" width="128" alt=""></p>
 <h1 align="center">Asku Pilot</h1>
-<p align="center">Say it or type it, and Asku does it on your computer.<br>Free and open source, for macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
+<p align="center">Say it or type it, and Asku does it on your computer.<br>The free, open source alternative to ChatGPT Skydive, for macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
 
 <p align="center">
   <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Mac.dmg"><img src="docs/images/download-mac.svg" height="44" alt="Download for Mac"></a>
@@ -106,6 +106,22 @@ Keys are encrypted with the system's own key store. [PRIVACY.md](PRIVACY.md) lis
 The rules about asking first, passwords, card numbers and blocked apps are checked in code
 ([src/core/safety.ts](src/core/safety.ts)), not left to the model. They are careful, not perfect: a model can misread a
 screen, so watch him with anything that matters.
+
+## Questions
+
+**Is Asku Pilot a free alternative to ChatGPT Skydive?** Yes. Like Skydive, it sees your screen and works in your apps when you say or type what you
+want. Asku Pilot is free, its code is open under the MIT license, and it needs no ChatGPT plan or account. It is made by Rentuku and has no connection
+to OpenAI. ChatGPT and Skydive are names of OpenAI.
+
+**Does it work without the internet?** Yes, with a model on your computer. Websites still need the internet, of course.
+
+**What does it cost?** Nothing. If you add your own API key, you pay that provider for what you use.
+
+**Which computers does it run on?** Macs with Apple silicon and macOS 14 or newer, and Windows 10 or 11, also on ARM. 8 GB of memory is enough for the
+small offline model, 16 GB for the better one.
+
+**Can it send or buy things without me?** It asks before it sends, deletes, pays or installs. Short messages in your own words can go out by themselves
+if you turn that on.
 
 ## Build from source
 
