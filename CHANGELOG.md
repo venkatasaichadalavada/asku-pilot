@@ -23,6 +23,7 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Talk in the room is not taken for a request.
 - "Open Brave and search for YouTube and search for songs" is done whole, in the browser you name. What Asku can't take apart goes to the
   model as a whole, and words said while he is busy are not lost.
+- "Play the most viewed…" compares the views on YouTube and says which one it picked.
 - "Play any one of the songs" and "open the second one" open that result on YouTube or in a web search at once.
 - An app name that was cut short opens the app it clearly begins.
 - Automations: tasks and reminders at a set time, or every few hours.

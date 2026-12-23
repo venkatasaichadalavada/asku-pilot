@@ -7,7 +7,7 @@ import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site } from '../core/sites.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, mostViewed, topViewed } from '../core/sites.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { against, siteName, touches } from '../core/orders.ts';
@@ -401,6 +401,31 @@ export class Pilot {
     } catch { return false; }
   }
 
+  /** "Play the most viewed…": compares the views on the page and opens the highest. False when the page doesn't show them. */
+  private async playTop(words: string, what: string): Promise<boolean> {
+    const started = Date.now(); this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: what ? 'Searching YouTube' : 'Comparing the views' });
+    try {
+      if (what) { await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`); this.set({ status: 'Comparing the views' }); }
+      let shot: Snapshot | null = null, top: ReturnType<typeof topViewed> = null, had = 0;
+      for (const until = Date.now() + 8000; Date.now() < until && !this.starting?.stopped; await sleep(300)) {
+        shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+        if (siteInFront(shot) !== 'youtube' || (what && !shot.window.toLowerCase().includes(what.toLowerCase()))) continue;
+        const n = results('youtube', shot.elements).length; top = topViewed(what, shot.elements);
+        // The list grows while it loads, so it has to stay the same for a moment.
+        if (top && n === had) break; had = n;
+      }
+      if (!top || !shot || this.starting?.stopped || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
+      const title = titleOf(top.it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
+      await this.helper.call('click', { element: top.it.id, button: 'left', count: 1, restorePointer: true });
+      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until; await sleep(150)) there = (await this.inFront()).window !== shot.window;
+      if (!there) return false;
+      const ms = Date.now() - started, reply = `**Playing “${title}”.** It has the most views on the page: ${top.seen}.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
+      setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000);
+      return true;
+    } catch { return false; }
+  }
   /** The search a task starts with, on the screen before a model has read a word. Returns what to tell the model about it. */
   private async search(l: Lead, front: Promise<void>): Promise<{ note: string; missing: boolean }> {
     this.set({ status: l.say });
@@ -459,6 +484,13 @@ export class Pilot {
       if (!touches(mine, [{ do: 'url', url: site === 'youtube' ? 'https://www.youtube.com' : 'https://www.google.com', name: '' }]) && await this.choose(words, site!, nth)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += `\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
+    }
+    const top = quick || route ? null : mostViewed(words, site);
+    if (top !== null) {
+      if (against(mine, 'youtube')) return this.tell('**I left that alone.** Your instructions say not to use YouTube.');
+      if (await this.playTop(words, top)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      note += '\n\n(YouTube is open with the results. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
     }
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
