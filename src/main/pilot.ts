@@ -9,7 +9,8 @@ import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
-import { addButton, alike, best, cartOf, checkoutButton, inCart, offers, real, realQuestion, refined, shopName, signIn, sorted, stands, wanted, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
+import { addButton, alike, best, checkoutButton, inCart, offers, pageTitle, price, real, realQuestion, refined, shopName, signIn, sorted, stands, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
+import { atStore, checksHuman, hostIn } from '../core/stores.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
 import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, written, type Moment, type Player } from '../core/moments.ts';
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
@@ -720,11 +721,12 @@ export class Pilot {
   }
   /** "Find the cheapest… on Amazon": compares what the shop shows and opens that product's page, nothing further. False when the page doesn't say enough. */
   private async openBest(words: string, w: Wanted, again = false): Promise<boolean> {
-    const started = Date.now(), name = shopName[w.shop], stopped = () => !!this.starting?.stopped; this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Searching ${name}` });
+    const started = Date.now(), name = w.store.name, stopped = () => !!this.starting?.stopped; this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Searching ${name}` });
     try {
       const s = this.store.settings, who = this.pick(words), parts = w.what.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []; let input = 0, output = 0;
       // Only the search that was just opened counts, in a browser Asku may look at.
-      const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return siteInFront(now) === w.shop && !isBlockedApp(now.app, s.blockedApps) && parts.every((p) => now.window.toLowerCase().includes(p)) ? now : null; };
+      const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return atStore(w.shop, w.store, now) && !isBlockedApp(now.app, s.blockedApps) && (!Object.hasOwn(shopName, w.shop) || parts.every((p) => now.window.toLowerCase().includes(p))) ? now : null; };
+      if (hostIn(w.url) === 'google.com') return await this.viaWeb(words, w, started);
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
       const fits = (o: Offer) => (w.by === 'fit' ? o.price : o[w.by]) !== null && within(w, o);
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
@@ -736,7 +738,7 @@ export class Pilot {
       }
       // Sorted by the shop, a page can begin with things that only mention it, or with none that keep to the limit.
       const plain = async () => { if (again || w.by === 'fit') return false; const url = new URL(w.url), bare = new URL(sorted(w.shop, w.url, {})); for (const k of ['s', 'sort', '_sop', 'sp']) bare.searchParams.delete(k); return url.href !== bare.href && this.openBest(words, { ...w, url: bare.href }, true); };
-      if (!list.length) return plain();
+      if (!list.length) return (w.buy || w.by === 'fit') && !Object.hasOwn(shopName, w.shop) ? this.viaWeb(words, w, started) : plain();
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
       // Some shops show only two on a screen, and a page that is still loading swallows the first scroll.
@@ -769,7 +771,7 @@ export class Pilot {
       // Shops shuffle their pages. Its own name in the search box brings it back to the top.
       if (!it && !stopped()) {
         const url = new URL(w.url), box = [...url.searchParams].find(([, v]) => v.toLowerCase().includes(parts[0] ?? ' '))?.[0], name = top.offer.title.split(/\s+/).slice(0, 9).join(' ');
-        if (box) { url.searchParams.set(box, name); await this.openPage(url.href); for (const until = Date.now() + 5000; !it && Date.now() < until && !stopped(); await sleep(200)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (siteInFront(now) !== w.shop) continue; shot = now; it = offers(now.elements, w.shop).find((o) => o.title === top.offer.title)?.it; } }
+        if (box) { url.searchParams.set(box, name); await this.openPage(url.href); for (const until = Date.now() + 5000; !it && Date.now() < until && !stopped(); await sleep(200)) { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (!atStore(w.shop, w.store, now)) continue; shot = now; it = offers(now.elements, w.shop).find((o) => o.title === top.offer.title)?.it; } }
       }
       if (stopped()) return false;
       // What was found out is worth more than a model pressing around for it again.
@@ -786,6 +788,23 @@ export class Pilot {
       return true;
     } catch { return false; }
   }
+  /** A shop whose own search isn't known: a web search for that shop alone, and its first page that really is the thing. */
+  private async viaWeb(words: string, w: Wanted, started: number): Promise<boolean> {
+    const stopped = () => !!this.starting?.stopped, name = w.store.name, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), human = (l: Snapshot) => checksHuman.test(l.window) || l.elements.some((e) => checksHuman.test(e.name));
+    this.set({ status: `Finding ${w.what.slice(0, 40)} at ${name}` }); await this.openPage(webFor(w.store, w.what)); let shot: Snapshot | null = null, it: Snapshot['elements'][number] | undefined;
+    for (const until = Date.now() + 6000; !it && Date.now() < until && !stopped(); await sleep(180)) {
+      shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false; if (human(shot)) { this.tell('**Google wants to know whether a person is there.** That part is yours. Ask me again after it.'); return true; }
+      if (siteInFront(shot) === 'web') it = webHit(w, shot.elements);
+    }
+    if (stopped() || !shot || !it) return false; const from = shot.window; this.set({ status: `Opening ${name}` });
+    await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
+    let there = false; for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(200)) { shot = await look(); there = shot.window !== from && atStore(w.shop, w.store, shot); }
+    if (stopped()) return false; if (!there) return false;
+    if (human(shot)) { this.tell(`**${name} wants to know whether a person is there.** That part is yours. Ask me again after it.`); return true; }
+    const title = pageTitle(shot.window, name) || w.what, cost = shot.elements.map((e) => price(e.name)).find(Boolean)?.shown ?? '', offer: Offer = { it, title, price: null, currency: '', rating: null, reviews: null, shown: cost };
+    const reply = w.buy ? await this.toCart(w, offer) : `**Opened “${title.slice(0, 80)}” on ${name}.**`; if (stopped()) return false; const ms = Date.now() - started;
+    this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Opened ${title.slice(0, 80)}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
+  }
   /** "Sort by price" and "only under $50" on a shop's results that are open: the shop's own sorting, by its address. */
   private async refine(words: string, mine: string): Promise<boolean> {
     if (words.length > 90 || !/^\W*(?:\w+ ){0,3}?(?:sort|order|arrange|filter|show|put|find|give|keep|see|set|only|just)\b/i.test(words) || !/\d|price|cheap|expensive|rat(?:ed|ing)|review|popular|sell|new|cost/i.test(words)) return false;
@@ -799,8 +818,8 @@ export class Pilot {
   }
   /** From the open page of a product into the cart, and on to the checkout. The order itself is never placed here. Gives what to tell them. */
   private async toCart(w: Wanted, o: Offer): Promise<string> {
-    const name = shopName[w.shop], title = o.title.slice(0, 80), cost = o.shown ? `, ${o.shown},` : '', stopped = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
-    const safe = (l: Snapshot) => !isBlockedApp(l.app, this.store.settings.blockedApps) && siteInFront(l) !== null, find = (l: Snapshot, r: RegExp) => l.elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && r.test(e.name.trim())).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0];
+    const name = w.store.name, title = o.title.slice(0, 80), cost = o.shown ? `, ${o.shown},` : '', stopped = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+    const safe = (l: Snapshot) => !isBlockedApp(l.app, this.store.settings.blockedApps) && atStore(w.shop, w.store, l), find = (l: Snapshot, r: RegExp) => l.elements.filter((e) => /^(?:button|link)$/.test(e.role) && e.enabled !== false && e.rect[3] > 12 && r.test(e.name.trim())).sort((a, b) => b.rect[2] * b.rect[3] - a.rect[2] * a.rect[3])[0];
     this.set({ status: 'Putting it in the cart' }); let shot = await look(), add = find(shot, addButton);
     for (const until = Date.now() + 9000; !add && Date.now() < until && !stopped();) {
       if (Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
@@ -809,8 +828,8 @@ export class Pilot {
     if (stopped()) return ''; if (!add || !safe(shot)) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I don’t see a button for the cart. It may be sold out, or a size or color comes first.`;
     await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });
     const told = /\badded to (?:your )?(?:cart|basket|bag)\b|\b(?:view|go to|see) (?:your )?(?:cart|basket|bag)\b/i; for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); if (shot.elements.some((e) => told.test(e.name))) break; }
-    if (stopped()) return ''; this.set({ status: 'Opening the cart' }); await this.openPage(cartOf[w.shop]); let there = false;
-    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); there = safe(shot) && /cart|basket|bag/i.test(shot.window) && stands(o.title, shot.elements); }
+    if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = find(shot, viewCart); if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
+    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(250)) { shot = await look(); there = safe(shot) && (/cart|basket|\bbag\b/i.test(shot.window) || !!find(shot, checkoutButton)) && stands(o.title, shot.elements); }
     if (!there) return `**Opened “${title}” on ${name}**${cost.replace(/,$/, '.')} I pressed “Add to cart”, but I don’t see it in the cart. It may need a size, a color or a sign-in first.`;
     const many = inCart(shot.elements), out = find(shot, checkoutButton);
     if (w.buy === 'cart' || !out || many !== 1) return `**“${title}”${cost} is in your ${name} cart.**${w.buy === 'cart' ? '' : many && many > 1 ? ` There are ${many} things in it, so look it over. Say “check out” to go on.` : ' Say “check out” to go on.'}`;
@@ -892,7 +911,7 @@ export class Pilot {
       if (!touches(mine, [{ do: 'url', url: shop.url, name: '' }])) {
         if (await this.openBest(words, shop)) return;
         if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
-        note += `\n\n(${shopName[shop.shop]} may already show the results for "${shop.what}". ${shop.by === 'fit' ? 'Take the first that really is it' : `Compare them by ${shop.by}`}, scroll if you need to, leave out ads and accessories, and open the page of the one that wins. ${shop.buy ? 'Then put it in the cart. Never place the order.' : 'Only open it: never buy, add to a cart or sign in.'})`;
+        note += `\n\n(${shop.store.name} may already show the results for "${shop.what}". ${shop.by === 'fit' ? 'Take the first that really is it' : `Compare them by ${shop.by}`}, scroll if you need to, leave out ads and accessories, and open the page of the one that wins. ${shop.buy ? 'Then put it in the cart. Never place the order.' : 'Only open it: never buy, add to a cart or sign in.'})`;
       }
     }
     if (quick && !shop && !touches(mine, quick) && await this.fast(words, quick)) return;
