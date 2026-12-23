@@ -51,6 +51,13 @@ Clicking through Photoshop is slow and brittle, so there are two tools that skip
 
 `src/main/scripts.ts` runs both: AppleScript on a Mac, COM on Windows.
 
+## Automations and the camera
+
+`src/core/automation.ts` reads times out of ordinary sentences and says what is due. The main process looks every ten seconds
+and marks a task as handled before it starts, so nothing runs twice. `src/core/camera.ts` holds the words for the camera, the
+rules of the game and the tracking that keeps a name with its face. `src/ui/camera.ts` runs the models in the camera window,
+which is the only window that may use the camera.
+
 ## Choices worth knowing
 
 * The pages have no network access and no Node. They reach the main process only through the names listed in

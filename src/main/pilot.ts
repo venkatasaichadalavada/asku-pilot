@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, type Quick } from '../core/instant.ts';
+import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
+import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { dangling, pauseAfter } from '../core/speech.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
-import { posterTool, scriptTool } from '../core/tools.ts';
+import { posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
 import { isBlockedApp } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
@@ -50,7 +52,11 @@ export class Pilot {
   private settleQuestion: ((answer: string) => void) | null = null;
   private settleMore: ((go: boolean) => void) | null = null;
   onDone: () => void = () => {};
-  onSettings: () => void = () => {};
+  onSettings: (page?: string) => void = () => {};
+  /** Set by the main process, which owns the camera window. */
+  camera = { open: false, playing: false };
+  onCamera: (list: CameraDo[]) => void = () => {};
+  private waitingRuns: Automation[] = [];
 
   constructor(helper: Helper, store: Store, engine: Engine, bar: BrowserWindow, overlay: BrowserWindow) {
     this.helper = helper; this.store = store; this.engine = engine; this.bar = bar; this.overlay = overlay;
@@ -74,6 +80,8 @@ export class Pilot {
     if (!text) return;
     if (this.settleApproval) return this.answerApproval(yes.test(text) && text.split(/\s+/).length <= 4, text);
     if (this.settleQuestion) return this.answerQuestion(text);
+    const seen = cameraWords(text, this.camera);
+    if (seen) { if (seen.length) this.onCamera(seen); if (!this.agent.running) this.set({ mode: 'rest', reply: '' }); return; }
     if (this.agent.running) {
       if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
       if (this.settleMore) this.more(true);
@@ -81,7 +89,52 @@ export class Pilot {
       return;
     }
     if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
+    if (/^(?:show|open|see|list) (?:me )?(?:my |the )?automations[.!?]?$/i.test(text)) { this.set({ mode: 'rest' }); return this.onSettings('Automations'); }
+    const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
+    if (later === 'time?') return this.tell('What time? Say it like “every day at 9 AM, open my email”.');
+    if (later) return this.tell(this.plan(later, later.task));
     void this.run(text);
+  }
+  private tell(reply: string): void { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply }); }
+
+  // Automations
+
+  plan(when: When, task: string): string {
+    const list = this.store.settings.automations;
+    if (list.length >= 50) return 'There are 50 automations already. Delete one in Settings first.';
+    this.store.set({ automations: [...list, { ...when, id: randomUUID(), task, on: true, last: Date.now() }] }); this.onDone();
+    return `${describeWhen(when)}: ${task[0]!.toLowerCase()}${task.slice(1)}. Asku Pilot has to be open then.`;
+  }
+  get busy(): boolean { return this.agent.running || !!this.settleApproval || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
+  /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
+  async autorun(a: Automation): Promise<void> {
+    if (this.busy || this.waitingRuns.length) { this.waitingRuns.push(a); if (this.waitingRuns.length === 1) this.nextRun(); return; }
+    const words = reminder(a.task);
+    if (words) return this.tell(words);
+    const answer = await new Promise<string>((done) => {
+      const t = setTimeout(() => { if (this.settleQuestion === settle) this.answerQuestion('start'); }, 10_000), settle = (w: string) => { clearTimeout(t); done(w); };
+      this.settleQuestion = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', question: `Starting in 10 seconds: ${a.task}`, choices: ['Start now', 'Skip'] });
+    });
+    if (!answer || /^(skip|no|not now|later|stop|cancel|don.?t)\b/i.test(answer)) return this.set({ mode: 'rest', question: '', choices: [] });
+    await this.run(a.task);
+  }
+  private nextRun(): void { setTimeout(() => { if (this.busy) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
+  /** Tools the app itself answers, for requests too free for the patterns above. */
+  private own(tool: string, a: Record<string, unknown>): string | null {
+    if (tool === 'schedule') {
+      const task = String(a.task ?? '').trim(), time = String(a.time ?? ''), days = Array.isArray(a.days) ? ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].flatMap((d, i) => ((a.days as unknown[]).some((x) => String(x).toLowerCase().startsWith(d)) ? [i] : [])) : [];
+      if (!task || !validTime(time)) return 'Not saved: it needs a task and a time such as 09:00.';
+      const once = /^\d{4}-\d\d-\d\d$/.test(String(a.date ?? '')) ? String(a.date) : undefined, now = new Date();
+      if (once && new Date(`${once}T${time}`) <= now) return `Not saved: that time has passed. It is ${dateOf(now)} ${now.toTimeString().slice(0, 5)}.`;
+      return `Saved. ${this.plan({ time, days: days.length || once ? days : [0, 1, 2, 3, 4, 5, 6], ...(once ? { once } : {}) }, task)}`;
+    }
+    if (tool === 'camera') {
+      const list = Array.isArray(a.names) ? a.names.map((n) => String(n).slice(0, 40)).slice(0, 4) : [], n = Number(a.number), name = String(a.name ?? '');
+      const c: CameraDo | null = a.action === 'open' || a.action === 'close' || a.action === 'stop' || a.action === 'reset' || a.action === 'swap' ? { do: a.action } : a.action === 'names' && list.length ? { do: 'names', names: list } : a.action === 'play' ? { do: 'play', goal: n >= 1 && n <= 20 ? Math.round(n) : 3 } : a.action === 'point' ? { do: 'point', name, by: Number.isFinite(n) && n ? Math.round(n) : 1 } : a.action === 'caption' ? { do: 'caption', name, text: String(a.text ?? '') } : null;
+      if (!c) return 'That is not something the camera can do.';
+      this.onCamera([c]); return c.do === 'close' ? 'The camera is closed.' : 'Done in the camera window.';
+    }
+    return null;
   }
   answerApproval(ok: boolean, words = ''): void {
     const s = this.settleApproval;
@@ -127,7 +180,10 @@ export class Pilot {
   private request(text: string): void {
     // With the microphone always on, a cough or an "uh" is not a request.
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
-    if (/[\p{L}\p{N}]{2}/u.test(said)) this.submit(said);
+    if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
+    // In front of the camera people talk to each other. Only what is meant for Asku counts.
+    if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
+    this.submit(said);
   }
 
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
@@ -222,7 +278,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory, poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});
@@ -241,6 +297,7 @@ export class Pilot {
       saying: (reply) => this.set({ reply }),
       approve: (approval, signal) => new Promise((done) => { this.settleApproval = done; signal.addEventListener('abort', () => done({ yes: false, words: '' }), { once: true }); this.set({ mode: 'approve', approval }); }),
       ask: (question, choices, signal) => new Promise((done) => { this.settleQuestion = done; signal.addEventListener('abort', () => done(''), { once: true }); this.set({ mode: 'ask', question, choices }); }),
+      own: (tool, args) => this.own(tool, args),
       keepGoing: (steps, signal) => new Promise((done) => {
         const go = (v: boolean) => { this.set({ mode: 'work' }); done(v); };
         this.settleMore = go; signal.addEventListener('abort', () => done(false), { once: true });

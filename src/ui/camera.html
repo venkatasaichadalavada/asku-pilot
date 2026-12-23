@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' file: data:; media-src 'self' blob: mediastream:">
+<title>Asku’s camera</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="camera.css">
+</head>
+<body data-mode="dark" data-surface="glass">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="coat" color-interpolation-filters="sRGB"><feColorMatrix id="tint" type="matrix"/></filter></svg>
+<video id="v" autoplay muted playsinline></video>
+<div id="heads"></div><div id="rival" hidden></div><div id="call" role="status"></div><div id="hint"></div>
+<div id="bar"><button class="b" data-act="play">Rock paper scissors</button><button class="b" data-act="swap">Swap names</button><button class="b" data-act="close">Close camera</button></div>
+<script src="camera.js"></script>
+</body>
+</html>

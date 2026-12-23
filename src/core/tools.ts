@@ -99,6 +99,15 @@ export const scriptTool = (apps: string[]): ToolSpec => ({
   parameters: { type: 'object', properties: { say: s('Two to five words for the person'), app: { type: 'string', enum: apps }, code: s('The script') }, required: ['say', 'app', 'code'] },
 });
 
+export const scheduleTool: ToolSpec = {
+  name: 'schedule', description: 'Set a task to run by itself later, once or again and again. Use it when they ask for something every day, on certain days, or at a later time. Not for calendar events.',
+  parameters: { type: 'object', properties: { task: s('What to do then, as they would say it'), time: s('24-hour clock, such as 09:00'), days: { type: 'array', items: { type: 'string', enum: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] }, description: 'The days it repeats. All seven for every day' }, date: s('Only for something that happens once: 2026-12-24') }, required: ['task', 'time'] },
+};
+export const cameraTool: ToolSpec = {
+  name: 'camera', description: 'Asku has his own camera window. It keeps names, short captions and points above people\'s heads, and plays rock paper scissors with them. You cannot see the picture.',
+  parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'close', 'names', 'caption', 'play', 'stop', 'point', 'reset', 'swap'] }, names: { type: 'array', items: { type: 'string' }, description: 'names: people from left to right' }, name: s('caption or point: whose'), text: s('caption: the words'), number: n('play: points needed to win. point: how many') }, required: ['action'] },
+};
+
 const kinds = new Set(['click', 'double_click', 'right_click', 'drag', 'scroll', 'type', 'fill', 'key', 'open_app', 'open_url', 'wait', 'wait_for']);
 const aliases: Record<string, string> = { press: 'click', tap: 'click', left_click: 'click', doubleclick: 'double_click', input: 'type', write: 'type', enter_text: 'type', set: 'fill', select: 'fill', select_option: 'fill', choose: 'fill', check: 'fill', fill_in: 'fill', hotkey: 'key', press_key: 'key', keypress: 'key', open: 'open_app', launch: 'open_app', navigate: 'open_url', goto: 'open_url', sleep: 'wait' };
 

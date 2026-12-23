@@ -35,7 +35,7 @@ const server = createServer((req, res) => { let body = ''; req.on('data', (d) =>
   if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'scripted' }] }));
   const m = JSON.parse(body).messages, last = m.slice(m.findLastIndex((x) => x.role === 'assistant') + 1);
   screenText = last.map((x) => (typeof x.content === 'string' ? x.content : x.content.filter((p) => p.type === 'text').map((p) => p.text).join('\n'))).join('\n');
-  if (turn === 1 || turn === 2) console.log(`note  screen for answer ${turn + 1}: ${screenText.slice(0, 1700)}`);
+  if (turn === 1 || turn === 2) console.log(`note  screen for answer ${turn + 1}: ${screenText.replace(/\n/g, ' | ').slice(0, 2600)}`);
   const a = plan[turn++]?.() ?? 'Done.'; res.writeHead(200, { 'content-type': 'text/event-stream' });
   const delta = typeof a === 'string' ? { content: a } : { tool_calls: [{ index: 0, id: `c${turn}`, function: { name: a.name, arguments: JSON.stringify(a.args) } }] };
   res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);

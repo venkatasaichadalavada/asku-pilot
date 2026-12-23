@@ -38,6 +38,13 @@ export function makeHome(page: string): BrowserWindow {
   return w;
 }
 
+/** The camera has a window of its own, which people may record and share like any other. */
+export function makeCamera(): BrowserWindow {
+  const w = make('camera', { width: 960, height: 600, minWidth: 520, minHeight: 360, title: 'Asku’s camera', backgroundColor: '#0b0b0b', ...(isMac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : { autoHideMenuBar: true, icon: join(__dirname, 'icon.png') }) });
+  w.once('ready-to-show', () => w.show());
+  return w;
+}
+
 /** Where the bar goes on a display. The menu bar and a MacBook's camera are outside the work area, so it clears both. */
 export function placeBar(w: BrowserWindow, display: Display, position: Settings['position']): void {
   const a = display.workArea, gap = 10;

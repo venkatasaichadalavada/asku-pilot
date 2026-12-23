@@ -29,7 +29,9 @@ export function guardFor(step: Step, at: Situation): Guard | null {
     if (!name || role === 'text' || role === 'row' || role === 'cell' || role === 'textfield' || role === 'textarea' || role === 'image') return null;
     // A long label is an item in a list, not a command: "Delete the old report, meeting notes" is a document.
     if (name.split(/\s+/).length > 6 || (harmless.test(name.trim()) && !/empty|all|order|money/i.test(name))) return null;
-    return words.find(([, w]) => w.test(name))?.[0] ?? null;
+    const guard = words.find(([, w]) => w.test(name))?.[0] ?? null;
+    // "Send me news" with a box to tick sends nothing. Only a switch in the system's settings acts at once.
+    return role === 'checkbox' || role === 'radio' ? (guard === 'system' ? guard : null) : guard;
   }
   const keys = step.do === 'key' ? (step.keys ?? '').toLowerCase().replace(/\s/g, '') : '', place = `${at.app} ${at.window}`;
   const enters = keys === 'enter' || keys === 'return' || (step.do === 'type' && step.enter === true);

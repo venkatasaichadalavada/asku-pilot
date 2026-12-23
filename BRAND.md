@@ -7,7 +7,7 @@ logo paths in `src/ui/shared.ts`.
 * You may use them, unchanged, to build, run, test and contribute to Asku Pilot, and to write about it.
 * If you publish your own version of the app, give it another name and your own character, icon and logo.
 
-The installers also contain Electron and [llama.cpp](https://github.com/ggml-org/llama.cpp), both under the MIT license, with
+The installers also contain [MediaPipe](https://github.com/google-ai-edge/mediapipe) with its face and hand models (Apache License 2.0), and Electron and [llama.cpp](https://github.com/ggml-org/llama.cpp), both under the MIT license, with
 their license files. Models you download are under their makers' licenses.
 
 Questions: support@rentuku.com

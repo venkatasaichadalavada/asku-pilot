@@ -44,6 +44,7 @@
     ],
     "extendInfo": {
       "NSAppleEventsUsageDescription": "Lets Asku work inside apps such as Photoshop when you ask him to.",
+      "NSCameraUsageDescription": "Shows you on screen with names and game scores after you ask for the camera. Pictures stay on this computer and are never saved.",
       "NSMicrophoneUsageDescription": "Asku listens after you turn on the microphone, to hear what you want done.",
       "NSSpeechRecognitionUsageDescription": "Turns what you say into text."
     }

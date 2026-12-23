@@ -26,6 +26,14 @@ There is no ready-made download yet. [Build it from source](#build-from-source):
 On first start Asku Pilot asks for what it needs. On a Mac that is Screen Recording (to see), Accessibility (to click
 and type) and, if you want to speak, the microphone and speech recognition.
 
+## More he can do
+
+- **Automations.** Say "every weekday at 9, open my email" or "remind me in 20 minutes to check the oven", or add one in
+  Settings. The app has to be open and the computer unlocked. He gives you 10 seconds to skip it.
+- **Forms.** He fills text boxes, menus, checkboxes, radio buttons and dates, asks for what is missing, and stops before Submit.
+- **Camera.** Say "open the camera, my name is Ana and his name is Sam" and the names stay above your heads. Say "let's play
+  rock paper scissors" and he keeps score. On your own, you play against him. Say "swap names" if they are the wrong way round.
+
 ## Choose a model
 
 **On your computer.** Open Settings, Model and press Download. Asku Pilot runs open source models by itself: nothing else

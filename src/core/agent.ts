@@ -33,6 +33,8 @@ export interface Person {
   draw(marks: Mark[], color: string | undefined): void;
   remember(fact: string): void;
   keepGoing(steps: number, signal: AbortSignal): Promise<boolean>;
+  /** What the app itself can do, such as the camera and scheduled tasks. Null when it is not one of those. */
+  own?(tool: string, args: Record<string, unknown>): string | null;
 }
 
 export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
@@ -287,7 +289,8 @@ export class Agent {
         if (fact && !hasCardNumber(fact) && !/password|passcode|\bpin\b/i.test(fact)) this.person.remember(fact);
         return { text: 'Kept.', acted: false };
       }
-      default: return { text: `There is no tool called ${call.name}. Use: ${tools.map((x) => x.name).join(', ')}.`, acted: false };
+      default: { const own = this.person.own?.(call.name, a) ?? null; if (own !== null) { c.steps.push({ text: own.replace(/[.]$/, ''), ms: Date.now() - t }); return { text: own, acted: false }; } }
+        return { text: `There is no tool called ${call.name}. Use: ${tools.map((x) => x.name).join(', ')}.`, acted: false };
     }
   }
 
@@ -415,8 +418,9 @@ export class Agent {
       const pick = options.find((e) => same(e.name, value)) ?? options.find((e) => plainly(e.name).startsWith(plainly(value)));
       if (pick) await pc.click({ element: pick.handle ?? pick.id, button: 'left', count: 1 });
       else { await pc.type(value); await sleep(180, c.signal); await pc.key('enter'); }   // open menus jump to what is typed
-      await sleep(260, c.signal);
-      const now = await again(), shows = now ? `${now.value} ${now.name}` : '';
+      // A browser takes a moment to say what the menu holds now.
+      let now = await again(), shows = '';
+      for (let i = 0; i < 12; i++) { shows = now ? `${now.value} ${now.name}` : ''; if (now && plainly(shows).includes(plainly(value))) break; await sleep(150, c.signal); now = await again(); }
       if (now && !plainly(shows).includes(plainly(value))) { await pc.key('esc').catch(() => {}); throw new StepProblem(`“${label}” ${now.value ? `shows “${now.value}”` : 'did not take it'}, not “${value}”.${options.length ? ` The choices are: ${options.slice(0, 25).map((e) => e.name).join(', ')}.` : ''}`); }
       return;
     }

@@ -17,7 +17,7 @@ export function startApp(settings) {
   // A folder of downloaded models to test with, so a check does not download gigabytes.
   if (process.env.ASKU_MODELS) { mkdirSync(join(profile, 'models')); for (const f of readdirSync(process.env.ASKU_MODELS)) linkSync(join(process.env.ASKU_MODELS, f), join(profile, 'models', f)); }
   const packaged = process.env.ASKU_APP;   // a packaged app to check instead of the one in dist/
-  const app = spawn(packaged ?? electron, [...(packaged ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+  const app = spawn(packaged ?? electron, [...(packaged ? [] : ['.']), `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(process.env.ASKU_FLAGS?.split(' ') ?? [])], { stdio: ['ignore', 'inherit', 'inherit'] });
   return {
     pid: app.pid,
   async open(page) {

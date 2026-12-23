@@ -1526,7 +1526,7 @@ namespace AskuPilot
             if (t == ControlType.CheckBox) return "checkbox";
             if (t == ControlType.RadioButton) return "radio";
             if (t == ControlType.ComboBox) return "popup";
-            if (t == ControlType.Slider) return "slider";
+            if (t == ControlType.Slider || t == ControlType.Spinner) return "slider";
             if (t == ControlType.MenuItem) return "menuitem";
             if (t == ControlType.Menu) return "menu";
             if (t == ControlType.TabItem) return "tab";

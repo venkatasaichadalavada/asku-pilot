@@ -7,3 +7,4 @@ native/*/bin/
 .env*
 smoke/
 engine/
+vision/

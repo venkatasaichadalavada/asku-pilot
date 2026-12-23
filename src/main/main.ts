@@ -1,8 +1,10 @@
-import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, screen, shell, type BrowserWindow } from 'electron';
+import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type BrowserWindow } from 'electron';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
+import { due, validTime } from '../core/automation.ts';
+import type { CameraDo } from '../core/camera.ts';
 import { bestLocal, providers, type ProviderId } from '../core/models.ts';
 import { ProviderProblem, connect, listModels } from '../core/providers/index.ts';
 import type { HomeInfo, Settings } from '../core/state.ts';
@@ -11,7 +13,7 @@ import { Engine } from './engine.ts';
 import { Helper } from './helper.ts';
 import { Pilot } from './pilot.ts';
 import { Store } from './store.ts';
-import { barSize, enginePath, helperPath, isMac, makeBar, makeHome, makeOverlay, placeBar } from './windows.ts';
+import { barSize, enginePath, helperPath, isMac, makeBar, makeCamera, makeHome, makeOverlay, placeBar } from './windows.ts';
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
@@ -21,12 +23,12 @@ function start(): void {
   helper.start();
   const engine = new Engine(join(app.getPath('userData'), 'models'), enginePath());
   const bar = makeBar(), overlay = makeOverlay(), pilot = new Pilot(helper, store, engine, bar, overlay);
-  let home: BrowserWindow | null = null, shortcut = '', pulling: AbortController | null = null, dragFrom: number | null = null;
+  let home: BrowserWindow | null = null, camera: BrowserWindow | null = null, shortcut = '', pulling: AbortController | null = null, dragFrom: number | null = null;
 
   // Windows
 
   const look = () => ({ color: store.settings.color, surface: store.settings.surface, dark: nativeTheme.shouldUseDarkColors, position: store.settings.position, platform: isMac ? 'mac' : 'win', shortcut });
-  const everyone = (name: string, ...args: unknown[]) => { for (const w of [bar, overlay, home]) if (w && !w.isDestroyed()) w.webContents.send(name, ...args); };
+  const everyone = (name: string, ...args: unknown[]) => { for (const w of [bar, overlay, home, camera]) if (w && !w.isDestroyed()) w.webContents.send(name, ...args); };
   const applyLook = () => { nativeTheme.themeSource = store.settings.theme; everyone('look', look()); };
   const showHome = (page: string) => {
     if (home && !home.isDestroyed()) { home.webContents.send('home:page', page); home.show(); home.focus(); }
@@ -54,7 +56,7 @@ function start(): void {
 
   pilot.onDone = () => home?.webContents.send('home:changed');
   bindShortcut(); applyLook(); nativeTheme.on('updated', () => everyone('look', look()));
-  const place = () => placeBar(bar, screen.getDisplayMatching(bar.getBounds()), store.settings.position);
+  const place = () => { if (!bar.isDestroyed()) placeBar(bar, screen.getDisplayMatching(bar.getBounds()), store.settings.position); };
   screen.on('display-metrics-changed', place); screen.on('display-removed', place);
   bar.on('blur', () => { pilot.setTyping(false); if (pilot.state.mode === 'type') setTimeout(() => { if (!bar.isFocused() && pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); }, 250); });
 
@@ -85,8 +87,47 @@ function start(): void {
   on('bar:over', (over: boolean) => bar.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:over', (over: boolean) => overlay.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:clear', () => pilot.clear());
-  on('bar:settings', (page: string) => { showHome(page.startsWith('allow:') ? 'access' : String(page || 'General')); });
-  pilot.onSettings = () => showHome('General');
+  on('bar:settings', (page: string) => { if (page === 'allow:camera') return void shell.openExternal(isMac ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera' : 'ms-settings:privacy-webcam'); showHome(page.startsWith('allow:') ? 'access' : String(page || 'General')); });
+  pilot.onSettings = (page) => showHome(page ?? 'General');
+
+  // The camera
+
+  // Only the camera window may use the camera, and nothing here may use anything else a web page could ask for.
+  session.defaultSession.setPermissionRequestHandler((wc, what, answer) => answer(what === 'media' && !!camera && wc === camera.webContents));
+  session.defaultSession.setPermissionCheckHandler((wc, what) => what === 'media' && !!camera && wc === camera.webContents);
+  let cameraReady = false, cameraWaiting: CameraDo[] = [];
+  pilot.onCamera = (list) => {
+    if (list.some((c) => c.do === 'close')) return camera?.close();
+    void (async () => {
+      const rest = list.filter((c) => c.do !== 'open');
+      if (!camera) {
+        if (isMac && !app.commandLine.hasSwitch('use-fake-device-for-media-stream') && !await systemPreferences.askForMediaAccess('camera')) return pilot.set({ mode: 'problem', problem: { title: 'I can’t use the camera yet', text: 'Turn on Asku Pilot in System Settings, under Camera, then ask again.', page: 'allow:camera' } });
+        if (!camera) {
+          const w = camera = makeCamera(); cameraReady = false; pilot.camera = { open: true, playing: false };
+          w.webContents.on('did-finish-load', () => w.webContents.send('look', look()));
+          w.on('closed', () => { camera = null; cameraReady = false; cameraWaiting = []; pilot.camera = { open: false, playing: false }; });
+        }
+      } else camera.show();
+      if (cameraReady) camera?.webContents.send('camera:do', rest); else cameraWaiting.push(...rest);
+    })();
+  };
+  on('camera:ready', () => { cameraReady = true; if (cameraWaiting.length) camera?.webContents.send('camera:do', cameraWaiting.splice(0)); });
+  on('camera:playing', (yes: boolean) => { pilot.camera.playing = !!yes; });
+  on('camera:close', () => camera?.close());
+
+  // Automations
+
+  /** Starts what is due. A locked screen waits, and so does anything the person is in the middle of. */
+  const tick = () => {
+    const list = store.settings.automations, now = new Date(), ready = store.settings.ready && powerMonitor.getSystemIdleState(60) !== 'locked' ? due(list, now) : [];
+    if (!ready.length) return;
+    // Marked first, so a crash or a restart in the middle cannot run it twice.
+    change({ automations: list.map((a) => (ready.includes(a) ? { ...a, last: now.getTime(), on: !a.once } : a)) });
+    if (!bar.isVisible()) showBar(false);
+    for (const a of ready) void pilot.autorun(a);
+    pilot.onDone();
+  };
+  const timer = setInterval(tick, 10_000); app.on('before-quit', () => clearInterval(timer)); powerMonitor.on('unlock-screen', tick); setTimeout(tick, 4000);
   on('bar:drag', (dx: number | null) => {
     if (dx !== null) { dragFrom ??= bar.getBounds().x; bar.setPosition(Math.round(dragFrom + dx), bar.getBounds().y); return; }
     if (dragFrom === null) return;
@@ -172,6 +213,14 @@ function start(): void {
   });
   handle('log:clear', () => { store.clearLog(); });
   handle('route:save', (name: string) => { const t = pilot.lastTask(); change({ routes: [...store.settings.routes, { id: randomUUID(), name: String(name).trim().slice(0, 60) || 'My route', ...t }] }); pilot.set({ canSave: false }); return store.settings.routes; });
+  handle('auto:add', (a: { task: string; time: string; days: number[] }) => {
+    const task = String(a.task ?? '').trim().slice(0, 1000), days = (a.days ?? []).map(Number).filter((d) => d >= 0 && d <= 6);
+    if (!task) throw new Error('Write what Asku should do.'); if (!validTime(a.time)) throw new Error('Choose a time.'); if (!days.length) throw new Error('Choose at least one day.');
+    pilot.plan({ time: a.time, days }, task); return store.settings;
+  });
+  handle('auto:set', (id: string, on: boolean) => { change({ automations: store.settings.automations.map((a) => (a.id === id ? { ...a, on: !!on, last: Date.now() } : a)) }); return store.settings; });
+  handle('auto:delete', (id: string) => { change({ automations: store.settings.automations.filter((a) => a.id !== id) }); return store.settings; });
+  handle('auto:start', (id: string) => { const a = store.settings.automations.find((x) => x.id === id); if (a) { home?.hide(); showBar(false); void pilot.autorun(a); } });
   handle('route:delete', (id: string) => { change({ routes: store.settings.routes.filter((r) => r.id !== id) }); return store.settings.routes; });
   handle('route:start', (id: string) => { const r = store.settings.routes.find((x) => x.id === id); if (r) { home?.hide(); showBar(false); pilot.submit(r.name); } });
   handle('link', (url: string) => { if (/^https:\/\//.test(url) || Object.values(providers).some((p) => p.keyPage === url)) return shell.openExternal(url); });

@@ -22,6 +22,12 @@ the microphone. It then stays on, also after a restart, until you turn it off or
   a whole display, so close or move a blocked app's window if it is visible behind another one.
 * What is in a password field is never read.
 
+## The camera
+
+The camera is on only while its window is open, after you ask for it. Faces and hands are found on your computer by two small
+models that come with the app. Asku follows where a face is; he does not recognize whose it is. The picture is never saved and
+never sent, also not to the model you chose. Names, captions and scores are gone when the window closes.
+
 ## What is kept on your computer
 
 In `~/Library/Application Support/Asku Pilot` on a Mac and `%APPDATA%\Asku Pilot` on Windows:
