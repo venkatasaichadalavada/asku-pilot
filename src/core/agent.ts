@@ -160,7 +160,7 @@ export class Agent {
       const start = shot;
       if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
       // Who goes in which row needs no model, and a small one mixes it up.
-      const rows = inSheet(shot.app, shot.window) ? rowPlan(task, shot.elements, this.last?.task) : null;
+      const rows = inSheet(shot.app, shot.window) ? rowPlan(task, shot.elements, this.last?.task, /^(?:book|workbook) ?\d+\b/i.test(shot.window)) : null;
       if (rows) {
         const t = Date.now(); this.person.status('Filling the sheet');
         try { for (const s of rows.steps) await this.step(s, { space, shot, rules, signal }); steps.push({ text: 'Filled the sheet', ms: Date.now() - t }); this.last = { task, reply: rows.reply }; return end('done', rows.reply); }

@@ -25,11 +25,41 @@ export function missing(first: string, rows: string[][], seen: Cell[]): string |
 const header = (v: string) => /^(?:(?:full |first |last )?names?|phone(?: numbers?)?|mobile|e-?mail(?: address(?:es)?)?|address|dates?|item|price|amount|total|city|age|no\.?|id|qty|quantity)$/i.test(v);
 const count = ['zeroth', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
-/** "Keep Maya in row 1 and Ravi in row 2", as cells to write. Null when it is not clearly that. */
-export function rowPlan(task: string, elements: Cell[], before = ''): { steps: Step[]; reply: string } | null {
+type Plan = { steps: Step[]; reply: string };
+const kindOf = (h: string) => (/phone|mobile|contact|number/i.test(h) ? 'phone' : /mail/i.test(h) ? 'email' : /name/i.test(h) ? 'name' : h.toLowerCase());
+/** The row with the headers, and which column holds what. */
+function headsOf(cells: ReturnType<typeof at>) { for (const r of [1, 2, 3]) { const all = cells.filter((c) => c.row === r && header(c.value)); if (all.length > 1) return { row: r, of: new Map(all.map((c) => [kindOf(c.value), c.column])) }; } return null; }
+/** "Put Maya 0400123456 and Ravi 0400654321 in two rows": people with their numbers, each on a row of their own. */
+function people(task: string, elements: Cell[], cells: ReturnType<typeof at>, fresh: boolean): Plan | null {
+  if (!/^\W*(?:(?:please|can you|could you|now|also|ok|and|no|wrong|then|just)[, ]+)*(?:put|add|write|enter|type|insert|keep|fill in|name)\b/i.test(task) || /\b(?:row (?:number )?\d|column|cell|change|replace|instead)\b/i.test(task)) return null;
+  const word = "[\\p{L}][\\p{L}'’.-]*", found = [...task.replace(/\b(?:put|add|write|enter|type|insert|keep|fill in|names?|please|now|also|contacts?|people|persons?|and|then|no|wrong|just|can you|could you)\b|,/gi, ' ; ').matchAll(new RegExp(`(${word}(?: ${word}){0,2}?)[ ;]+(?:(?:(?:with|has|his|her|their|is|phone|mobile|number|the)[ ;]+)*(\\+?\\d[\\d -]{5,}\\d)(?:[ ;]+(?:(?:with|his|her|e-?mail|id|address|is)[ ;]+)*([\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+))?|(?:(?:with|his|her|e-?mail|id|address|is)[ ;]+)*([\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+))`, 'giu'))].map((m) => [m[0], m[1]!, m[2], m[3] ?? m[4]] as const);
+  const numbers = task.match(/\+?\d[\d -]{5,}\d/g) ?? [], addresses = task.match(/\S+@\S+/g) ?? [];
+  // Everything they gave has to have found its person.
+  if (!found.length || found.filter((m) => m[2]).length !== numbers.length || found.filter((m) => m[3]).length !== addresses.length) return null;
+  const rest = (task.match(/\p{Lu}[\p{L}'’-]+/gu) ?? []).filter((w) => !found.some((m) => m[1]!.includes(w)) && !/^(?:Put|Add|Write|Enter|Type|Insert|Keep|Fill|Name|Excel|Can|Could|Please|Now|Also|No|Phone|Email|And|Then)$/.test(w)); if (rest.length) return null;
+  const heads = headsOf(cells), of = heads?.of ?? (cells.length || !fresh && !elements.some((e) => e.role === 'cell') ? null : new Map([['name', 'A'], ['phone', 'B'], ['email', 'C']])); if (!of) return null;
+  const need = ['name', ...(numbers.length ? ['phone'] : []), ...(addresses.length ? ['email'] : [])]; if (need.some((n) => !of.has(n))) return null;
+  const first = Math.max(heads?.row ?? 0, ...cells.map((c) => c.row)) + 1; if (first + found.length - 1 > goesOn(elements)) return null;
+  // One block from the first of these columns to the last. A column in between that is not theirs would be cleared, so then the model does it.
+  const cols = need.map((n) => of.get(n)!.charCodeAt(0)), a = Math.min(...cols), z = Math.max(...cols); if (need.some((n) => of.get(n)!.length > 1)) return null;
+  const lines = found.map((m) => Array.from({ length: z - a + 1 }, (_, i) => { const n = need[cols.indexOf(a + i)]; return n === 'name' ? m[1]!.trim() : n === 'phone' ? (m[2] ?? '').trim() : n === 'email' ? m[3] ?? '' : ''; }).join('\t'));
+  return { steps: [{ do: 'cells', name: `${String.fromCharCode(a)}${first}`, text: lines.join('\n') }], reply: `**Added ${found.map((m) => m[1]!.trim()).join(' and ')}**, ${found.length > 1 ? `rows ${first} to ${first + found.length - 1}` : `row ${first}`}.` };
+}
+/** "Change the phone number of Ravi to 0400999999": the cell where his row meets that column. */
+function change(task: string, cells: ReturnType<typeof at>): Plan | null {
+  const m = /\b(?:change|update|correct|set|make|fix|replace|edit) (?:the )?(.+?) (?:of|for) (.+?) (?:to|as|with|into) (.+?)[.!]*$/i.exec(task.trim()) ?? /\b(?:change|update|correct|set|make|fix|edit) ()(.+?)(?:['’]s) (.+?) (?:to|as|into) (.+?)[.!]*$/i.exec(task.trim()); if (!m) return null;
+  const [what, who, value] = m.length === 5 ? [m[3]!, m[2]!, m[4]!] : [m[1]!, m[2]!, m[3]!], heads = headsOf(cells); if (!heads || /\b(?:and|then)\b/i.test(value)) return null;
+  const column = heads.of.get(kindOf(what)) , rows = cells.filter((c) => c.row > heads.row && c.value.toLowerCase().split(/\s+/).join(' ').includes(who.toLowerCase().trim())), row = new Set(rows.map((c) => c.row)); if (!column || row.size !== 1) return null;
+  const r = [...row][0]!; return { steps: [{ do: 'cells', name: `${column}${r}`, text: value.trim() }], reply: `**${who.trim()}’s ${what.trim().toLowerCase()} is now ${value.trim()}**, in ${column}${r}.` };
+}
+/** "Keep Maya in row 1 and Ravi in row 2", as cells to write. Null when it is not clearly that. `fresh`: a new book that nobody named yet. */
+export function rowPlan(task: string, elements: Cell[], before = '', fresh = false): Plan | null {
+  if (fresh && !elements.some((e) => e.role === 'cell')) return headPlan(task, []) ?? people(task, elements, [], true);
+  // Headers in the second row, because the first was left empty, are headers too.
+  const top3 = at(elements); if (headsOf(top3)) { const it = change(task, top3) ?? people(task, elements, top3, fresh); if (it) return it; }
   // Where no cell can be read, as in Google Sheets, or the top is out of sight, a plan could write over something.
   if (!elements.some((e) => e.role === 'cell') || topHidden(elements)) return null;
-  const cells = at(elements), heads = headPlan(task, cells); if (heads) return heads;
+  const cells = at(elements), quick = headPlan(task, cells) ?? change(task, cells) ?? people(task, elements, cells, fresh); if (quick) return quick;
   const row = '(?:(?:the )?row (?:number )?(\\d{1,3}|one|two|three|four|five)|the (\\w+?)(?:st|nd|rd|th)? row)', digits = ['zero', 'one', 'two', 'three', 'four', 'five'];
   const asks: { who: string; row: number }[] = [];
   for (const m of task.matchAll(new RegExp(`\\b(\\p{Lu}[\\p{L}'’-]+|it|him|her|them)\\b (?:from (?:there|here|it|that)(?: and|,)? (?:and )?(?:keep|put|move|place) (?:it|him|her) )?(?:goes |should be |must be |is )?(?:in|on|to|into|at) ${row}`, 'gu'))) {

@@ -19,6 +19,8 @@ const floating: BrowserWindowConstructorOptions = {
   backgroundColor: '#00000000', ...(isMac ? { type: 'panel' } : {}),   // a panel takes the keyboard without making the app in front give up its place
 };
 function float(w: BrowserWindow, level: number): void {
+  // "Close window" while he has the keyboard only puts him away. Without his window he would be gone until the next start.
+  w.on('close', (e) => { e.preventDefault(); w.hide(); });
   w.setAlwaysOnTop(true, 'screen-saver', level);
   if (isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   else w.setContentProtection(true);   // on Windows this is what keeps Asku out of its own pictures

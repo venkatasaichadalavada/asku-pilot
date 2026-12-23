@@ -39,3 +39,16 @@ test('a book keeps its name while it is edited and saved', () => {
 test('rows are counted the way they were a moment ago', () => {
   const now = [cell('A1', 'Name'), cell('A2', 'Maya'), cell('A3', 'Ravi')]; assert.equal(plan('no, Ravi in row 4', now, 'add Maya in row 1 and Ravi in row 2'), 'A3= A5=Ravi'); assert.equal(plan('no, Ravi in row 4', now), 'A3= A4=Ravi');
 });
+
+test('people with their numbers, corrections and headers need no model', () => {
+  const cell = (name: string, value: string) => ({ role: 'cell' as const, name, value }), heads = [cell('A1', 'Name'), cell('B1', 'Phone')], two = [...heads, cell('A2', 'Maya'), cell('B2', '0400123456'), cell('A3', 'Ravi'), cell('B3', '0400654321')];
+  const p = (t: string, e: ReturnType<typeof cell>[], fresh = false) => { const s = rowPlan(t, e, '', fresh)?.steps[0] as { name: string; text: string } | undefined; return s ? `${s.name}|${s.text}` : null; };
+  assert.equal(p('make headers name and phone', [], true), 'A1|Name\tPhone');
+  assert.equal(p('put Maya 0400123456 and Ravi 0400654321 in two rows', heads), 'A2|Maya\t0400123456\nRavi\t0400654321');
+  assert.equal(p('add Leo Chen phone 0400123499 email leo@example.com', [...two, cell('C1', 'Email')]), 'A4|Leo Chen\t0400123499\tleo@example.com');
+  assert.equal(p('add names Ana Ruiz 0400111222', two), 'A4|Ana Ruiz\t0400111222'); assert.equal(p('write Maya 0400123456 and Ravi 0400654321', [], true), 'A1|Maya\t0400123456\nRavi\t0400654321');
+  assert.equal(p('no, change the phone number of Ravi to 0400999999', two), 'B3|0400999999'); assert.equal(p("change Maya's phone to 0400111111", two), 'B2|0400111111');
+  // A header row that is not the first one, as a model may have left it.
+  assert.equal(p('no, change the phone number of Ravi to 0400999999', [cell('A2', 'name'), cell('B2', 'phone'), cell('A3', 'Ravi'), cell('B3', '0400654321')]), 'B3|0400999999');
+  for (const t of ['add 0400123456', 'put the total in row 4', 'change the phone number of Zoe to 0400999999', 'delete Ravi', 'add Maya with email', 'what is the phone number of Ravi', 'change the design of the table to blue']) assert.equal(p(t, two), null, t);
+});
