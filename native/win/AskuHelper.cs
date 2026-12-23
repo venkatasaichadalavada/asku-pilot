@@ -133,6 +133,8 @@ namespace AskuPilot
         [DllImport("user32.dll", EntryPoint = "PostThreadMessageW")] public static extern bool PostThreadMessage(uint thread, uint message, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern UIntPtr SetTimer(IntPtr hwnd, UIntPtr id, uint ms, IntPtr proc);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
+        [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
 
         // Windows
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -644,12 +646,17 @@ namespace AskuPilot
             if (front != IntPtr.Zero) { frontPid = Apps.RealPid(front); Apps.WasFront(front); }
             frontHook = Native.SetWinEventHook(3, 3, IntPtr.Zero, frontProc, 0, 0, 2);
             Hook();
-            Native.SetTimer(IntPtr.Zero, UIntPtr.Zero, 30000, IntPtr.Zero);
+            Native.SetTimer(IntPtr.Zero, UIntPtr.Zero, 120, IntPtr.Zero);
+            long hooked = clock.ElapsedMilliseconds;
             ready.Set();
             while (Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
             {
                 // Windows removes a slow hook without telling us, so put it back now and then.
-                if (msg.message == 0x0113) Hook();
+                if (msg.message == 0x0113)
+                {
+                    LookAtPointer();
+                    if (clock.ElapsedMilliseconds - hooked >= 30000) { hooked = clock.ElapsedMilliseconds; Hook(); }
+                }
                 else Native.DispatchMessage(ref msg);
             }
             if (mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(mouseHook);
@@ -674,6 +681,24 @@ namespace AskuPilot
                 if (keyHook != IntPtr.Zero) Native.UnhookWindowsHookEx(keyHook);
                 keyHook = key;
             }
+        }
+
+        // On a busy computer Windows can skip the mouse hook, so the pointer itself is looked at as well.
+        public static volatile int OursAt = Environment.TickCount - 100000;
+        static Native.POINT seen;
+        static bool haveSeen;
+
+        static void LookAtPointer()
+        {
+            Native.POINT now;
+            if (!Native.GetCursorPos(out now)) return;
+            Native.POINT was = seen;
+            bool had = haveSeen;
+            seen = now;
+            haveSeen = true;
+            if (!had || unchecked(Environment.TickCount - OursAt) < 400) return;
+            double dx = now.X - was.X, dy = now.Y - was.Y;
+            if (dx * dx + dy * dy >= 24 * 24) Report("mouse", ref lastMouse, now.X, now.Y);
         }
 
         static void Report(string kind, ref long last, int x, int y)
@@ -2021,6 +2046,7 @@ namespace AskuPilot
 
         static Native.INPUT Mouse(uint flags, int dx, int dy, int data)
         {
+            Hooks.OursAt = Environment.TickCount;
             Native.INPUT i = new Native.INPUT();
             i.type = 0;
             i.u.mi.dx = dx;
@@ -2330,7 +2356,21 @@ namespace AskuPilot
         {
             if (batch.Count == 0) return;
             RefuseIfPassword();
-            Send(batch);
+            // One letter at a time: some apps on a busy computer repeat the newest letter for all that are still waiting.
+            Native.timeBeginPeriod(1);
+            try
+            {
+                List<Native.INPUT> one = new List<Native.INPUT>();
+                for (int i = 0; i < batch.Count; i += 2)
+                {
+                    one.Clear();
+                    one.Add(batch[i]);
+                    if (i + 1 < batch.Count) one.Add(batch[i + 1]);
+                    Send(one);
+                    Thread.Sleep(1);
+                }
+            }
+            finally { Native.timeEndPeriod(1); }
             batch.Clear();
         }
 
