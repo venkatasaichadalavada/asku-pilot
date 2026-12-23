@@ -15,6 +15,8 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Windows on ARM has its own download.
 - Spreadsheets: write, move and clear cells in Excel and Google Sheets, one row for each person.
 - Your instructions hold for every model, also what they say never to open. Reminders and tasks due at the same minute wait for each other.
+- Local models follow a correction ("no, make it 7"), carry on with "and also…", write the whole list instead of its title, and answer
+  simple questions without opening anything.
 - Talk in the room is not taken for a request.
 - Automations: tasks and reminders at a set time, or every few hours.
 - Whole forms in one go, up to the last button.

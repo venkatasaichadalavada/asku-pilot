@@ -49,6 +49,9 @@ On a MacBook Pro with M1 Pro and 16 GB, December 2026: 26 everyday requests on a
 | Gemma 4 E2B | 20 of 26 | 0.8 seconds |
 | Qwen3-VL 2B | 19 of 26, and it often repeated itself | 9 seconds |
 
+The list has grown since to 66 requests, with corrections ("no, make it 7"), spreadsheets, lists and mixed-language requests.
+On it Qwen3-VL 4B got 65 right, usually in 2 to 3 seconds. The other models have not been through the longer list.
+
 A pretend computer is easier than a real one, and results change a little from run to run. We have not tested the bigger ones,
 or any of these on a computer with 8 GB.
 
