@@ -5,6 +5,8 @@ import type { Approval, Guard, LogEntry, LogStep, Route } from './types.ts';
 export interface Settings {
   ready: boolean;
   provider: ProviderId; model: string; customBase: string;
+  /** With a key and a model on this computer: who does short tasks. Longer ones always go to the key. */
+  short: 'key' | 'local';
   shortcut: string; position: 'left' | 'center' | 'right'; speed: 'deliberate' | 'balanced' | 'fast';
   keepTyping: boolean; openAtLogin: boolean;
   color: string; surface: 'glass' | 'white' | 'dark'; theme: 'system' | 'light' | 'dark';
@@ -16,7 +18,7 @@ export interface Settings {
 }
 
 export const defaults: Settings = {
-  ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '',
+  ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
   color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
@@ -29,7 +31,7 @@ export function readSettings(raw: unknown): Settings {
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
   for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
-  pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
+  pick('short', ['key', 'local']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
   pick('surface', ['glass', 'white', 'dark']); pick('theme', ['system', 'light', 'dark']);
   if (/^#[0-9a-f]{6}$/i.test(r.color ?? '')) s.color = r.color;
@@ -46,6 +48,11 @@ export function findRoute(routes: Route[], words: string): Route | undefined {
   const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim(), said = plain(words);
   const short = said.replace(/^(please )?(run|start|do|fly|open|launch|repeat) (my |the )?/, '');
   return routes.find((r) => [said, short, short.replace(/ route$/, '')].includes(plain(r.name)));
+}
+
+/** Work that a small model should not be trusted with when there is a stronger one. */
+export function isHeavy(task: string): boolean {
+  return task.trim().split(/\s+/).length > 12 || /\b(design|create|draw|animate|edit|compose|draft|write|reply|summari[sz]e|translate|compare|research|plan|organi[sz]e|sort|clean up|fill|book|schedule|analy[sz]e|build|code|fix|photoshop|illustrator|premiere|after effects|figma|canva|blender|excel|spreadsheet|sheet|presentation|slides|poster|logo|video|report|email)\b/i.test(task) || / (and then|then) /i.test(task);
 }
 
 export type BarMode = 'rest' | 'type' | 'work' | 'approve' | 'ask' | 'paused' | 'more' | 'reply' | 'problem';

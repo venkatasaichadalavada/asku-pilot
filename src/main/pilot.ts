@@ -1,15 +1,16 @@
 import { app, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { Agent, type Computer, type Person, type Rules } from '../core/agent.ts';
+import { totalmem } from 'node:os';
+import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, type Quick } from '../core/instant.ts';
-import { pointScale } from '../core/models.ts';
+import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { posterTool, scriptTool } from '../core/tools.ts';
 import type { Provider, Snapshot } from '../core/types.ts';
 import { isBlockedApp } from '../core/safety.ts';
-import { findRoute, restingBar, type BarState } from '../core/state.ts';
+import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
 import type { Helper } from './helper.ts';
@@ -20,6 +21,8 @@ import { isMac, toDip } from './windows.ts';
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const yes = /^(yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|approve|confirm|please do|correct|haan|avunu)\b/i, no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
+
+interface Who { provider: ProviderId; model: string }
 
 /** Joins the agent, the helper and the windows: what the person says goes in, what they see comes out. */
 export class Pilot {
@@ -184,41 +187,55 @@ export class Pilot {
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     const front = this.releaseKeyboard();
-    let result;
-    try {
-      if (s.provider === 'local') this.set({ status: 'Waking up' });
-      const provider = await this.connect(), small = s.provider === 'local';
-      await front;
-      const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
-      result = await this.agent.run(task, provider, s.model, this.brief(), this.rules(small ? 25 : 60));
-    } catch (e) {
-      result = { outcome: 'failed' as const, reply: e instanceof Error ? e.message : 'Something went wrong.', steps: [], ms: 0, input: 0, output: 0, cost: null, problem: e instanceof ProviderProblem ? e : undefined };
+    const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
+    let who = this.pick(this.task), result = await this.ask(task, who, front);
+    // No internet, no credit or a crowded provider is no reason to stop when there is a model right here.
+    const spare = this.spare();
+    if (result.outcome === 'failed' && !result.steps.length && who.provider !== 'local' && spare && ['offline', 'credit', 'busy'].includes(result.problem?.kind ?? '')) {
+      this.set({ status: result.problem!.kind === 'offline' ? 'No internet, using this computer' : 'Using this computer instead' });
+      who = { provider: 'local', model: spare }; result = await this.ask(task, who, front);
     }
     this.settleApproval = this.settleQuestion = this.settleMore = null;
     this.cursor(null);
     if (result.steps.length || result.outcome !== 'stopped') {
-      this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: s.model, input: result.input, output: result.output, cost: s.provider === 'local' ? 0 : result.cost });
+      this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: who.model, input: result.input, output: result.output, cost: who.provider === 'local' ? 0 : result.cost });
       this.onDone();
     }
-    const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: s.provider === 'local' ? 0 : result.cost };
-    if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, s.provider) } });
+    const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: who.provider === 'local' ? 0 : result.cost };
+    if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
   }
-  private async connect(): Promise<Provider> {
-    const s = this.store.settings, at = s.provider === 'local' ? await this.engine.use(s.model) : { key: this.store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined };
-    const c = { provider: s.provider, model: s.model, ...at }, id = JSON.stringify(c);
+  /** A key comes first. A model on this computer takes short tasks only if the person chose that. */
+  private pick(task: string): Who {
+    const s = this.store.settings, spare = this.spare();
+    return s.provider !== 'local' && s.short === 'local' && spare && !isHeavy(task) ? { provider: 'local', model: spare } : { provider: s.provider, model: s.model };
+  }
+  private spare(): string | null { const have = this.engine.installed(), best = bestLocal(totalmem() / 2 ** 30); return have.includes(best) ? best : have.at(-1) ?? null; }
+  private async ask(task: string, who: Who, front: Promise<void>): Promise<Outcome> {
+    try {
+      if (who.provider === 'local' && !this.engine.awake(who.model)) this.set({ status: 'Waking up' });
+      const provider = await this.connect(who);
+      await front;
+      return await this.agent.run(task, provider, who.model, this.brief(who), this.rules(who));
+    } catch (e) {
+      return { outcome: 'failed', reply: e instanceof Error ? e.message : 'Something went wrong.', steps: [], ms: 0, input: 0, output: 0, cost: null, problem: e instanceof ProviderProblem ? e : undefined };
+    }
+  }
+  private async connect(who: Who): Promise<Provider> {
+    const s = this.store.settings, at = who.provider === 'local' ? await this.engine.use(who.model) : { key: this.store.key(who.provider), base: who.provider === 'custom' ? s.customBase : undefined };
+    const c = { ...who, ...at }, id = JSON.stringify(c);
     if (this.provider?.key !== id) this.provider = { key: id, it: connect(c) };
     return this.provider.it;
   }
-  private brief(): string { const s = this.store.settings; return (s.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory, poster: this.apps.includes('Photoshop') }); }
-  private rules(pauseAfter: number): Rules { const s = this.store.settings; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter, small: s.provider === 'local', extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(s.provider !== 'local' && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: s.memory, poster: this.apps.includes('Photoshop') }); }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.installed.refresh();
-    const s = this.store.settings;
-    if (s.provider !== 'local' || this.agent.running || !this.engine.has(s.model)) return;
-    this.connect().then((p) => this.agent.warm(p, this.brief(), this.rules(25), pointScale(s.model)), () => { /* said when a task starts */ });
+    const who = this.pick('');
+    if (who.provider !== 'local' || this.agent.running || !this.engine.has(who.model)) return;
+    this.connect(who).then((p) => this.agent.warm(p, this.brief(who), this.rules(who), pointScale(who.model)), () => { /* said when a task starts */ });
   }
 
   /** The words and steps of the last task, for saving it as a route. */

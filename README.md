@@ -38,7 +38,8 @@ to install, no account, no cost, and it works offline. It marks the best one for
 | 24 GB | Qwen3-VL 8B | 5.8 GB |
 | 48 GB | Qwen3-VL 30B | 19.3 GB |
 
-**Online, with your own API key.** Better at long tasks. OpenAI (start with GPT-6.1 Terra), Anthropic (Claude), Google
+**Online, with your own API key.** Better at long tasks, and used first once you add one; the model on your computer steps in
+when there is no internet or credit. Choose any model your key offers: OpenAI (start with GPT-6.1 Terra), Anthropic (Claude), Google
 (Gemini), xAI (Grok), OpenRouter, or any server that speaks the OpenAI format, such as Ollama, LM Studio or vLLM.
 
 [docs/models.md](docs/models.md) has the prices, the timings we measured and what small models can and can't do.

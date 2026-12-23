@@ -3,7 +3,8 @@ import { ProviderProblem, events, parseArgs, post } from './http.ts';
 
 /** Anthropic's Messages API. */
 export function messages(o: { base: string; key: string; model: string; who: string }): Provider {
-  let quick = true;
+  // Models differ in how they let thinking be kept short: off, only between tools, or their own choice.
+  const ways = [{ thinking: { type: 'disabled' } }, { thinking: { type: 'between_tools' } }, {}]; let way = 0;
   return {
     async complete(r: Request): Promise<Reply> {
       const picture = (i: { jpeg: string }) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: i.jpeg } });
@@ -21,13 +22,14 @@ export function messages(o: { base: string; key: string; model: string; who: str
         model: o.model, max_tokens: 9000, stream: true, messages: list,
         system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
         tools: r.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
-        ...(quick ? { thinking: { type: 'disabled' } } : {}),
+        ...ways[way],
       }, { 'x-api-key': o.key, 'anthropic-version': '2023-06-01' }, o.who, r.signal);
-      let answer: Response;
-      try { answer = await send(); } catch (e) {
-        // Larger models choose for themselves when to think and refuse to have it switched off.
-        if (!quick || !(e instanceof ProviderProblem) || e.status !== 400 || !/thinking/i.test(e.detail)) throw e;
-        quick = false; answer = await send();
+      let answer: Response | undefined;
+      while (!answer) {
+        try { answer = await send(); } catch (e) {
+          if (way >= ways.length - 1 || !(e instanceof ProviderProblem) || e.status !== 400 || !/thinking/i.test(e.detail)) throw e;
+          way++;
+        }
       }
 
       let text = '';

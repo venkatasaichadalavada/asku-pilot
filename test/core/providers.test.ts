@@ -47,7 +47,7 @@ test('Anthropic: merges turns, caches, reads streamed input', async () => {
 });
 test('Anthropic: a model that chooses its own thinking', async () => {
   ready({ status: 400, body: 'thinking: disabled is not supported' }, sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }));
-  assert.equal((await messages(o()).complete(request())).text, 'ok'); assert.ok(!bodies[1].thinking);
+  assert.equal((await messages(o()).complete(request())).text, 'ok'); assert.deepEqual(bodies[1].thinking, { type: 'between_tools' });
 });
 test('problems are said plainly', async () => {
   const kind = async (status: number, body = '') => { ready({ status, body }); return responses(o()).complete(request()).then(() => '', (e: ProviderProblem) => e.kind); };

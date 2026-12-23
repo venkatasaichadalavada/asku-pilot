@@ -6,7 +6,10 @@ import { $, I, applyLook, asku, colors, esc, keyCaps, knot, lockup, money, pilot
 
 /** First steps and settings, in one window. */
 let info: HomeInfo, page = '', timers: number[] = [];
-let source: 'key' | 'local' = 'key', choice: { provider: ProviderId; model: string } | null = null, permissions: Record<string, string> = {}, all: string[] | null = null;
+const labels: [ProviderId, string][] = [['openai', 'ChatGPT'], ['anthropic', 'Claude'], ['google', 'Gemini'], ['xai', 'Grok'], ['openrouter', 'OpenRouter']];
+/** Which key is being looked at, and what each key offers. */
+let tab: ProviderId = 'openai'; const offers: Partial<Record<ProviderId, string[]>> = {};
+let source: 'key' | 'local' = 'key', choice: { provider: ProviderId; model: string } | null = null, permissions: Record<string, string> = {};
 let local: { able: boolean; have: string[]; best: string } | null = null, pulling: { model: string; done: number; total: number } | null = null, openEntry = '';
 const later = (ms: number, f: () => void) => { timers.push(window.setTimeout(f, ms)); };
 const save = async (c: Partial<Settings>) => { const r = await pilot.call('settings:set', c); if (r.ok) info.settings = r.ok; };
@@ -22,9 +25,21 @@ const store = () => (mac() ? 'your Mac’s keychain' : 'Windows’ own key store
 const chosen = () => choice ?? { provider: info.settings.provider, model: info.settings.model };
 const have = (id: string) => local?.have.includes(id) ?? false, gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`;
 
-function onlineList(): string {
-  const c = chosen();
-  return suggestions.map((s) => `<button class="md" data-provider="${s.provider}" data-model="${esc(s.model)}" aria-pressed="${c.provider === s.provider && c.model === s.model}"><span><b>${esc(s.name)}</b><small>${providers[s.provider].name}. ${esc(s.note)}</small></span>${s.best ? '<em class="tag">Recommended</em>' : ''}</button>`).join('');
+/** One key for each maker. With a key saved, every model it offers can be chosen. */
+function online(): string {
+  const p = providers[tab], c = chosen(), here = c.provider === tab, key = !!info.hasKey[tab], list = offers[tab];
+  const good = suggestions.filter((s) => s.provider === tab && (!list || list.includes(s.model)));
+  const rows = good.map((s) => `<button class="md" data-model="${esc(s.model)}" aria-pressed="${key && here && c.model === s.model}" ${key ? '' : 'disabled'}><span><b>${esc(s.name)}</b><small>${esc(s.note)}</small></span>${s.best ? '<em class="tag">Start here</em>' : ''}</button>`).join('');
+  return `<div class="seg tabs" role="group" aria-label="Whose key">${labels.map(([id, t]) => `<button data-tab="${id}" aria-pressed="${id === tab}">${t}${info.hasKey[id] ? ' ✓' : ''}</button>`).join('')}</div>
+  <div class="field"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="${key ? `${p.name} key saved. Paste a new one to replace it` : `Paste your ${p.name} API key`}" aria-label="API key"><button class="b ${key ? '' : 'p'}" data-act="key">${key ? 'Replace' : 'Check and save'}</button>${key ? '<button class="b" data-act="nokey">Remove</button>' : ''}</div>
+  <p class="fine" id="keynote">${key ? `Asku uses this key first. It is saved in ${store()} and goes only to ${p.name}.` : `Saved in ${store()}. It goes only to ${p.name}. <button class="link" data-link="${p.keyPage}">Get a key</button>`}</p>
+  ${key ? `${rows}<div class="field"><select id="any" aria-label="Model"><option value="">${list ? 'Every model of this key' : 'Loading models'}</option>${(list ?? []).map((m) => `<option value="${esc(m)}" ${here && m === c.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>` : ''}`;
+}
+async function loadOffers(): Promise<void> {
+  const t = tab; if (!info.hasKey[t] || offers[t]) return;
+  const r = await pilot.call('models:list', t); if (r.ok) offers[t] = r.ok;
+  if (['model', 'Model'].includes(page) && t === tab && !['INPUT', 'SELECT'].includes(document.activeElement?.tagName ?? '')) draw();
+  if (r.error) note('keynote', r.error, true);
 }
 /** Open models this computer can hold, each with its own download. */
 function localList(): string {
@@ -37,12 +52,7 @@ function localList(): string {
     return `<div class="lm ${fits ? '' : 'off'}"><div><b>${esc(m.name)}</b>${m.id === local!.best ? ' <em class="tag">Best for this computer</em>' : ''}<small>${gb(sizeOf(m))}. ${esc(m.note)}. ${fits ? '' : `Needs ${m.memory} GB of memory. `}<button class="link" data-link="${m.page}">About it</button></small>${busy ? `<div class="bar"><i style="width:${(k * 100).toFixed(1)}%"></i></div><small>${pulling!.total ? (k >= 1 ? 'Checking the file' : `${gb(pulling!.done)} of ${gb(pulling!.total)}`) : 'Starting'}</small>` : ''}</div>${end}</div>`;
   }).join('')}<p class="fine bad" id="localnote"></p>`;
 }
-function keyField(): string {
-  const p = providers[chosen().provider];
-  if (!p.needsKey) return '';
-  return `<div class="field"><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="${info.hasKey[p.id] ? `${p.name} key saved. Paste a new one to replace it` : `Paste your ${p.name} API key`}" aria-label="API key"><button class="b" data-act="key">${info.hasKey[p.id] ? 'Replace' : 'Check and save'}</button></div><p class="fine" id="keynote">Saved in ${store()}. It goes only to ${p.name}. <button class="link" data-link="${p.keyPage}">Get a key</button></p>`;
-}
-const usable = () => { const c = chosen(), p = providers[c.provider]; return p.needsKey ? !!info.hasKey[p.id] : c.provider !== 'local' || have(c.model); };
+const usable = () => { const c = chosen(), p = providers[c.provider]; return p.needsKey ? !!info.hasKey[p.id] && !!c.model : c.provider !== 'local' || have(c.model); };
 
 // First steps
 
@@ -54,7 +64,7 @@ const steps: Record<string, () => string> = {
     const end = (k: string) => (permissions[k] === 'granted' ? '<span class="ok">Allowed</span>' : `<button class="b ${k === 'speech' ? '' : 'p'}" data-ask="${k}">Allow</button>`), ready = permissions.screen === 'granted' && permissions.control === 'granted';
     return `<div class="setup"><div class="hero">${asku('idle')}</div><h2>Let Asku see and use your screen</h2><p>${mac() ? 'Turn on Asku Pilot in System Settings when it opens. After allowing the screen, your Mac may ask to reopen the app.' : 'Windows lets Asku use the screen without a separate permission.'}</p><div class="list">${li(I.screen, 'See the screen', 'To find the right buttons and read what is there', end('screen'))}${li(I.hand, 'Click and type', mac() ? 'Listed as Accessibility in System Settings' : 'In the apps you use', end('control'))}${li(I.mic, 'Hear you', 'Optional. Only after you turn on the microphone', end('speech'))}</div><div class="row end">${to('model', ready ? 'Continue' : 'Later', ready)}</div></div>`;
   },
-  model: () => `<div class="setup top"><h2>What should Asku think with?</h2><div class="pick"><button data-source="key" aria-pressed="${source === 'key'}"><b>Your API key</b><small>Fastest. The provider bills you directly</small></button><button data-source="local" aria-pressed="${source === 'local'}"><b>This computer</b><small>A free, open model. Works offline</small></button></div><div class="list">${source === 'local' ? localList() : onlineList()}</div>${source === 'local' ? '' : keyField()}<div class="row end">${usable() ? '<button class="b p" data-act="finish">Start using Asku</button>' : '<button class="b" data-act="finish">Skip for now</button>'}</div></div>`,
+  model: () => `<div class="setup top"><h2>What should Asku think with?</h2><div class="pick"><button data-source="key" aria-pressed="${source === 'key'}"><b>Your API key</b><small>Fastest. The provider bills you directly</small></button><button data-source="local" aria-pressed="${source === 'local'}"><b>This computer</b><small>A free, open model. Works offline</small></button></div><div class="list">${source === 'local' ? localList() : online()}</div><div class="row end">${usable() ? '<button class="b p" data-act="finish">Start using Asku</button>' : '<button class="b" data-act="finish">Skip for now</button>'}</div></div>`,
 };
 
 // Settings
@@ -67,8 +77,10 @@ const pages: Record<string, () => string> = {
   General: () => { const s = info.settings; return `<h2>General</h2><div class="list">${li('', 'Open Asku Pilot', 'Press it again to hide him. Click the keys to change them', `<button class="keys" data-act="shortcut">${info.shortcut ? keyCaps(info.shortcut, mac()) : 'Choose keys'}</button>`)}${li('', 'Where Asku sits', 'Or drag him to either top corner', seg('position', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], s.position))}${li('', 'Pointer speed', 'Deliberate is easier to follow, Fast finishes sooner', seg('speed', [['deliberate', 'Deliberate'], ['balanced', 'Balanced'], ['fast', 'Fast']], s.speed))}${li('', 'Keep typing in the bar', 'Your cursor stays in the bar while Asku works', sw('keepTyping', s.keepTyping, 'Keep typing in the bar'))}${li('', 'Open at login', 'Asku waits in the background', sw('openAtLogin', s.openAtLogin, 'Open at login'))}</div><h3>Permissions</h3><div class="list flat">${(['screen', 'control'] as const).map((k) => li('', k === 'screen' ? 'See the screen' : 'Click and type', '', permissions[k] === 'granted' ? '<span class="ok">Allowed</span>' : `<button class="b" data-ask="${k}">Allow</button>`)).join('')}</div>`; },
   Look: () => { const s = info.settings; return `<h2>Look</h2><p>Make Asku yours. His color shows on screen and on the app icon.</p><div class="stage">${asku('idle')}</div><h3>Asku’s color</h3><div class="dots">${colors.map(([n, c]) => `<button class="dot" data-color="${c}" aria-pressed="${c === s.color.toLowerCase()}" aria-label="${n}" title="${n}" style="--c:${c}"></button>`).join('')}<label class="own" title="Any color"><input id="own" type="color" value="${s.color}" aria-label="Pick any color"></label></div><div class="list">${li('', 'What his words sit on', 'Asku’s head and everything he writes under it', seg('surface', [['glass', 'Glass'], ['white', 'White'], ['dark', 'Dark']], s.surface))}${li('', 'Light or dark', 'For glass and for this window', seg('theme', [['system', 'Match my computer'], ['light', 'Light'], ['dark', 'Dark']], s.theme))}</div>`; },
   Model: () => {
-    const s = info.settings, c = chosen(), known = suggestions.some((x) => x.model === s.model) || s.provider === 'local';
-    return `<h2>Model</h2><p>Asku thinks with the model you choose. Switch any time.</p>${known ? '' : `<div class="tell"><b>In use: ${esc(s.model || 'none')}</b><p>${esc(providers[s.provider].name)}</p></div>`}<h3>Online, with your API key</h3>${onlineList()}${keyField()}<h3>On this computer, no internet needed</h3>${localList()}<h3>Something else</h3><div class="list flat">${li('', 'Every model', `From ${esc(providers[c.provider].name)}`, `<button class="b" data-act="all">Show</button>`)}${all ? `<div class="field"><select id="any" aria-label="Every model"><option value="">Choose a model</option>${all.map((m) => `<option ${m === s.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>` : ''}${li('', 'OpenRouter', 'One key for models from many makers', `<button class="b" data-provider="openrouter" data-model="">Use</button>`)}${li('', 'Your own server', 'Any address that speaks the OpenAI format, such as Ollama, LM Studio or vLLM', `<button class="b" data-act="custom">${s.provider === 'custom' ? 'Change' : 'Add'}</button>`)}<div id="customform" ${s.provider === 'custom' ? '' : 'hidden'}><div class="field"><input id="base" value="${esc(s.customBase || providers.custom.base)}" aria-label="Server address"><input id="basekey" type="password" placeholder="Key, if it needs one" aria-label="Server key"><button class="b" data-act="connect">Connect</button></div><p class="fine" id="customnote"></p></div>${li('', 'Speed check', '<span id="speed">Times one real step with your model</span>', '<button class="b" data-act="speed">Run</button>')}</div>`;
+    const s = info.settings, both = Object.values(info.hasKey).some(Boolean) && !!local?.have.length;
+    const now = s.provider === 'local' ? `${esc(localModels.find((m) => m.id === s.model)?.name ?? s.model)}, on this computer` : `${esc(suggestions.find((x) => x.model === s.model)?.name ?? (s.model || 'nothing yet'))}, ${esc(providers[s.provider].name)}`;
+    const none = providers[s.provider].needsKey && !info.hasKey[s.provider];
+    return `<h2>Model</h2><div class="tell now"><b>${none ? 'Asku needs something to think with' : `In use: ${now}`}</b><p>${none ? 'Paste a key, or download a model for this computer. Simple things like opening apps work without either.' : s.provider === 'local' ? 'Add a key below for longer and creative tasks. Asku then uses it first.' : both ? 'If there is no internet or no credit, the model on this computer steps in.' : 'Download a model below and Asku keeps working without internet.'}</p></div><h3>Your API key</h3>${online()}${both && s.provider !== 'local' ? `<div class="list flat">${li('', 'Short tasks', 'Long and creative tasks always use your key', seg('short', [['key', 'Your key'], ['local', 'This computer']], s.short))}</div>` : ''}<h3>On this computer, no internet needed</h3>${localList()}<h3>Something else</h3><div class="list flat">${li('', 'Your own server', 'Any address that speaks the OpenAI format, such as Ollama, LM Studio or vLLM', `<button class="b" data-act="custom">${s.provider === 'custom' ? 'Change' : 'Add'}</button>`)}<div id="customform" ${s.provider === 'custom' ? '' : 'hidden'}><div class="field"><input id="base" value="${esc(s.customBase || providers.custom.base)}" aria-label="Server address"><input id="basekey" type="password" placeholder="Key, if it needs one" aria-label="Server key"><button class="b" data-act="connect">Connect</button></div><p class="fine" id="customnote"></p></div>${li('', 'Speed check', '<span id="speed">Times one real step with your model</span>', '<button class="b" data-act="speed">Run</button>')}</div>`;
   },
   Voice: () => `<h2>Voice</h2><p>Speak to Asku, and he answers in text on your screen.</p><div class="list">${li('', 'Microphone', 'Press it once on Asku and he keeps listening until you turn it off, also next time. A green ring shows he is listening', permissions.speech === 'granted' ? '<span class="ok">Allowed</span>' : '<button class="b" data-ask="speech">Allow</button>')}${li('', 'Switch between speaking and typing', 'While the bar is open', `<span>${keyCaps(mac() ? 'Command+D' : 'Control+D', mac())}</span>`)}${li('', 'Language you speak', mac() ? 'Turned into text on this Mac when the language allows it, otherwise by Apple' : 'Turned into text on this computer. Windows needs the language’s speech pack', `<select id="language" aria-label="Language">${languages.map(([v, t]) => `<option value="${v}" ${v === info.settings.language ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}</div>`,
   Safety: () => { const s = info.settings; return `<h2>Safety</h2><p>Asku stops and asks before these.</p><div class="list">${guardTexts.map(([g, t]) => li('', t, g === 'pay' ? 'Always on' : '', sw(`askFor.${g}`, s.askFor[g], t, g === 'pay'))).join('')}</div><h3>Apps Asku never touches</h3><p>He doesn’t look at them either. Password managers are always on this list.</p><div class="chips">${s.blockedApps.map((a, i) => `<button data-unblock="${i}" title="Remove">${esc(a)} ✕</button>`).join('')}</div><div class="field"><input id="block" maxlength="60" placeholder="App name, such as Photos" aria-label="App to keep out of"><button class="b" data-act="block">Add</button></div><h3>Always on</h3><p>Asku never types passwords or card numbers. Move your mouse and he lets go. Press Esc twice to stop him at any moment.</p>`; },
@@ -89,14 +101,14 @@ function draw(): void {
 async function go(p: string): Promise<void> {
   timers.forEach(clearTimeout); timers = [];
   const r = await pilot.call('home:info'); info = r.ok;
-  if (p !== page) { all = null; choice = null; const b = document.querySelector('.body'); if (b) b.scrollTop = 0; }
+  if (p !== page) { choice = null; const b = document.querySelector('.body'); if (b) b.scrollTop = 0; }
   page = steps[p] || pages[p] ? p : 'General';
   if (page === 'model') source = info.settings.provider === 'local' ? 'local' : 'key';
   draw();
   if (page === 'open') later(3900, () => void go('intro'));
   if (page === 'intro') playIntro(() => void go(info.settings.ready ? 'About' : 'welcome'));
   if (['access', 'General', 'Voice'].includes(page)) void watchPermissions();
-  if (['model', 'Model'].includes(page)) void checkLocal();
+  if (['model', 'Model'].includes(page)) { const online = info.settings.provider; tab = labels.some(([id]) => id === online) ? online : labels.find(([id]) => info.hasKey[id])?.[0] ?? tab; draw(); void checkLocal(); void loadOffers(); }
 }
 /** The person allows things in another window, so this page keeps looking while it is open. */
 async function watchPermissions(): Promise<void> {
@@ -107,22 +119,18 @@ async function watchPermissions(): Promise<void> {
 async function checkLocal(): Promise<void> { const r = await pilot.call('local:state'); if (r.ok) local = r.ok; if (['model', 'Model'].includes(page) && document.activeElement?.tagName !== 'INPUT') draw(); }
 const note = (id: string, text: string, bad = false) => { const n = document.getElementById(id); if (n) { n.textContent = text; n.classList.toggle('bad', bad); } };
 
-async function choose(provider: ProviderId, model: string): Promise<void> {
-  choice = { provider, model: model || (provider === info.settings.provider ? info.settings.model : '') }; all = null;
-  if (usable() && choice.model) await save(choice);
-  draw(); if (providers[provider].needsKey && !info.hasKey[provider]) $('#key')?.focus();
-}
+async function use(provider: ProviderId, model: string): Promise<void> { choice = { provider, model }; await save(choice); draw(); }
 async function saveKey(b: HTMLButtonElement): Promise<void> {
-  const key = $<HTMLInputElement>('#key').value.trim(), c = chosen(); if (!key) return $('#key').focus();
+  const key = $<HTMLInputElement>('#key').value.trim(), t = tab; if (!key) return $('#key').focus();
   b.innerHTML = knot(22, 'loop'); b.disabled = true;
-  const r = await pilot.call('key:check', c.provider, key);
+  const r = await pilot.call('key:check', t, key);
   if (r.error) { b.textContent = 'Check and save'; b.disabled = false; return note('keynote', r.error, true); }
-  const kept = await pilot.call('key:set', c.provider, key); if (kept.error) return note('keynote', kept.error, true);
-  info.hasKey = kept.ok;
-  const models: string[] = r.ok.models;
-  if (c.model && !models.includes(c.model)) { all = models; choice = { ...c, model: '' }; draw(); return note('keynote', `The key works, but this account doesn’t offer ${c.model}. Choose another model.`, true); }
-  if (c.model) await save(c); else all = models;
-  draw(); note('keynote', 'The key works and is saved.');
+  const kept = await pilot.call('key:set', t, key); if (kept.error) { b.textContent = 'Check and save'; b.disabled = false; return note('keynote', kept.error, true); }
+  info.hasKey = kept.ok; const list: string[] = offers[t] = r.ok.models;
+  // A key is there to be used, so it takes over right away with the suggested model it offers.
+  const mine = suggestions.filter((s) => s.provider === t && list.includes(s.model)), model = (mine.find((s) => s.best) ?? mine[0])?.model ?? '';
+  if (model) await use(t, model); else draw();
+  note('keynote', model ? 'The key works. Asku uses it first from now on. You can pick another model here.' : 'The key works. Choose a model from the list.');
 }
 /** The icon in the Dock wears the same color as Asku. */
 async function paintIcon(hex: string): Promise<void> {
@@ -156,7 +164,7 @@ document.addEventListener('click', async (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b) return; const d = b.dataset, s = info?.settings;
   if (d.to) return go(d.to);
   if (d.link) return void pilot.call('link', d.link);
-  if (d.source) { source = d.source as typeof source; if (source === 'key') { const best = suggestions.find((x) => x.best)!; choice = { provider: best.provider, model: best.model }; } else if (local?.have.length) choice = { provider: 'local', model: have(local.best) ? local.best : local.have[0]! }; if (choice && usable()) await save(choice); return draw(); }
+  if (d.source) { source = d.source as typeof source; if (source === 'key') choice = info.hasKey[tab] ? { provider: tab, model: suggestions.find((x) => x.provider === tab && x.best)?.model ?? '' } : { provider: tab, model: '' }; else if (local?.have.length) choice = { provider: 'local', model: have(local.best) ? local.best : local.have[0]! }; if (choice && usable()) await save(choice); return draw(); }
   if (d.uselocal) { choice = { provider: 'local', model: d.uselocal }; await save(choice); return draw(); }
   if (d.get) {
     pulling = { model: d.get, done: 0, total: 0 }; draw();
@@ -165,7 +173,8 @@ document.addEventListener('click', async (e) => {
     draw(); if (r.error && !/abort/i.test(r.error)) note('localnote', r.error, true); return;
   }
   if (d.drop) { const r = await pilot.call('local:remove', d.drop); if (r.ok) info.settings = r.ok; choice = null; return void checkLocal(); }
-  if (d.provider) return choose(d.provider as ProviderId, d.model ?? '');
+  if (d.tab) { tab = d.tab as ProviderId; draw(); return void loadOffers(); }
+  if (d.model) return use(tab, d.model);
   if (d.set) { await save({ [d.set]: d.value } as Partial<Settings>); return draw(); }
   if (d.color) { await save({ color: d.color }); void paintIcon(d.color); return draw(); }
   if (d.ask) { b.disabled = true; const r = await pilot.call('permissions', d.ask); if (r.ok) permissions = r.ok; return draw(); }
@@ -179,14 +188,14 @@ document.addEventListener('click', async (e) => {
     case 'finish': if (choice?.model && usable()) await save(choice); return pilot.send('home:done');
     case 'key': return saveKey(b);
     case 'nopull': return void pilot.call('local:stop');
-    case 'all': { b.innerHTML = knot(20, 'loop'); const r = await pilot.call('models:list', chosen().provider); all = r.ok ?? null; draw(); if (r.error) note('keynote', r.error, true); return; }
+    case 'nokey': { const r = await pilot.call('key:set', tab, ''); if (r.ok) info.hasKey = r.ok; delete offers[tab]; if (info.settings.provider === tab && local?.have.length) await use('local', have(local.best) ? local.best : local.have[0]!); choice = null; return draw(); }
     case 'custom': $('#customform').hidden = false; return $('#base').focus();
     case 'connect': {
       const base = $<HTMLInputElement>('#base').value.trim(), key = $<HTMLInputElement>('#basekey').value.trim();
       if (!/^https?:\/\//.test(base)) return note('customnote', 'The address starts with http:// or https://', true);
       const r = await pilot.call('key:check', 'custom', key, base); if (r.error) return note('customnote', r.error, true);
       if (key) await pilot.call('key:set', 'custom', key);
-      all = r.ok.models as string[]; await save({ customBase: base, provider: 'custom', model: all[0] ?? '' }); choice = null; draw(); return note('customnote', `Connected. Using ${all[0] ?? 'its model'}.`);
+      const all = r.ok.models as string[]; await save({ customBase: base, provider: 'custom', model: all[0] ?? '' }); choice = null; draw(); return note('customnote', `Connected. Using ${all[0] ?? 'its model'}.`);
     }
     case 'speed': {
       b.innerHTML = knot(20, 'loop'); b.disabled = true; const r = await pilot.call('speed:check'); b.disabled = false; b.textContent = 'Run again';
@@ -202,7 +211,7 @@ document.addEventListener('change', async (e) => {
   const t = e.target as HTMLInputElement;
   if (t.id === 'own') { await save({ color: t.value }); void paintIcon(t.value); draw(); }
   if (t.id === 'language') void save({ language: t.value });
-  if (t.id === 'any' && t.value) { const p = chosen().provider; choice = null; await save({ provider: p, model: t.value }); draw(); }
+  if (t.id === 'any' && t.value) await use(tab, t.value);
 });
 let typing = 0;
 document.addEventListener('input', (e) => { const t = e.target as HTMLTextAreaElement; if (t.id === 'ci') { clearTimeout(typing); typing = window.setTimeout(() => void save({ instructions: t.value }), 400); } });

@@ -23,6 +23,7 @@ export class Engine {
   private find(id: string): LocalModel { const m = localModels.find((x) => x.id === id); if (!m) throw new ProviderProblem('missing', 'Choose a model for this computer in Settings.'); return m; }
   /** A finished file has its full size: it gets its name only after its checksum matched. */
   has(id: string): boolean { const m = localModels.find((x) => x.id === id); return !!m && m.files.every((f) => existsSync(this.path(f.url)) && statSync(this.path(f.url)).size === f.bytes); }
+  awake(id: string): boolean { return this.running?.model === id; }
   installed(): string[] { return localModels.filter((m) => this.has(m.id)).map((m) => m.id); }
   available(): boolean { return existsSync(this.program); }
 

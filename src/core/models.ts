@@ -30,9 +30,10 @@ export interface Suggestion {
 
 export const suggestions: Suggestion[] = [
   { provider: 'openai', model: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', note: 'Built for precise computer use', best: true, price: { input: 1, output: 5 } },
-  { provider: 'anthropic', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Anthropic’s fastest model', price: { input: 0.1, output: 0.5 } },
-  { provider: 'google', model: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', note: 'Google’s fastest 3.5 model', price: { input: 0.3, output: 2.5 } },
-  { provider: 'xai', model: 'grok-4.3', name: 'Grok 4.3', note: 'Can answer without thinking first', price: { input: 1.25, output: 2.5 } },
+  { provider: 'anthropic', model: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'Stronger, for long and creative tasks' },
+  { provider: 'anthropic', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Anthropic’s fastest model, for everyday tasks', best: true, price: { input: 0.1, output: 0.5 } },
+  { provider: 'google', model: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', note: 'Google’s fastest 3.5 model', best: true, price: { input: 0.3, output: 2.5 } },
+  { provider: 'xai', model: 'grok-4.3', name: 'Grok 4.3', note: 'Can answer without thinking first', best: true, price: { input: 1.25, output: 2.5 } },
 ];
 
 export interface LocalModel {
