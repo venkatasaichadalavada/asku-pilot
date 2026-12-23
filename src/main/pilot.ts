@@ -22,7 +22,7 @@ import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
-import type { Provider, Snapshot } from '../core/types.ts';
+import type { LogStep, Provider, Snapshot } from '../core/types.ts';
 import { isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
@@ -480,6 +480,7 @@ export class Pilot {
   private async playTop(words: string, what: string): Promise<boolean> {
     const started = Date.now(); this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: what ? 'Searching YouTube' : 'Comparing the views' });
     try {
+      let deep = 0; const on = new Map<string, number>(), steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
       let shot: Snapshot | null = null, top: Watched | null = null, sought = what, again = '', input = 0, output = 0;
       const who = this.pick(words), s = this.store.settings, quit = new AbortController(); if (this.starting) this.starting.quit = quit;
       const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), here = (now: Snapshot) => siteInFront(now) === 'youtube' && (!sought || now.window.toLowerCase().includes(sought.toLowerCase()));
@@ -493,12 +494,13 @@ export class Pilot {
           if (list.length && list.length === had) break; had = list.length;
         }
         if (!shot || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
+        for (const x of list) on.set(x.it.name, 0); deep = 0; step(again ? 'Searched again' : 'Opened the search');
         // The most viewed one is often further down, so a few screens count, not only the first.
         for (let i = 0; what && list.length && i < 2 && !this.starting?.stopped; i++) {
-          const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 16 }); await sleep(200);
-          const now = await look(); if (!here(now)) return false; shot = now; const fresh = watched(now.elements).filter((r) => !list.some((o) => o.it.name === r.it.name)); if (!fresh.length) break; list.push(...fresh);
+          const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 16 }); deep++; await sleep(120);
+          const now = await look(); if (!here(now)) return false; shot = now; const fresh = watched(now.elements).filter((r) => !list.some((o) => o.it.name === r.it.name)); if (!fresh.length) break; for (const x of fresh) on.set(x.it.name, deep); list.push(...fresh);
         }
-        top = topViewed(again || what, list);
+        top = topViewed(again || what, list); step(`Compared ${list.length} videos`);
         // When every word they said fits the top one, nobody has to think about it. Otherwise a model says which ones are meant.
         if (!what || (top && fits(again || what, top.title)) || (who.provider === 'local' && (top || round))) break;
         let said: ReturnType<typeof fitting> = null;
@@ -515,11 +517,11 @@ export class Pilot {
       }
       if (!top || !shot) return false;
       // The page may have moved, or they may have gone somewhere else, while the model was thinking.
-      const name = top.it.name; let it: Snapshot['elements'][number] | undefined;
+      const name = top.it.name; let it: Snapshot['elements'][number] | undefined, up = deep - (on.get(name) ?? deep);
       for (let i = 0; i < 8 && !this.starting?.stopped; i++) {
         shot = await look(); if (!here(shot)) return false;
         const shown = results('youtube', shot.elements); it = shown.find((e) => e.name === name) as typeof it; if (it || !what || !shown.length) break;
-        const [x, y, w, h] = shown[0]!.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: -12 }); await sleep(170);
+        const [x, y, w, h] = shown[0]!.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: up > 0 ? -16 * up : -8 }); up = 0; await sleep(120);
       }
       if (!it || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
       const title = titleOf(name); this.set({ status: `Playing ${title.slice(0, 40)}` });
@@ -527,7 +529,7 @@ export class Pilot {
       let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(150)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
       if (!there || this.starting?.stopped) return false;
       const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
-      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost: input ? costOf(who.model, input, output) : 0 }); this.onDone();
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: (step(`Played “${title}”`), steps), ms, model: input ? who.model : 'no model needed', input, output, cost: input ? costOf(who.model, input, output) : 0 }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: input ? costOf(who.model, input, output) : 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000);
       return true;
