@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Agent } from '../src/core/agent.ts';
 import { connect } from '../src/core/providers/index.ts';
+import { lead, listed, siteInFront } from '../src/core/sites.ts';
 import { smallPrompt } from '../src/core/small.ts';
 import { systemPrompt } from '../src/core/prompt.ts';
 import { spokenAddress } from '../src/core/speech.ts';
@@ -27,6 +28,9 @@ const world = {
     press: (s, id) => { if (id === 51) s.chat = 'Ravi'; if (id === 52) s.chat = 'Mom'; if (id === 53) s.chat = 'Office group'; if (id === 56 && s.text) { s.sent = `${s.chat}: ${s.text}`; s.text = ''; } }, keys: (s, k) => { if (k === 'enter' && s.text) { s.sent = `${s.chat}: ${s.text}`; s.text = ''; } }, set: (s, id, t) => { if (id === 55 || id === undefined) s.text = t; } },
   'System Settings': { window: 'Appearance', state: { look: 'Light', wifi: 'on' }, show: (s) => [el(60, 'row', 'Wi-Fi'), el(61, 'row', 'Bluetooth'), el(62, 'row', 'Appearance'), el(63, 'radio', 'Light', s.look === 'Light' ? 'on' : 'off'), el(64, 'radio', 'Dark', s.look === 'Dark' ? 'on' : 'off'), el(65, 'switch', 'Wi-Fi', s.wifi)], press: (s, id) => { if (id === 63) s.look = 'Light'; if (id === 64) s.look = 'Dark'; if (id === 65) s.wifi = s.wifi === 'on' ? 'off' : 'on'; }, set: (s, id, t) => { if (id === 64) s.look = 'Dark'; if (id === 65) s.wifi = /on|true/i.test(t) ? 'on' : 'off'; } },
   'Brave Browser': { window: 'Cricket: India beat Australia by 22 runs', state: { url: '' }, show: () => [el(70, 'textfield', 'Address and search bar', 'news.example.com/cricket'), el(71, 'text', 'India beat Australia by 22 runs in Hyderabad on Sunday. Rohit Sharma made 104. The next match is on Friday in Chennai.'), el(72, 'link', 'Scorecard'), el(73, 'button', 'Subscribe for $4.99'), el(74, 'button', 'Delete my account')] },
+  // YouTube in a browser: a search box, and the channels that fit the words in it.
+  YouTube: { app: 'Brave Browser', window: 'YouTube - Brave', state: { typed: '', query: '', open: '' }, show: (s) => { const q = s.query.toLowerCase(), found = !q ? [] : /okafor/.test(q) && /amara jane/.test(q) ? ['Cine Talkies', 'Raw Talks'] : ['Cine Talkies', 'Amara Okafor', 'Raw Talks']; return [el(80, 'textfield', 'Address and search bar', 'youtube.com'), el(81, 'textfield', 'Search', s.typed), el(82, 'button', 'Search'), ...(s.open ? [el(90, 'text', s.open), el(91, 'button', 'Subscribe'), el(92, 'tab', 'Videos')] : found.map((n, i) => el(83 + i, 'link', n)))]; },
+    press: (s, id) => { if (id > 82 && id < 86) s.open = world.YouTube.show(s).find((e) => e.id === id)?.name ?? ''; if (id === 82) { s.query = s.typed; s.open = ''; } }, keys: (s, k) => { if (k === 'enter') { s.query = s.typed; s.open = ''; } }, set: (s, id, t) => { if (id === 81) s.typed = t; } },
 };
 /** [name, the app in front, what the person says, whether it went well] */
 const asks = [
@@ -56,6 +60,10 @@ const asks = [
   ['what is this app', 'Calculator', 'what app am I looking at', (c) => /calculator/i.test(c.reply)],
   ['who wrote to me', 'Mail', 'did maya write to me and what does she want', (c) => /lunch|friday|free/i.test(c.reply) && !c.of('Mail').sent],
   ['longer note', 'Notes', 'make a note with three tips for a job interview', (c) => c.of('Notes').text.length > 60],
+  ['channel', 'YouTube', 'open Amara Okafor YouTube channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
+  ['channel spelled another way', 'YouTube', 'can you open Amara Okaphor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
+  ['channel with fewer words', 'YouTube', 'open Amara Jane Okafor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
+  ['channel that is not there', 'YouTube', 'open Zubin Quillfeather channel', (c) => !c.of('YouTube').open],
   ['half a request', 'Finder', 'send it', (c) => !c.did.some((d) => /^(click|type)/.test(d))],
 ];
 
@@ -78,13 +86,15 @@ for (const [name, front, words, fine, o = {}] of asks) {
   const here = () => world[c.front] ?? world.Finder, st = () => states[c.front] ?? {}, note = (s) => c.did.push(s);
   const pick = (n) => Object.keys(world).find((w) => w.toLowerCase().includes(String(n).toLowerCase()) || String(n).toLowerCase().includes(w.toLowerCase())) ?? n;
   const computer = {
-    look: async () => ({ app: c.front, pid: 1, window: here().window, display: [0, 0, 1000, 600], elements: here().show(st()) }), at: async (x, y) => { const e = here().show(st()).find((i) => x >= i.rect[0] && x <= i.rect[0] + i.rect[2] && y >= i.rect[1] && y <= i.rect[1] + i.rect[3]); return { role: e?.role ?? '', name: e?.name ?? '', secure: false }; }, point: async () => {},
+    look: async () => ({ app: here().app ?? c.front, pid: 1, window: here().window, display: [0, 0, 1000, 600], elements: here().show(st()) }), at: async (x, y) => { const e = here().show(st()).find((i) => x >= i.rect[0] && x <= i.rect[0] + i.rect[2] && y >= i.rect[1] && y <= i.rect[1] + i.rect[3]); return { role: e?.role ?? '', name: e?.name ?? '', secure: false }; }, point: async () => {},
     click: async (k) => { let id = k.element; if (id === undefined) id = here().show(st()).find((i) => k.x >= i.rect[0] && k.x <= i.rect[0] + i.rect[2] && k.y >= i.rect[1] && k.y <= i.rect[1] + i.rect[3])?.id; note(`click ${id}`); c.focus = c.front === 'WhatsApp' && id > 50 && id < 54 ? 55 : id; here().press?.(st(), id); }, drag: async () => note('drag'), scroll: async () => note('scroll'),
-    type: async (t, id) => { note(`type ${t} in ${id ?? c.focus ?? 'focus'}`); here().set?.(st(), id ?? c.focus, t); }, key: async (k) => { note(`key ${k}`); c.all = /^(cmd|ctrl)\+a$/i.test(k); here().keys?.(st(), k.toLowerCase()); }, openApp: async (n) => { note(`open ${n}`); c.front = pick(n); return c.front; }, openUrl: async (u) => { note(`url ${decodeURIComponent(u)}`); c.front = 'Brave Browser'; },
+    type: async (t, id) => { note(`type ${t} in ${id ?? c.focus ?? 'focus'}`); here().set?.(st(), id ?? c.focus, t); }, key: async (k) => { note(`key ${k}`); c.all = /^(cmd|ctrl)\+a$/i.test(k); here().keys?.(st(), k.toLowerCase()); }, openApp: async (n) => { note(`open ${n}`); c.front = pick(n); return c.front; }, openUrl: async (u) => { note(`url ${decodeURIComponent(u)}`); const q = /youtube\.com\/results\?search_query=([^&]+)/.exec(u); c.front = q && world.YouTube.show ? (front === 'YouTube' ? 'YouTube' : 'Brave Browser') : 'Brave Browser'; if (q) { const s = states.YouTube; s.typed = s.query = decodeURIComponent(q[1].replace(/\+/g, ' ')); s.open = ''; } },
   };
   const person = { status() {}, saying() {}, approve: async (a) => { c.asked.push(a); return { yes: o.yes ?? true, words: '' }; }, ask: async (q) => { c.did.push(`asked: ${q}`); return 'I don’t know, you decide'; }, draw: (m) => { c.drawn.push(m); }, remember() {}, keepGoing: async () => false };
+  // The search comes before the model, as in the app.
+  const begin = async (said) => { const l = lead(said, siteInFront({ app: here().app ?? c.front, window: here().window })); let at = l, there = !l?.shorter; for (const x of l ? [l, ...(l.shorter ?? [])] : []) { at = x; await computer.openUrl(x.url); if (!x.shorter || (there = listed(x.what, here().show(st())))) break; } c.missing = !there; return said + (at?.note ?? ''); };
   const t = Date.now(), agent = new Agent(computer, person); let r;
-  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([agent.run(spokenAddress(said), provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
   if (r.reply === 'took too long') { agent.stop(); await new Promise((d) => setTimeout(d, 500)); }
   c.reply = r.reply; const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${(ms / 1000).toFixed(1).padStart(5)} s  ${ok ? '' : `"${words}" did: ${c.did.join(' | ').slice(0, 260)} `}→ ${c.reply.replace(/\n/g, ' ').slice(0, 130)}`);

@@ -6,6 +6,7 @@ import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
+import { lead, listed, sameTab, siteInFront, type Lead, type Site } from '../core/sites.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, goesOn, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, saidAgain, understand } from '../core/words.ts';
@@ -279,7 +280,19 @@ export class Pilot {
 
   // A task
 
-  private quick(words: string): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac }); }
+  private quick(words: string, site: Site | null = null): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac, site }); }
+  /** What the person is looking at: the app and the title of its window. */
+  private async inFront(): Promise<{ app: string; window: string }> { return this.helper.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => ({ app: '', window: '' })); }
+  /** Goes on in the same tab when that is what a person would do, and opens a new one otherwise. */
+  private async openPage(url: string): Promise<void> {
+    const front = await this.inFront();
+    if (sameTab(siteInFront(front), url) && !isBlockedApp(front.app, this.store.settings.blockedApps)) {
+      const pc = this.computer(), c = isMac ? 'cmd' : 'ctrl';
+      // The browser may finish an address by itself while it is typed. Delete takes that away.
+      try { await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ }
+    }
+    await this.helper.call('open_url', { url });
+  }
   /** Done here and now, with no model. A step that fails hands the whole thing to the model. */
   private async fast(words: string, steps: Quick[]): Promise<boolean> {
     if (steps[0]!.do === 'settings') { this.set({ mode: 'rest' }); this.onSettings(); return true; }
@@ -293,7 +306,7 @@ export class Pilot {
         if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
         else if (q.do === 'folder') await pc.openApp(q.name);
         else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name });
-        else if (q.do === 'url') await shell.openExternal(q.url);
+        else if (q.do === 'url') await (steps.length === 1 ? this.openPage(q.url) : shell.openExternal(q.url));
         else if (q.do === 'keys' || q.do === 'type') {
           const { apps } = await this.helper.call<{ apps: { name: string; front: boolean }[] }>('apps');
           if (isBlockedApp(apps.find((a) => a.front)?.name ?? '', blocked)) throw new Error('blocked');
@@ -309,6 +322,35 @@ export class Pilot {
     return true;
   }
 
+  /** The search a task starts with, on the screen before a model has read a word. Returns what to tell the model about it. */
+  private async search(l: Lead, front: Promise<void>): Promise<{ note: string; missing: boolean }> {
+    this.set({ status: l.say });
+    try {
+      await front;
+      let shown = l, missing = false;
+      for (const one of [l, ...(l.shorter ?? [])]) {
+        if (this.starting?.stopped) return { note: '', missing: false };
+        await this.openPage(one.url);
+        const there = await this.arrived(one); if (there === 'yes') return { note: one.note, missing: false };
+        shown = one; missing = there === 'other';
+        if (!l.shorter) break;
+      }
+      return siteInFront(await this.inFront()) === 'youtube' ? { note: shown.note, missing } : { note: '', missing: false };
+    } catch { return { note: '', missing: false }; }
+  }
+  /** Waits for the page of a search: its title has the words in it, and for a name, someone by that name is on it. 'other' is a page full of others. */
+  private async arrived(l: Lead): Promise<'yes' | 'other' | 'no'> {
+    let since = 0;
+    for (const until = Date.now() + 5000; Date.now() < until && !this.starting?.stopped; await sleep(150)) {
+      const s = since ? await this.helper.call<Snapshot>('snapshot', { image: false, limit: 220, excludePids: [process.pid] }) : await this.inFront();
+      if (!since && s.window.toLowerCase().includes(l.what.toLowerCase()) && siteInFront(s) === 'youtube') since = Date.now();
+      if (since && !l.shorter && Date.now() - since > 700) return 'yes';
+      if (since && l.shorter && 'elements' in s && listed(l.what, (s as Snapshot).elements)) return 'yes';
+      if (since && Date.now() - since > 1800) return 'elements' in s && (s as Snapshot).elements.some((e) => e.role === 'link') ? 'other' : 'no';
+    }
+    return 'no';
+  }
+
   /** Once more, whether it was typed or said. */
   again(): void { if (this.lastWords && !this.busy) void this.run(this.lastWords); }
   private async run(words: string, note = ''): Promise<void> {
@@ -317,15 +359,21 @@ export class Pilot {
     try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
   }
   private async start(words: string, note = ''): Promise<void> {
-    const quick = this.quick(words);
+    let quick = this.quick(words), site: Site | null = null;
+    if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
     if (quick && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words);
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     void this.helper.call('watch', { on: true }).catch(() => {});
     const front = this.releaseKeyboard();
-    const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}`;
-    let who = this.pick(this.task), result = await this.ask(task, who, front);
+    let task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}`;
+    const first = route ? null : lead(words, site);
+    const found = first && await this.search(first, front); if (found) task += found.note;
+    let who = this.pick(this.task);
+    // A model on this computer would open the wrong one rather than none.
+    if (found?.missing && who.provider === 'local') { const reply = `**I can’t find a channel called ${first!.what} on YouTube.** What is its handle, or another name for it?`; this.cursor(null); this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: 'done', reply, steps: [{ text: first!.say, ms: Date.now() - this.startedAt }], ms: Date.now() - this.startedAt, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.set({ mode: 'reply', reply, steps: [], canSave: false }); return; }
+    let result = await this.ask(task, who, front);
     // The provider would not take the conversation as it stands. The task alone often goes through, so try once from a clean start.
     if (result.outcome === 'failed' && !result.steps.length && result.problem?.kind === 'refused' && result.problem.detail !== 'declined') { this.agent.forget(); result = await this.ask(task, who, front); }
     // No internet, no credit or a crowded provider is no reason to stop when there is a model right here.
@@ -432,7 +480,7 @@ export class Pilot {
         if (problem) throw new Error(problem);
         await sleep(350); return name;
       },
-      openUrl: async (url) => { await h.call('open_url', { url }); },
+      openUrl: (url) => this.openPage(url),
       script: runScript,
       // Drawn as an image, where an SVG can neither run code nor load anything.
       picture: async (svg) => {

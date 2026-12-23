@@ -352,6 +352,8 @@ export class Agent {
           if (c.rules.small && target) { const no = misfit(target.name, step.text ?? '', this.task) ?? invented(target.name, step.text ?? '', this.known); if (no) throw new StepProblem(no); }
           if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
           if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
+          // A new search takes the place of the last one.
+          if (step.enter && target?.role === 'textfield' && target.value && /\b(search|address)\b/i.test(target.name)) return this.fill(step, c);
           if (target?.at) await pc.point(...target.at);
           if (target && target.id === undefined && target.at) await pc.click({ x: target.at[0], y: target.at[1], button: 'left', count: 1 });
           if (/\n/.test(step.text ?? '')) await this.check({ do: 'type', text: step.text }, undefined, c);

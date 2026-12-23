@@ -12,7 +12,7 @@ test('opens what was named, at once', () => {
   assert.equal(does('go to youtube'), 'url https://www.youtube.com YouTube'); assert.equal(does('open rentuku.com'), 'url https://rentuku.com rentuku.com');
 });
 test('searches, scrolls, uses keys and does sums', () => {
-  assert.equal(does('Play Lofi Music on YouTube'), 'url https://www.youtube.com/results?search_query=Lofi%20Music YouTube'); assert.equal(does('google flights to Delhi'), 'url https://www.google.com/search?q=flights%20to%20Delhi the web');
+  assert.equal(does('Search for Lofi Music on YouTube'), 'url https://www.youtube.com/results?search_query=Lofi%20Music YouTube'); assert.equal(does('google flights to Delhi'), 'url https://www.google.com/search?q=flights%20to%20Delhi the web');
   assert.equal(does('scroll down a bit'), 'scroll 5'); assert.equal(does('new tab'), 'keys cmd+t New tab'); assert.equal(does('what is 48 times 17?'), 'say 48 times 17 = 816');
   assert.equal(does('open safari and go to gmail'), 'app Safari > url https://mail.google.com Gmail'); assert.equal(does('open calculator and work out 1,250 divided by 8'), 'app Calculator > keys esc > type 1250/8 true > say 1,250 divided by 8 = 156.25');
 });

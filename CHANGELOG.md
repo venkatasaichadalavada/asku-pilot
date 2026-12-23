@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- "Search for…" stays on the site you have open, in the same tab: YouTube, Amazon, Wikipedia and others.
+- "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
+  full name, Asku tries fewer words of it, and says so when the channel isn't there.
+- A new search replaces the words left in the search box.
+
 ## 1.0.0
 
 The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
