@@ -7,7 +7,7 @@
 Asku is a small head in a glass circle at the top of your screen. Tell him what you want done and he opens the apps,
 clicks, types and scrolls for you, while you watch. He answers in text, right on the screen.
 
-* **Speak or type.** Press <kbd>Control</kbd> <kbd>Space</kbd> on a Mac or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> on Windows.
+* **Speak or type.** Press <kbd>Control</kbd> <kbd>Space</kbd> on a Mac or <kbd>Ctrl</kbd> <kbd>Space</kbd> on Windows, and he is listening.
 * **Your model.** Use your own API key, or a model that runs on your computer and needs no internet.
 * **Fast.** Opening apps, folders and sites, searching, scrolling, tabs and sums need no model and happen at once. For the
   rest, Asku plans several steps at once and uses an app's own controls and shortcuts before the mouse.

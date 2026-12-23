@@ -11,6 +11,8 @@ export interface Settings {
   provider: ProviderId; model: string; customBase: string;
   /** With a key and a model on this computer: who does short tasks. Longer ones always go to the key. */
   short: 'key' | 'local';
+  /** What the shortcut opens Asku for. */
+  opens: 'listen' | 'type';
   shortcut: string; position: 'left' | 'center' | 'right'; speed: 'deliberate' | 'balanced' | 'fast';
   keepTyping: boolean; openAtLogin: boolean;
   color: string; surface: 'glass' | 'white' | 'dark'; theme: 'system' | 'light' | 'dark';
@@ -24,7 +26,7 @@ export interface Settings {
 }
 
 export const defaults: Settings = {
-  ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key',
+  ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key', opens: 'listen',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
   color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true,
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
@@ -37,7 +39,7 @@ export function readSettings(raw: unknown): Settings {
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
   for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
-  pick('short', ['key', 'local']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
+  pick('short', ['key', 'local']); pick('opens', ['listen', 'type']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
   pick('surface', ['glass', 'white', 'dark']); pick('theme', ['system', 'light', 'dark']);
   if (/^#[0-9a-f]{6}$/i.test(r.color ?? '')) s.color = r.color;

@@ -45,12 +45,19 @@ function start(): void {
   };
   const hideBar = () => { pilot.mic(false);   // hidden means not listening, but the choice is kept for when he is back
     if (pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); bar.hide(); };
-  const toggle = () => { if (bar.isVisible() && (bar.isFocused() || pilot.state.mode === 'rest')) hideBar(); else showBar(true); };
+  /** One press: Asku is there and listening, or ready to type if that was chosen. The next press sends him away again. */
+  const toggle = () => {
+    const free = ['rest', 'type', 'reply', 'problem'].includes(pilot.state.mode), speak = store.settings.opens === 'listen';
+    if (bar.isVisible() && free && (speak ? pilot.state.listening || bar.isFocused() : bar.isFocused() || pilot.state.mode === 'rest')) return hideBar();
+    if (!speak || !store.settings.ready) return showBar(true);
+    showBar(false); if (!pilot.state.listening && !starting) { starting = true; void toggleMic().finally(() => { starting = false; }); }
+  };
+  let starting = false;
 
   /** The first free shortcut wins, because another app may already own the usual one. */
   const bindShortcut = () => {
     globalShortcut.unregisterAll(); shortcut = '';
-    for (const k of [store.settings.shortcut, ...(isMac ? ['Control+Space', 'Control+Shift+Space', 'Alt+Shift+Space'] : ['Control+Shift+Space', 'Control+Alt+Space'])]) {
+    for (const k of [store.settings.shortcut, ...(isMac ? ['Control+Space', 'Control+Shift+Space', 'Alt+Shift+Space'] : ['Control+Space', 'Control+Shift+Space', 'Control+Alt+Space'])]) {
       try { if (k && globalShortcut.register(k, toggle)) { shortcut = k; break; } } catch { /* not a shortcut this system knows */ }
     }
   };
@@ -169,7 +176,7 @@ function start(): void {
   };
   /** Turned on once, the microphone stays on until the person turns it off, also after a restart. */
   async function resumeMic(): Promise<void> {
-    if (!store.settings.listen || pilot.state.listening) return;
+    if (!store.settings.listen || pilot.state.listening || starting) return;
     if ((await helper.call('permissions').catch(() => null))?.speech === 'granted' && bar.isVisible()) pilot.mic(true);
   }
 
