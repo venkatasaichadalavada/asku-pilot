@@ -75,7 +75,7 @@ export class Pilot {
   private began = 0;
   private handed = 0;
   /** From the moment a task is asked for until it ends, so it can be stopped before the model has even started. */
-  private starting: { stopped: boolean; words: string[] } | null = null;
+  private starting: { stopped: boolean; words: string[]; quit?: AbortController } | null = null;
   private wait: NodeJS.Timeout | null = null;
   private hideCursor: NodeJS.Timeout | null = null;
   private settleApproval: ((r: { yes: boolean; words: string }) => void) | null = null;
@@ -227,7 +227,7 @@ export class Pilot {
   stop(): void {
     // Stops the work, not the listening: the microphone has its own button.
     if (this.state.soon) return this.answerQuestion('skip');
-    if (this.starting && !this.agent.running) this.starting.stopped = true;
+    if (this.starting && !this.agent.running) { this.starting.stopped = true; this.starting.quit?.abort(); }
     if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
     this.rejoined = ''; this.agent.stop();
     this.settleApproval?.({ yes: false, words: '' }); this.settleQuestion?.(''); this.settleMore?.(false);
@@ -406,13 +406,13 @@ export class Pilot {
     const started = Date.now(); this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: what ? 'Searching YouTube' : 'Comparing the views' });
     try {
       let shot: Snapshot | null = null, top: Watched | null = null, sought = what, again = '', input = 0, output = 0;
-      const who = this.pick(words), s = this.store.settings;
+      const who = this.pick(words), s = this.store.settings, quit = new AbortController(); if (this.starting) this.starting.quit = quit;
+      const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), here = (now: Snapshot) => siteInFront(now) === 'youtube' && (!sought || now.window.toLowerCase().includes(sought.toLowerCase()));
       for (let round = 0; round < 2; round++) {
-        if (sought) { await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(sought)}`); this.set({ status: 'Comparing the views' }); }
+        if (sought) { await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(sought)}`); if (this.starting?.stopped) return false; this.set({ status: 'Comparing the views' }); }
         let had = -1, list: Watched[] = []; shot = null;
         for (const until = Date.now() + 8000; Date.now() < until && !this.starting?.stopped; await sleep(300)) {
-          const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
-          if (siteInFront(now) !== 'youtube' || (sought && !now.window.toLowerCase().includes(sought.toLowerCase()))) continue;
+          const now = await look(); if (!here(now)) continue;
           shot = now; list = watched(now.elements);
           // The list grows while it loads, so it has to stay the same for a moment.
           if (list.length && list.length === had) break; had = list.length;
@@ -423,7 +423,9 @@ export class Pilot {
         if (!what || (who.provider === 'local' && (top || round))) break;
         let said: ReturnType<typeof fitting> = null;
         try {
-          const it = await this.connect(who), r = await it.complete({ system: 'You pick videos for someone. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: fitQuestion(words, sought, list, new Date().toDateString()) }], signal: AbortSignal.timeout(who.provider === 'local' ? 15000 : 8000), max: 400 });
+          // Waking a model on this computer can take long too, so the limit and Stop count for both.
+          const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 15000 : 8000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+          const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You pick videos for someone. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: fitQuestion(words, sought, list, new Date().toDateString()) }], signal, max: 400 }))]);
           input += r.usage.input; output += r.usage.output; said = fitting(r.text, list);
         } catch { /* the views on the page still count */ }
         if (this.starting?.stopped) return false;
@@ -432,10 +434,13 @@ export class Pilot {
         again = sought = said.search; this.set({ status: `Searching again: ${again.slice(0, 40)}` });
       }
       if (!top || !shot) return false;
-      const title = titleOf(top.it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
-      await this.helper.call('click', { element: top.it.id, button: 'left', count: 1, restorePointer: true });
-      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until; await sleep(150)) there = (await this.inFront()).window !== shot.window;
-      if (!there) return false;
+      // The page may have moved, or they may have gone somewhere else, while the model was thinking.
+      shot = await look(); const name = top.it.name, it = here(shot) ? results('youtube', shot.elements).find((e) => e.name === name) : undefined;
+      if (!it || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
+      const title = titleOf(name); this.set({ status: `Playing ${title.slice(0, 40)}` });
+      await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
+      let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(150)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
+      if (!there || this.starting?.stopped) return false;
       const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared the views and played “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost: costOf(who.model, input, output) }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: costOf(who.model, input, output), canSave: false });
@@ -502,19 +507,19 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += `\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
     }
-    const top = quick || route ? null : mostViewed(words, site);
+    const top = quick || route ? null : mostViewed(words, site), theirWay = top !== null && touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }]);
     if (top !== null) {
       if (against(mine, 'youtube')) return this.tell('**I left that alone.** Your instructions say not to use YouTube.');
-      if (await this.playTop(words, top)) return;
+      if (!theirWay && await this.playTop(words, top)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
-      note += '\n\n(YouTube is open with the results. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
+      note += '\n\n(They want the video with the most views. If YouTube is not open with the results, search there first. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
     }
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     void this.helper.call('watch', { on: true }).catch(() => {});
     const front = this.releaseKeyboard();
     let task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}`;
-    const first = route ? null : lead(words, site);
+    const first = route || top !== null ? null : lead(words, site);
     const found = first && await this.search(first, front); if (found) task += found.note;
     let who = this.pick(this.task);
     const film = who.provider === 'local' && isMac && !route ? videoAsk(words) : null;

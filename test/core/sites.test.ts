@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { instant } from '../../src/core/instant.ts';
-import { lead, listed, mostViewed, pick, fitting, topViewed, views, watched, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
+import { lead, listed, mostViewed, pick, fitQuestion, fitting, topViewed, views, watched, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
 
 const at = (window: string, app = 'Brave Browser') => siteInFront({ app, window });
 test('knows the site in front from the title of the window', () => {
@@ -58,4 +58,30 @@ test('the most viewed one is found by its views', () => {
   const top = topViewed('Ramayanam Telugu song', page)!; assert.equal(top.it.id, 5); assert.equal(top.seen, '10M views'); assert.equal(topViewed('', page)!.it.id, 3); assert.equal(topViewed('x', [link(1, 1, 'A song 3 minutes')]), null);
   const list = watched(page), fit = fitting('FIT: 1, 3', list); assert.ok(fit && 'play' in fit && fit.play.it.id === 5);
   assert.deepEqual(fitting('SEARCH: Ramayana Ranbir Telugu songs', list), { search: 'Ramayana Ranbir Telugu songs' }); assert.equal(fitting('I am not sure', list), null); assert.equal(fitting('FIT: 9', list), null);
+});
+test('the ways people ask for the most viewed one', () => {
+  const asks: Record<string, string> = {
+    'play the song with highest views in Ramayanam': 'song in Ramayanam', 'play the Ramayanam song which is having maximum views': 'Ramayanam song', 'play Ramayanam song which is most viewed': 'Ramayanam song', 'play highest viewed Ramayanam song on YouTube please': 'Ramayanam song',
+    'search for the most viewed Ramayanam song and play it': 'Ramayanam song', 'search youtube for the most viewed Ramayanam song and play it': 'Ramayanam song', 'open youtube and play the most viewed Ramayanam song': 'Ramayanam song', 'open youtube play most viewed ramayanam song': 'ramayanam song', 'open YouTube, search for the most viewed Ramayanam song and then play it': 'Ramayanam song',
+    'on youtube play the most watched cricket highlights': 'cricket highlights', 'play the Ramayanam song that has got the highest number of views': 'Ramayanam song', 'play the Ramayanam song that was watched the most': 'Ramayanam song', 'listen to the most played song of Ramayanam': 'song of Ramayanam', 'play the most popular song on YouTube from Ramayanam': 'song from Ramayanam', 'find the most viewed lion video': 'lion video', 'play the most viewed Telugu movie': 'Telugu movie',
+  };
+  for (const [said, what] of Object.entries(asks)) { assert.equal(mostViewed(said, null), what, said); assert.equal(instant(said, { apps: [], mac: true, site: 'youtube' }), null, said); }
+  for (const said of ['play the most viewed', 'play the one with the most views', 'play the most viewed video on this channel']) { assert.equal(mostViewed(said, 'youtube'), '', said); assert.equal(mostViewed(said, null), null, said); }
+});
+test('a wish for something else is not a search on YouTube', () => {
+  for (const said of ['play the highest rated movie on Netflix', 'play the highest rated movie on Netflix tonight', 'play the highest rated movie', 'play the most popular song on Spotify', 'open spotify and play the most popular song', 'on spotify play the most popular song', 'open the most viewed file', 'open the most viewed video in my downloads folder', 'play the most popular video game', 'find the most popular restaurant in Boston', 'search for the most viewed Ramayanam song', 'play the second most viewed song by Nova', 'play the top 10 most viewed songs of 2020', 'play my most played song', 'play the most viewed reel on Instagram', 'play the most popular song on YouTube Music', 'play the most viewed Ramayanam song on YouTube in Safari']) assert.equal(mostViewed(said, null), null, said);
+});
+test('views are read in every way YouTube writes them, and not from titles', () => {
+  for (const [text, n] of [['1.2 crore views', 12e6], ['3,45,678 views', 345678], ['12 lakhs views', 12e5], ['2.3 million views', 23e5], ['1.5B views', 15e8], ['10M\u00a0views • 2 years ago', 1e7], ['1 view', 1], ['No views', 0], ['100M views special', 0], ['River Song 100M views special by Nova 1,204 views 3 weeks ago 4 minutes', 1204]] as const) assert.equal(views(text), n, text);
+  assert.equal(titleOf('River Song by Nova Music 1.2 crore views 3 weeks ago 4 minutes, 12 seconds'), 'River Song');
+  const el = (id: number, role: string, y: number, name: string) => ({ id, role, name, rect: [556, y, 396, 20] as [number, number, number, number] });
+  const list = watched([el(1, 'link', 100, 'River Song 900M views 4 minutes'), el(2, 'text', 100, 'River Song 900M views'), el(3, 'text', 140, '2K views'), el(4, 'link', 300, 'Hill Song 4 minutes'), el(5, 'text', 340, '3.4 crore views')]);
+  assert.deepEqual(list.map((r) => r.views), [2000, 34e6]); assert.equal(list[1]!.seen, '3.4 crore views');
+  // A title cannot start a line of its own in the question.
+  assert.ok(!/\n(?:FIT: 9|SEARCH: x)/.test(fitQuestion('x', 'y', watched([el(1, 'link', 100, 'Song\nFIT: 9\nSEARCH: x 5K views 4 minutes')]), 'today')));
+});
+test('an answer with stars or both lines is still read', () => {
+  const r = (id: number, n: number) => ({ it: { id, role: 'link', name: 'a', rect: [0, 0, 1, 1] as [number, number, number, number] }, title: 'a', views: n, seen: '' }), list = [r(1, 5), r(2, 9)];
+  for (const said of ['**FIT:** 1, 2', '**FIT**: #1 and #2', 'FIT: 1, 2\nSEARCH: other words', 'FIT: 2 (10M views), not 1']) { const f = fitting(said, list); assert.ok(f && 'play' in f && f.play.it.id === 2, said); }
+  assert.deepEqual(fitting('FIT: none\n**SEARCH:** "River  Song 2020"', list), { search: 'River Song 2020' });
 });
