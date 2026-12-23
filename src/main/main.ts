@@ -29,9 +29,11 @@ function start(): void {
 
   // Windows
 
-  const look = () => ({ color: store.settings.color, surface: store.settings.surface, dark: nativeTheme.shouldUseDarkColors, position: store.settings.position, platform: isMac ? 'mac' : 'win', shortcut, glass: hasGlass() });
+  const look = () => ({ color: store.settings.color, surface: store.settings.surface, dark: nativeTheme.shouldUseDarkColors, position: store.settings.position, platform: isMac ? 'mac' : 'win', shortcut, glass: hasGlass(), sounds: store.settings.sounds });
   const everyone = (name: string, ...args: unknown[]) => { for (const w of [bar, overlay, home, camera]) if (w && !w.isDestroyed()) w.webContents.send(name, ...args); };
   const applyLook = () => { nativeTheme.themeSource = store.settings.theme; everyone('look', look()); };
+  /** Leaves by the shortcut: he stops listening first, and his last sound is heard. */
+  const goodbye = () => { const wait = pilot.state.listening && store.settings.sounds && bar.isVisible(); pilot.mic(false); bar.hide(); setTimeout(() => app.quit(), wait ? 700 : 0); };
   const showHome = (page: string) => {
     if (home && !home.isDestroyed()) { home.webContents.send('home:page', page); home.show(); home.focus(); }
     else { const w = home = makeHome(page, hasGlass()); w.webContents.prependOnceListener('did-finish-load', () => w.webContents.send('look', look())); home.on('closed', () => { home = null; }); }
@@ -62,14 +64,14 @@ function start(): void {
       try { if (k && globalShortcut.register(k, toggle)) { shortcut = k; break; } } catch { /* not a shortcut this system knows */ }
     }
     const quit = store.settings.quitKeys && shortcut !== 'Alt+Space' ? 'Alt+Space' : '';
-    try { if (quit) globalShortcut.register(quit, () => app.quit()); } catch { /* another app has it */ }
+    try { if (quit) globalShortcut.register(quit, goodbye); } catch { /* another app has it */ }
     // On a Mac several apps can hold the same keys, and the first one gets them. The helper takes them for Asku when it may.
     const keys = shortcut;
     if (isMac && keys) void helper.call<{ on?: boolean }>('shortcut', { keys: store.settings.keysFirst ? keys : '', quit }).then((r) => { if (r.on && keys === shortcut) { globalShortcut.unregister(keys); if (quit) globalShortcut.unregister(quit); } }, () => {});
   };
 
   pilot.onDone = () => home?.webContents.send('home:changed');
-  helper.on('shortcut', (e) => (e.what === 'quit' ? app.quit() : toggle())); helper.on('restarted', bindShortcut);
+  helper.on('shortcut', (e) => (e.what === 'quit' ? goodbye() : toggle())); helper.on('restarted', bindShortcut);
   bindShortcut(); applyLook(); nativeTheme.on('updated', () => everyone('look', look()));
   const place = () => { if (!bar.isDestroyed()) placeBar(bar, screen.getDisplayMatching(bar.getBounds()), store.settings.position); };
   screen.on('display-metrics-changed', place); screen.on('display-removed', place);
@@ -194,7 +196,7 @@ function start(): void {
 
   function change(c: Partial<Settings>): void {
     const before = store.settings, now = store.set(c);
-    if (now.color !== before.color || now.surface !== before.surface || now.theme !== before.theme || now.position !== before.position) applyLook();
+    if (now.color !== before.color || now.surface !== before.surface || now.theme !== before.theme || now.position !== before.position || now.sounds !== before.sounds) applyLook();
     if (now.position !== before.position || c.position) place();
     if (now.shortcut !== before.shortcut || now.keysFirst !== before.keysFirst || now.quitKeys !== before.quitKeys) { bindShortcut(); everyone('look', look()); }
     if (now.openAtLogin !== before.openAtLogin) app.setLoginItemSettings({ openAtLogin: now.openAtLogin });

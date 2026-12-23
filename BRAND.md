@@ -1,6 +1,6 @@
 # Artwork and names
 
-The code in this repository is under the [MIT license](LICENSE). The Asku character, the app icon, the Rentuku name and
+The code in this repository is under the [MIT license](LICENSE). The Asku character, the app icon, his sounds, the Rentuku name and
 the Rentuku logo are not: they belong to Rentuku Technologies LLC. They are the files in `art/` and `assets/`, and the
 logo paths in `src/ui/shared.ts`.
 

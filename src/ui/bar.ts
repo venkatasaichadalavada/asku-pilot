@@ -74,8 +74,10 @@ function submit(): void {
 }
 
 pilot.on('look', (l: Look) => { look = l; applyLook(l); life.repaint(); draw(); });
+const sounds = { true: new Audio('sounds/start.m4a'), false: new Audio('sounds/stop.m4a') }; for (const a of Object.values(sounds)) { a.preload = 'auto'; a.volume = 0.6; }
+const chime = (on: boolean) => { if (look?.sounds === false) return; for (const a of Object.values(sounds)) a.pause(); const a = sounds[`${on}`]; a.currentTime = 0; void a.play().catch(() => { /* no speaker, no sound */ }); };
 pilot.on('bar:state', (n: BarState) => {
-  const was = s; s = n;
+  const was = s; s = n; if (was.listening !== n.listening) chime(n.listening);
   if (n.mode === 'type' && was.mode !== 'type') fresh = true;
   if (n.mode !== was.mode && (n.mode === 'reply' || n.mode === 'rest' || n.mode === 'problem')) { open = false; naming = false; showSteps = false; }
   // Only the words change while Asku works, so the head and field are left alone and nothing flickers.

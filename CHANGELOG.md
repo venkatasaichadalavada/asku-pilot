@@ -19,6 +19,7 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Your instructions hold for every model, also what they say never to open. Reminders and tasks due at the same minute wait for each other.
 - Local models follow a correction ("no, make it 7"), carry on with "and also…", write the whole list instead of its title, and answer
   simple questions without opening anything.
+- A sound when Asku starts listening and another when he stops. You can turn them off in Settings, under Voice.
 - Talk in the room is not taken for a request.
 - "Open Brave and search for YouTube and search for songs" is done whole, in the browser you name. What Asku can't take apart goes to the
   model as a whole, and words said while he is busy are not lost.
