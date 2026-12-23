@@ -408,7 +408,8 @@ export class Pilot {
   /** Where Asku's head sits, in the overlay's space: the pointer leaves from there and goes back to it. */
   private barHome(): [number, number] { const b = this.bar.getBounds(), o = this.overlay.getBounds(), p = this.store.settings.position; return [b.x - o.x + (p === 'left' ? 34 : p === 'right' ? b.width - 34 : b.width / 2), b.y - o.y + 34]; }
 
-  set(change: Partial<BarState>): void { this.state = { ...this.state, ...change }; this.send(this.bar, 'bar:state', this.state); }
+  onState: (state: BarState) => void = () => {};
+  set(change: Partial<BarState>): void { this.state = { ...this.state, ...change }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state); }
   private send(w: BrowserWindow, name: string, ...args: unknown[]): void { if (!w.isDestroyed()) w.webContents.send(name, ...args); }
 }
 

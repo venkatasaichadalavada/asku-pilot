@@ -13,6 +13,7 @@ import { Engine } from './engine.ts';
 import { Helper } from './helper.ts';
 import { Pilot } from './pilot.ts';
 import { Store } from './store.ts';
+import { Sign } from './tray.ts';
 import { barSize, enginePath, helperPath, isMac, makeBar, makeCamera, makeHome, makeOverlay, placeBar, toDip } from './windows.ts';
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -61,6 +62,8 @@ function start(): void {
   bar.on('blur', () => { pilot.setTyping(false); if (pilot.state.mode === 'type') setTimeout(() => { if (!bar.isFocused() && pilot.state.mode === 'type') pilot.set({ mode: 'rest' }); }, 250); });
 
   menu(() => showHome(store.settings.ready ? 'General' : 'open'), () => showBar(true));
+  const sign = new Sign({ open: () => showBar(true), settings: () => showHome(store.settings.ready ? 'General' : 'open'), mic: () => { showBar(false); void toggleMic(); }, stop: () => pilot.stop() }, pilot.state);
+  pilot.onState = (s) => sign.show(s);
   app.on('activate', () => showBar(true)); app.on('second-instance', () => showBar(true));
   app.on('window-all-closed', () => { /* the bar keeps the app alive */ });
   app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); engine.stop(); });
