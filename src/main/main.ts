@@ -104,6 +104,7 @@ function start(): void {
   on('bar:stop', () => pilot.stop());
   on('bar:resume', () => pilot.resume());
   on('bar:approve', (ok: boolean) => pilot.answerApproval(!!ok));
+  on('bar:soon', (go: boolean) => pilot.answerSoon(!!go));
   on('bar:answer', (t: string) => pilot.answerQuestion(String(t)));
   on('bar:more', (go: boolean) => pilot.more(!!go));
   on('bar:typing', (t: boolean) => pilot.setTyping(!!t));

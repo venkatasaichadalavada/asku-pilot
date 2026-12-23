@@ -21,7 +21,7 @@ export class Sign {
     app.on('before-quit', () => this.tray.destroy());
   }
   show(s: BarState): void {
-    const busy = s.mode === 'work' || s.mode === 'approve' || s.mode === 'ask', key = `${busy}${s.listening}`;
+    const busy = s.mode === 'work' || s.mode === 'approve' || s.mode === 'soon' || s.mode === 'ask', key = `${busy}${s.listening}`;
     if (key === this.was || this.tray.isDestroyed()) return;
     this.was = key;
     const now = busy ? 'Working, and looking at your screen when needed' : s.listening ? 'Listening' : 'Resting, not looking at your screen';

@@ -25,7 +25,7 @@ import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { windowSays, type How } from '../core/windows.ts';
 import type { LogStep, Provider, Snapshot } from '../core/types.ts';
-import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes } from '../core/safety.ts';
+import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
@@ -93,6 +93,7 @@ export class Pilot {
   private wait: NodeJS.Timeout | null = null;
   private hideCursor: NodeJS.Timeout | null = null;
   private settleApproval: ((r: { yes: boolean; words: string }) => void) | null = null;
+  private settleSoon: ((go: boolean) => void) | null = null;
   private settleQuestion: ((answer: string) => void) | null = null;
   private settleMore: ((go: boolean) => void) | null = null;
   onDone: () => void = () => {};
@@ -107,8 +108,8 @@ export class Pilot {
     this.agent = new Agent(this.computer(), this.person());
     void scriptable().then((a) => { this.apps = a; });
     let lastEscape = 0;
-    helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
-    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); } });
+    helper.on('escape', () => { if (this.settleSoon) { lastEscape = 0; return this.answerSoon(false); } const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
+    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { if (Number(e.pid) !== this.front) this.answerSoon(false); this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); } });
     helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
     helper.on('watch_ended', () => this.stop());
     helper.on('user_input', (e) => this.touched(e));
@@ -125,6 +126,12 @@ export class Pilot {
     const text = words.trim();
     if (!text) return;
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
+    if (this.settleSoon) {
+      const go = plainYes(text) || /^send (?:it |that )?now[.!]*$/i.test(text); this.answerSoon(go);
+      // "Make it shorter" stops it and goes on to the model.
+      if (!go && !no.test(text) && this.agent.running) this.agent.add(text);
+      return;
+    }
     if (this.state.soon) { if (/^(start|start now)\b/i.test(text) || plainYes(text)) this.answerQuestion('start'); else if (/^(skip|no|not now|later|stop|cancel|wait|don.?t)\b/i.test(text)) this.answerQuestion('skip'); return; }
     if (this.settleQuestion) return this.answerQuestion(text);
     if (/^(?:hey |hi )?(?:asku[, ]+)?(?:can|do|could) you see (?:me|us)(?: now| here)?\W*$/i.test(text)) { const n = this.camera.faces, me = this.ownName(); this.set({ mode: 'reply', reply: this.camera.open ? n ? `**Yes, I see ${n === 1 ? `you${me ? `, ${me}` : ''}` : `${n} of you`}.**` : '**Not yet.** Come a little closer to the camera, with some light on your face.' : '**Not yet.** Say “open the camera” and I will.' }); return; }
@@ -186,7 +193,7 @@ export class Pilot {
     this.store.set({ automations: [...list, { ...when, id: randomUUID(), task, on: true, last: Date.now() }] }); this.onDone();
     return `${describeWhen(when)}: ${task[0]!.toLowerCase()}${task.slice(1)}. Asku Pilot has to be open then.`;
   }
-  get busy(): boolean { return this.agent.running || !!this.starting || !!this.settleApproval || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
+  get busy(): boolean { return this.agent.running || !!this.starting || !!this.settleApproval || !!this.settleSoon || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
   /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
   async autorun(a: Automation): Promise<void> {
     // A task due at the same minute as a reminder waits until that has been read.
@@ -235,11 +242,34 @@ export class Pilot {
     this.settleApproval = null; this.set({ mode: 'work', approval: null, status: ok ? 'On it' : 'Leaving it' });
     s?.({ yes: ok, words: ok || no.test(words) && words.split(/\s+/).length < 3 ? '' : words });
   }
+  answerSoon(go: boolean): void { this.settleSoon?.(go); }
+  /**
+   * Shows a simple message for two seconds and then says yes. Esc, stop, a word against it, their mouse or keys, or another
+   * app in front make it a no, and so does anything that keeps them from seeing it. The caller checks `simpleMessage` first.
+   */
+  private async soon(m: { text: string; where: string }, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted || this.settleSoon || !this.store.settings.autoSend) return false;
+    if (!this.bar.isVisible()) this.bar.showInactive();
+    const answer = new Promise<boolean>((done) => {
+      const settle = (go: boolean) => { if (this.settleSoon !== settle) return; clearTimeout(timer); signal.removeEventListener('abort', stop); this.settleSoon = null; this.set({ mode: 'work', sending: null, status: go ? 'Sending it' : 'Leaving it' }); done(go); };
+      const stop = () => settle(false), timer = setTimeout(() => settle(this.bar.isVisible()), sendWait);
+      this.settleSoon = settle; signal.addEventListener('abort', stop, { once: true });
+      this.set({ mode: 'soon', sending: m, heard: '' });
+    });
+    // Without the watch on their mouse and keys there is no way to stop it by hand, so then it does not go out.
+    const watched = this.helper.call('watch', { on: true }).then(() => {}, () => this.answerSoon(false)), before = await this.inFront();
+    if (!before.app) this.answerSoon(false);
+    if (!(await answer)) return false;
+    await watched;
+    const after = await this.inFront(), plain = (t: string) => t.replace(/[^\p{L}]+/gu, ' ').trim();
+    return !signal.aborted && after.app === before.app && plain(after.window) === plain(before.window);
+  }
   answerQuestion(text: string): void { const s = this.settleQuestion; this.settleQuestion = null; this.set({ mode: 'work', question: '', choices: [], status: this.state.soon ? 'Starting' : 'Thanks', soon: '' }); s?.(text); }
   more(go: boolean): void { const s = this.settleMore; this.settleMore = null; s?.(go); }
   resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
   stop(): void {
     // Stops the work, not the listening: the microphone has its own button.
+    if (this.settleSoon) return this.answerSoon(false);   // the draft stays, and he says so
     if (this.state.soon) return this.answerQuestion('skip');
     if (this.starting && !this.agent.running) { this.starting.stopped = true; this.starting.quit?.abort(); }
     if (!this.agent.running) { this.clear(); return this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
@@ -254,7 +284,7 @@ export class Pilot {
     if (on) this.prepare();
     void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
   }
-  setTyping(on: boolean): void { this.typing = on; }
+  setTyping(on: boolean): void { this.typing = on; if (on) this.answerSoon(false); }
   clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
 
   /** Words as they come. How long to wait for more depends on what was said, not on a fixed pause. */
@@ -262,6 +292,10 @@ export class Pilot {
     if (!this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; }
     const all = `${this.unfinished} ${text}`.trim();
+    // Two seconds are short: "stop" counts as soon as it is heard, not when the sentence has ended.
+    if (this.settleSoon && /\b(?:stop|no|nope|wait|don['’]?t|do not|cancel|hold on|never ?mind)\b/i.test(all)) {
+      this.unfinished = ''; this.began = 0; this.set({ heard: '' }); void this.helper.call('speech_next').catch(() => {}); return this.answerSoon(false);
+    }
     this.began ||= Date.now();
     this.set({ heard: understand(all, this.store.settings.words) });
     if (final) this.unfinished = all;   // after this the text starts again from nothing
@@ -283,9 +317,9 @@ export class Pilot {
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
-    if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
+    if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
     if (onlySwearing(said)) return;
-    const waiting = this.settleApproval || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
+    const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
     if (!waiting && !busy && !this.quick(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
@@ -325,6 +359,11 @@ export class Pilot {
     if (this.writing && this.state.mode === 'work' && Date.now() - this.startedAt > 700 && !(e.kind === 'key' && this.bar.isFocused())) {
       const p = toDip(e.x, e.y), b = this.bar.getBounds();
       if (p.x < b.x - 20 || p.x > b.x + b.width + 20 || p.y < b.y - 40 || p.y > b.y + 170) { this.writing.abort(); this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
+      return;
+    }
+    if (this.settleSoon) {
+      const p = toDip(e.x, e.y), b = this.bar.getBounds(), over = p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+      if (e.kind === 'key' ? !this.bar.isFocused() : !over) this.answerSoon(false);
       return;
     }
     if (!this.agent.running || this.agent.paused || this.state.mode !== 'work' || Date.now() - this.startedAt < 700) return;
@@ -436,14 +475,9 @@ export class Pilot {
     } catch { return false; }
   }
 
-  // STAND-INS for sending by itself, until the real ones are merged. Then: delete these two, import simpleMessage from
-  // core/safety.ts, keep the real `soon`, and read `autoSend` from the settings without the cast in `maySend`.
-  private simpleMessage(_text: string, _task: string, _place: string): boolean { return false; }
-  private async soon(_m: { text: string; where: string }, _signal: AbortSignal): Promise<boolean> { return false; }
-  // END OF STAND-INS
   /** The only way to a yes for a message: by itself after a moment when they chose that and it is a simple one, otherwise by asking. */
-  private async maySend(text: string, where: string, task: string, place: string, signal: AbortSignal): Promise<boolean> {
-    if ((this.store.settings as { autoSend?: boolean }).autoSend === true && this.simpleMessage(text, task, place)) return this.soon({ text, where }, signal);
+  private async maySend(text: string, where: string, task: string, place: Place, signal: AbortSignal): Promise<boolean> {
+    if (this.store.settings.autoSend && !wantsAsking(this.store.settings.instructions) && simpleMessage(text, task, place)) return this.soon({ text, where }, signal);
     const mine = this.person().approve({ guard: 'send', title: guardNames.send, detail: `To ${where}`, preview: text }, signal), settle = this.settleApproval;
     const { yes } = await mine; if (this.settleApproval === settle) this.settleApproval = null;
     return yes && !signal.aborted;
@@ -487,7 +521,7 @@ export class Pilot {
     for (let i = 0; i < 5 && !over() && here(now) && !holds(now, m.app, m.text); i++) { await sleep(80); now = await see(); }
     if (over()) return rest();
     if (!here(now) || !holds(now, m.app, m.text)) return left('I can’t see the exact words in the box, so please check them.');
-    const yes = await this.maySend(m.text, where, words, `${at.app} ${at.window}`, quit.signal);
+    const yes = await this.maySend(m.text, where, words, { app: at.app, window: at.window, field: box.name, ...(isTerminal(at.app) ? { shows: box.value } : {}) }, quit.signal);
     if (over()) return rest(); if (!yes) return left('It’s still in the box.');
     this.set({ mode: 'work', approval: null, status: 'Sending' });
     // The bar gives the keyboard back first, so what is checked is what gets the Return.
@@ -807,7 +841,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, autoSend: s.autoSend, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});
@@ -827,6 +861,7 @@ export class Pilot {
       status: (status) => this.set({ status }),
       saying: (reply) => { if (!(this.aloud ? mayBeNothing(reply) : /^\W*NOTH/.test(reply))) this.set({ reply }); },
       approve: (approval, signal) => new Promise((done) => { this.settleApproval = done; signal.addEventListener('abort', () => done({ yes: false, words: '' }), { once: true }); this.set({ mode: 'approve', approval }); }),
+      soon: (m, signal) => this.soon(m, signal),
       ask: (question, choices, signal) => new Promise((done) => { if (this.aloud && !this.agent.hands && noRequest(question)) { this.hushed = true; done(''); return this.agent.stop(); } this.settleQuestion = done; signal.addEventListener('abort', () => done(''), { once: true }); this.set({ mode: 'ask', question, choices }); }),
       own: (tool, args) => this.own(tool, args),
       keepGoing: (steps, signal) => new Promise((done) => {

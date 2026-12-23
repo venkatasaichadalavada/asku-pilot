@@ -5,7 +5,7 @@ import { posterScript, readArt, readPoster } from './poster.ts';
 import { bookOf, inSheet, missing, newEntry, rowPlan } from './sheet.ts';
 import { newestCode, withoutCode } from './codes.ts';
 import { against, siteName } from './orders.ts';
-import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
+import { assistantBox, guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem, sendsWords, simpleMessage, wantsAsking } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
 import { sheetHelp, smallTools } from './small.ts';
 import { asks, noRequest } from './speech.ts';
@@ -40,6 +40,8 @@ export interface Person {
   status(text: string): void;
   saying(text: string): void;
   approve(a: Approval, signal: AbortSignal): Promise<{ yes: boolean; words: string }>;
+  /** Shows a simple message for a moment before it goes out by itself. False when they stopped it. */
+  soon?(m: { text: string; where: string }, signal: AbortSignal): Promise<boolean>;
   ask(question: string, choices: string[], signal: AbortSignal): Promise<string>;
   draw(marks: Mark[], color: string | undefined): void;
   remember(fact: string): void;
@@ -48,7 +50,7 @@ export interface Person {
 own?(tool: string, args: Record<string, unknown>): Promise<string | { text: string; image?: Snapshot['image'] } | null>;
 }
 
-export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; /** Said out loud, so it may not have been meant for Asku. */ heard?: boolean; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
+export interface Rules { askFor: Record<Guard, boolean>; /** Simple messages in the person's own words go out by themselves. */ autoSend?: boolean; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; /** Said out loud, so it may not have been meant for Asku. */ heard?: boolean; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
 
 export interface Outcome {
   outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
@@ -69,8 +71,14 @@ export class Agent {
   private stopper: AbortController | null = null;
   private added: string[] = [];
   private held: { wait: Promise<void>; go: () => void } | null = null;
-  private pass: { guard: Guard; until: number } | null = null;
+  private pass: { guard: Guard; until: number; /** Holds only for this very text. */ text?: string } | null = null;
   private drafting = false;
+  /** What he typed since the last Return, and where. Null once anything else may have changed it. */
+  private draft: { text: string; app: string } | null = null;
+  /** They said something more during this task, so nothing goes out without a yes. */
+  private talked = false;
+  /** What he says when they stopped a message from going out. The task ends there. */
+  private halted = '';
   private numbers = new Map<string, number>();
   private last: { task: string; reply: string } | null = null;
   private was: { turns: Turn[]; last: { task: string; reply: string } | null } | null = null;
@@ -90,7 +98,7 @@ export class Agent {
   stop(): void { this.stopper?.abort(new Error('stopped')); this.resume(); }
 
   /** Something said or typed while the task is running. It is read before the next step. */
-  add(words: string): void { this.added.push(words); this.resume(); }
+  add(words: string): void { this.talked = true; this.added.push(words); this.resume(); }
 
   /** The person took the mouse or keyboard: nothing more happens until they hand it back. */
   pause(): void {
@@ -134,7 +142,7 @@ export class Agent {
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
     this.was = { turns: this.turns.slice(), last: this.last };
-    this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
+    this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = this.talked = false; this.draft = null; this.halted = ''; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -196,12 +204,16 @@ export class Agent {
         let acted = false;
         for (const call of reply.calls) {
           await this.gate(signal);
+          if (this.halted) { results.push({ id: call.id, name: call.name, text: 'Not done: they stopped the message.' }); continue; }
           const r = await this.use(call, { space, shot, rules, signal, steps });
           acted ||= r.acted;
           results.push({ id: call.id, name: call.name, text: r.text });
         }
         const gone = lost(task, shot.elements, reply.calls.map((x) => x.args)); if (gone && results[0]) results[0].text += ` That did not work: “${gone}” was in the sheet and is not in what you wrote. Write it where they want it.`;
         puzzled = !rules.small && results.some((x) => / did not work: /.test(x.text));
+        // Stopped with words, such as "make it shorter": those go on. Stopped without: the draft stays and that is all.
+        if (this.halted && this.added.length) this.halted = this.leftAlone = '';
+        if (this.halted) { this.last = { task, reply: this.halted }; this.turns.push({ role: 'results', results }); return end('done', this.halted); }
         if (rules.small && this.leftAlone && !this.added.length) { this.last = { task, reply: this.leftAlone }; this.turns.push({ role: 'results', results }); return end('done', this.leftAlone); }
         // "Tell Mom I'm home": typing it is not sending it.
         const chat = rules.small && this.drafting && acted && wantsSent.test(task) && guardFor({ do: 'key', keys: 'enter' }, { app: shot.app, window: shot.window, drafting: true }) === 'send';
@@ -309,6 +321,14 @@ export class Agent {
       }
       case 'ask_approval': {
         const guard = guards.includes(a.kind as Guard) ? (a.kind as Guard) : 'send';
+        if (guard === 'send') {
+          const went = await this.byItself(c);
+          if (went) {
+            c.steps.push({ text: went === 'send' ? 'Showed it before sending' : 'Left it unsent', ms: Date.now() - t });
+            if (went === 'send') this.pass = { guard, until: Date.now() + 30_000, text: this.draft!.text };
+            return { text: went === 'send' ? 'Yes. Send it now, exactly as it is.' : 'They stopped it. Leave the draft as it is and finish.', acted: false };
+          }
+        }
         const r = await this.approve({ guard, title: String(a.title || guardNames[guard]), detail: String(a.detail ?? ''), preview: String(a.preview ?? '') }, c.signal);
         c.steps.push({ text: r.yes ? 'You said yes' : 'You said no', ms: Date.now() - t });
         return { text: r.yes ? 'Yes. Do it now.' : `No.${r.words ? ` They said: "${r.words}"` : ' Leave it as it is and finish.'}`, acted: false };
@@ -326,7 +346,7 @@ export class Agent {
         this.pass = null;
         if (!r.yes) return stop('They said no. Leave the code to them.');
         await this.gate(c.signal);
-        this.code = { is: found.code, until: Date.now() + 60_000 };
+        this.draft = null; this.code = { is: found.code, until: Date.now() + 60_000 };
         // The page may have been drawn again while the code was on its way.
         const now = (await this.see(false)).elements, still = now.find((e) => e.id === field.id) ?? now.find((e) => e.role === field.role && e.name === field.name);
         try { await this.computer.type(found.code, still?.handle ?? field.handle ?? field.id); } catch (e) { this.code = null; return stop(`It could not be typed: ${e instanceof Error ? e.message : e} Ask them to type it.`); }
@@ -366,7 +386,7 @@ export class Agent {
           this.trusted.add(app);
         }
         this.person.status(say.replace(/[.…]+$/, ''));
-        const said = await this.inside(app, code);
+        this.draft = null; const said = await this.inside(app, code);
         c.steps.push({ text: say, ms: Date.now() - t });
         return { text: said, acted: true };
       }
@@ -393,16 +413,60 @@ export class Agent {
     return r;
   }
 
+  /** The box still holds his draft and nothing more, in the app where he typed it. Returns where that is. */
+  private async inPlace(c: { rules: Rules }): Promise<{ shot: Snapshot; box?: ScreenElement; shows: string } | null> {
+    const shot = await this.see(false), d = this.draft, squeeze = (t: string) => t.replace(/[\s\u200b│|]+/g, '');
+    if (!d || shot.app !== d.app || isBlockedApp(shot.app, c.rules.blockedApps) || against(c.rules.instructions ?? '', shot.app)) return null;
+    const box = shot.elements.find((e) => e.focused && ['textfield', 'textarea', 'other'].includes(e.role)), has = squeeze(box?.value ?? '');
+    // A terminal shows its whole page there, so the draft only has to be in it. Some apps say nothing about their box.
+    const whole = has === squeeze(d.text), terminal = (box?.value ?? '').includes('\n') && has.includes(squeeze(d.text)) && assistantBox(shot);
+    return !has || whole || terminal ? { shot, box, shows: terminal ? box!.value : '' } : null;
+  }
+  /** A simple message goes out by itself when they turned that on: shown for two seconds, then sent. Null means: ask. */
+  private async byItself(c: { rules: Rules; signal: AbortSignal }): Promise<'send' | 'stop' | null> {
+    const r = c.rules, d = this.draft;
+    if (!r.autoSend || !r.askFor.send || !this.person.soon || !d || this.talked || wantsAsking(r.instructions ?? '')) return null;
+    const now = await this.inPlace(c); if (!now) return null;
+    const { app, window, pid } = now.shot, field = now.box?.name ?? '';
+    // The app's own notes to the model stand at the end, in brackets. They are not the person's words.
+    if (!simpleMessage(d.text, this.task.replace(/\n\n\([\s\S]*$/, ''), { app, window, field, shows: now.shows })) return null;
+    const to = /\b(?:message(?: to)?|reply to)\s+(\p{L}.{0,40})$/iu.exec(field)?.[1], name = app.replace(/^\u200e/, '');
+    const go = await this.person.soon({ text: d.text.trim(), where: to ? `To ${to} in ${name}` : !window || window.replace(/^\u200e/, '') === name ? name : `${name}, ${window}`.slice(0, 120) }, c.signal);
+    c.signal.throwIfAborted();
+    // Titles count unread messages and turn little wheels, so only their words are compared.
+    const plain = (t: string) => t.replace(/[^\p{L}]+/gu, ' ').trim(), after = go ? await this.inPlace(c) : null;
+    if (go && !this.talked && after && after.shot.pid === pid && plain(after.shot.window) === plain(window) && (after.box?.name ?? '') === field) return 'send';
+    this.halted = this.leftAlone = go ? '**I didn’t send it.** The window changed, so the draft is still where I typed it.' : '**I didn’t send it.** The draft is still there, so you can change it or send it yourself.';
+    return 'stop';
+  }
+
   /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
   private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
-    const guard = guardFor(step, { app: c.shot.app, window: c.shot.window, element, drafting: this.drafting });
+    const auto = !!c.rules.autoSend && c.rules.askFor.send;
+    // Return in an assistant's box sends as well. With the setting on, it goes the same way as in a chat.
+    const enters = step.do === 'key' ? /^(?:(?:cmd|ctrl)\+)?(?:enter|return)$/i.test(step.keys ?? '') : (step.do === 'type' || step.do === 'fill') && (step.enter === true || /\n/.test(step.text ?? ''));
+    const guard = guardFor(step, { app: c.shot.app, window: c.shot.window, element, drafting: this.drafting }) ?? (auto && enters && this.drafting && assistantBox(c.shot) ? 'send' : null);
     if (guard === 'send' && c.rules.small && !asksToSend(this.task, element?.name ?? '')) { this.leftAlone = `**It’s filled in.** I haven’t pressed “${element?.name || 'Send'}”. Say so when you want that.`; throw new StepProblem('They did not ask for that. Stop here.'); }
     if (!guard || !(c.rules.askFor[guard] || guard === 'pay')) return;
-    if (this.pass?.guard === guard && Date.now() < this.pass.until) { this.pass = null; return; }
+    // Words that are already in the box, and a press that sends them and does nothing else.
+    const sends = guard === 'send' && (element ? sendsWords(element.name) : step.do === 'key' || step.enter === true);
+    const pass = this.pass; if (pass?.guard === guard) this.pass = null;
+    if (pass?.guard === guard && Date.now() < pass.until && (pass.text === undefined || (sends && !this.talked && this.draft?.text === pass.text && await this.inPlace(c)))) return;
+    if (sends) {
+      const went = await this.byItself(c);
+      if (went === 'send') return;
+      if (went) throw new StepProblem('they stopped it. Leave the draft where it is.');
+    }
     const what = element?.name ? `Press “${element.name}” in ${c.shot.app}` : step.do === 'key' ? `Press ${step.keys} in ${c.shot.app}` : `Do this in ${c.shot.app}`;
     const r = await this.approve({ guard, title: guardNames[guard], detail: what, preview: step.do === 'type' ? step.text ?? '' : '' }, c.signal);
     this.pass = null;
     if (!r.yes) throw new StepProblem(`the person said no.${r.words ? ` They said: "${r.words}"` : ''} Leave it as it is.`);
+  }
+
+  /** Keeps what is in the box now. Typing goes on from what he wrote before, filling takes its place. */
+  private typed(text: string, field: string, app: string, whole: boolean): void {
+    const on = !/^search\b/i.test(field), before = this.drafting && !whole ? this.draft : { text: '', app };   // a word in a search box is not a draft
+    this.drafting = on; this.draft = on && before?.app === app ? { text: before.text + text, app } : null;
   }
 
   private async step(step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
@@ -428,7 +492,7 @@ export class Agent {
           if (/\n/.test(step.text ?? '')) await this.check({ do: 'type', text: step.text }, undefined, c);
           // The words go in before the yes, so the person approves what is really there.
           await pc.type(step.text ?? '', target?.id);
-          this.drafting = !/^search\b/i.test(target?.name ?? '');   // a word in a search box is not a draft
+          this.typed(step.text ?? '', target?.name ?? '', c.shot.app, false);
           if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
           return;
         }
@@ -437,6 +501,7 @@ export class Agent {
         await this.check(step, target, c);
         await this.gate(c.signal);
         await pc.click({ ...(target.id !== undefined ? { element: target.id } : { x: target.at[0], y: target.at[1] }), button: step.do === 'right_click' ? 'right' : 'left', count: step.do === 'double_click' ? 2 : 1 });
+        if (target.role !== 'textfield' && target.role !== 'textarea') this.draft = null;   // it may have sent it, or put a file beside it
         await sleep(target.role === 'textfield' || target.role === 'textarea' ? 40 : 170, c.signal);
         return;
       }
@@ -448,13 +513,14 @@ export class Agent {
         await this.check(step, undefined, c);
         await pc.key(step.keys!);
         if (/enter|return/i.test(step.keys!)) this.drafting = false;
+        this.draft = null;   // a key can paste, delete or go somewhere else
         await sleep(/enter|return|cmd|ctrl|win/i.test(step.keys!) ? 160 : 30, c.signal);
         return;
       }
       case 'drag': {
         const from = await this.target(step, c), to = c.space.toScreen(step.to_x!, step.to_y!);
         if (!from?.at) throw new StepProblem('nothing to drag there.');
-        await pc.point(...from.at); await pc.drag(from.at, to); await sleep(120, c.signal);
+        await pc.point(...from.at); await pc.drag(from.at, to); this.draft = null; await sleep(120, c.signal);
         return;
       }
       case 'scroll': {
@@ -489,7 +555,7 @@ export class Agent {
 
   /** Writes values into a spreadsheet by going to the first cell and moving on with Tab and Return, as a person would. */
   private async cells(step: Step, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
-    const pc = this.computer, place = `${c.shot.app} ${c.shot.window}`, sheets = /google sheets/i.test(c.shot.window);
+    this.draft = null; const pc = this.computer, place = `${c.shot.app} ${c.shot.window}`, sheets = /google sheets/i.test(c.shot.window);
     if (!sheets && !/\bexcel\b/i.test(place)) throw new StepProblem('cells works in Excel and Google Sheets, and neither is in front.');
     const rows = step.text!.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((r) => r.split('\t'));
     if (rows.some((r) => r.some(hasCardNumber))) throw new StepProblem('that looks like a card number. The person types those.');
@@ -576,7 +642,7 @@ export class Agent {
       let now = await again(); if (now && !now.value.trim()) { await sleep(200, c.signal); now = await again(); }
       if (now && !now.value.trim()) { await this.gate(c.signal); await pc.click({ element: now.handle ?? now.id, button: 'left', count: 1 }); await sleep(160, c.signal); await pc.key('cmd+a'); await pc.type(value); }
     }
-    this.drafting = !/^search\b/i.test(target?.name ?? '');   // a word in a search box is not a draft
+    this.typed(value, target.name, c.shot.app, true);
     if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
   }
 

@@ -34,8 +34,8 @@ export function guardFor(step: Step, at: Situation): Guard | null {
     return role === 'checkbox' || role === 'radio' ? (guard === 'system' ? guard : null) : guard;
   }
   const keys = step.do === 'key' ? (step.keys ?? '').toLowerCase().replace(/\s/g, '') : '', place = `${at.app} ${at.window}`;
-  const enters = keys === 'enter' || keys === 'return' || (step.do === 'type' && step.enter === true);
-  if (enters && messengers.test(place) && (at.drafting || step.do === 'type')) return 'send';
+  const enters = keys === 'enter' || keys === 'return' || ((step.do === 'type' || step.do === 'fill') && step.enter === true);
+  if (enters && messengers.test(place) && (at.drafting || step.do !== 'key')) return 'send';
   // A new line inside typed text is a Return too, and a Return sends in a chat app.
   if (step.do === 'type' && messengers.test(place) && /\n/.test(step.text ?? '')) return 'send';
   if (!keys) return null;
@@ -84,3 +84,125 @@ export function hasCardNumber(text: string): boolean {
 export const guardNames: Record<Guard, string> = {
   send: 'Send this?', delete: 'Delete this?', pay: 'Pay for this?', system: 'Change this setting?', install: 'Install this?',
 };
+
+// Sending by itself
+
+/** How long a simple message is shown before it goes out. */
+export const sendWait = 2000;
+/** Where a message would go: the app, its window, and what else is known about the box it stands in. */
+export interface Place { app: string; window: string; /** The name of the message box. */ field?: string; /** What a terminal shows. */ shows?: string }
+
+const chatApp = /^(?:messages|whatsapp(?: (?:beta|desktop|web))?|slack|(?:microsoft )?teams|discord|telegram(?: desktop| lite| web)?|signal|messenger|imessage|skype|line|wechat|google chat)$/i;
+const helperApp = /^(?:claude|chatgpt|codex|gemini|(?:microsoft )?copilot)$/i;
+const browserApp = /\b(?:safari|chrome|chromium|brave|firefox|edge|arc|opera|vivaldi|zen)\b/i;
+const terminalApp = /^(?:terminal|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|tabby|windows ?terminal|command prompt|cmd|(?:windows )?powershell|pwsh|console)\b/i;
+const publicPlace = /\b(?:twitter|linkedin|instagram|facebook|reddit|youtube|threads|tiktok|bluesky|mastodon|comments?|channel|broadcast|announcements?|community|everyone|status)\b|(?:^|[\s(])#\w/i;
+const plainName = (t: string) => t.replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/\.exe$/i, '').trim();
+/** "(3) WhatsApp", "Maya (DM) - Acme - Slack": the service is the first or the last part of the title. */
+const titleParts = (w: string) => plainName(w).split(/\s+[-|–—]\s+|\s*\|\s*/).map((p) => p.replace(/^\(\d+\+?\)\s*/, '').trim()).filter((p) => p && !browserApp.test(p));
+
+/** An assistant really runs in this terminal. A folder that only has its name does not count, and neither does a shell. */
+function assistantRuns(p: Place): boolean {
+  const w = plainName(p.window), parts = w.split(/\s+[-–—]\s+/);
+  if (/(?:^|[\s(\-–—])(?:zsh|bash|fish|sh|tcsh|ksh|nu|pwsh|powershell(?:\.exe)?|cmd(?:\.exe)?|vim?|nvim|nano|emacs|ssh|less|top|htop|python\d?|psql|mysql)(?=$|[\s)\-–—])/i.test(w)) return false;
+  // A shell's own prompt on the last line: whatever was there has ended.
+  if (/[%$#]\s/.test((p.shows ?? '').trimEnd().split('\n').at(-1) ?? '')) return false;
+  return /[✳✻✽✶✢·●]\s*claude code\b/i.test(w) || /^(?:claude code|codex cli)$/i.test(w) || /[◂◀]\s*(?:claude|codex)\b/i.test(w) || /\((?:claude|codex)\)$/i.test(w) || parts.slice(1).some((x) => /^(?:claude|codex)$/i.test(x.trim()));
+}
+/** A place where the words go to an assistant and to nobody else. */
+export function assistantBox(p: Place): boolean {
+  const app = plainName(p.app);
+  if (terminalApp.test(app)) return assistantRuns(p);
+  if (browserApp.test(app)) { const t = titleParts(p.window); return !mailApps.test(p.window) && [t[0], t.at(-1)].some((x) => helperApp.test(x ?? '')); }
+  return helperApp.test(app);
+}
+function privateChat(p: Place): boolean {
+  const app = plainName(p.app), t = titleParts(p.window), at = `${p.window} ${p.field ?? ''}`;
+  if (terminalApp.test(app) || mailApps.test(`${app} ${at}`) || publicPlace.test(at)) return false;
+  return browserApp.test(app) ? [t[0], t.at(-1)].some((x) => chatApp.test(x ?? '')) : chatApp.test(app);
+}
+
+const short: Record<string, string> = {
+  im: 'i am', ive: 'i have', ill: 'i will', its: 'it is', youre: 'you are', theyre: 'they are', thats: 'that is', whats: 'what is', lets: 'let us', cannot: 'can not', wont: 'will not', cant: 'can not', shant: 'shall not', aint: 'is not',
+  gonna: 'going to', wanna: 'want to', u: 'you', ur: 'your', r: 'are', pls: 'please', plz: 'please', thx: 'thanks', tmrw: 'tomorrow', tmr: 'tomorrow', abt: 'about', msg: 'message', teh: 'the', ok: 'okay',
+  zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12',
+};
+/** Words as they sound: no capitals or signs, and "I'm", "Im" and "I am" are the same. */
+const heardWords = (t: string) => t.toLowerCase().replace(/[’‘`]/g, "'").replace(/\b(\w+)n't\b/g, (_, w: string) => ({ ca: 'can', wo: 'will', sha: 'shall', ai: 'is' }[w] ?? w) + ' not')
+  .replace(/\b(it|that|he|she|what|who|where|there|here|how)'s\b/g, '$1 is').replace(/'(m|re|ve|ll|d)\b/g, (_, e: string) => ({ m: ' am', re: ' are', ve: ' have', ll: ' will', d: ' would' })[e]!)
+  .replace(/(\d)(?=[a-z])/g, '$1 ').split(/[\s\-–—/]+/).map((w) => w.replace(/[^\p{L}\p{M}\p{N}]/gu, '')).filter(Boolean)
+  .flatMap((w) => (Object.hasOwn(short, w) ? short[w]! : w).replace(/^(did|does|do|is|are|was|were|would|could|should|have|has|had)nt$/, '$1 not').split(' '));
+
+const weighty = (w: string) => /\d/.test(w) || /^(?:no|not|never|nobody|nothing|none|without)$/.test(w);
+/** The same word, or one with a slip in the spelling. Short words and words that turn the meaning around have to be exact. */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (weighty(a) || weighty(b) || a[0] !== b[0] || Math.min(a.length, b.length) < 5) return false;
+  const most = Math.min(a.length, b.length) >= 8 ? 2 : 1; if (Math.abs(a.length - b.length) > most) return false;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
+  }
+  return d[a.length]![b.length]! <= most;
+}
+/** Only small words may be put in or left out. */
+const little = (w: string) => (/^(?:a|an|the|to|and|that|is|are|am|of|so|just|please|then|well)$/.test(w) ? 1 : 99);
+const slip = (w: string) => (/^(?:um+|uh+|er+|ah+|hm+|mm+)$/.test(w) ? 0 : little(w));
+
+/** Every stretch of the request that says the same as the message, from its first word to the one after its last. */
+function spoken(text: string[], task: string[]): [from: number, to: number][] {
+  let row = Array.from({ length: task.length + 1 }, (_, j) => [0, j] as [number, number]);
+  for (const w of text) {
+    const next: [number, number][] = [[row[0]![0] + little(w), 0]];
+    for (let j = 1; j <= task.length; j++) {
+      const ways: [number, number][] = [[row[j]![0] + little(w), row[j]![1]], [next[j - 1]![0] + slip(task[j - 1]!), next[j - 1]![1]]];
+      if (sameWord(w, task[j - 1]!)) ways.push(row[j - 1]!);
+      next.push(ways.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] > a[1]) ? b : a)));
+    }
+    row = next;
+  }
+  const most = text.length < 4 ? 0 : Math.max(1, Math.floor(text.length / 6));
+  return row.flatMap(([cost, from], to) => (cost <= most && to > from ? [[from, to] as [number, number]] : []));
+}
+
+const sendWord = /^(?:send|sending|sent|tell|say|saying|says|message|text|ask|reply|replying|respond|answer|ping|dm|know|shoot|bhejo|bolo)$/, writeWord = /^(?:type|typing|write|writing|put|paste|enter)$/;
+const notYet = /\b(?:not|never|draft|review|later|schedule|tomorrow|tonight|when|after|until|before|yet|if|unless|first|show me|ask me|check with me)\b/;
+/** What stands around the message has to be the wish to send it, and nothing that was cut off the message itself. */
+function wantsItSent(head: string[], tail: string[], place: Place): boolean {
+  if (notYet.test(head.join(' ')) || notYet.test(tail.join(' '))) return false;
+  if (![...head, ...tail].some((w) => sendWord.test(w))) return false;
+  const last = head.findLastIndex((w) => sendWord.test(w) || writeWord.test(w)), to = head.slice(last + 1);
+  if (head.length && (last < 0 || to.some((w) => /^(?:i|we|you|it|he|she|they|and|but|or|because|so)$/.test(w)))) return false;
+  let rest = tail.join(' ').replace(/^(?:(?:please|now|thanks|okay) ?)+/, '');
+  if (!rest || /^(?:(?:and|then) )*(?:send|press|hit|submit|click)(?: (?:the|enter|return|send|button|now|please))*$/.test(rest)) return true;
+  if (/^(?:(?:and|then) )*(?:send|say|type|write|ask|tell|paste|put|message|text) (?:it|this|that)\b(?: \S+){0,8}$/.test(rest)) return true;
+  if (!/^(?:to|in|on|via|using|through|into)(?: \S+){1,6}$/.test(rest)) return false;
+  // "Send hello to Maya", or the name of the app. "I'll come on Friday" without its end is another message.
+  const names = heardWords(`${place.app} ${place.window}`).filter((w) => w.length > 2);
+  return rest.split(' ').slice(1).some((w) => names.includes(w)) || (rest.startsWith('to ') && last >= 0 && to.every((w) => /^(?:a|the|this|message|text|that)$/.test(w)));
+}
+
+/**
+ * Whether a message may go out by itself when the person turned that on. Their own words, short, in a private chat or an
+ * assistant's box, with nothing in it that would hurt if it were wrong. Everything else still waits for a yes.
+ */
+export function simpleMessage(text: string, task: string, place: Place): boolean {
+  const t = text.trim(), low = t.toLowerCase(), said = task.toLowerCase();
+  if (!t || t.length > 240 || t.split(/\r?\n/).length > 3 || !(privateChat(place) || assistantBox(place))) return false;
+  if (/^[!/#$]/.test(t) || /(?:^|\s)@(?:everyone|here|channel|all)\b/i.test(t)) return false;   // these are commands, or call a whole group
+  if (hasCardNumber(t) || /\d(?:[ .\-]?\d){3,}/.test(t) || /\b(?=\w*\d)(?=\w*[a-z])\w{6,}\b/i.test(t)) return false;
+  if (/[$₹€£¥]|\b(?:dollars?|rupees?|bucks|lakhs?|crores?|euros?|pounds|paise|cents|usd|inr|upi|rs\.?(?=\s*\d))\b/i.test(t) || /\d\s*k\b/i.test(t)) return false;
+  if (/\b(?:pass ?words?|pass ?codes?|pwd|pin|otp|cvv|cvc|ssn|aadhaa?r|ifsc|iban|api keys?|secret|token|(?:account|routing|card|pan|security|verification|one.?time|login|access) (?:numbers?|codes?|card))\b/i.test(t)) return false;
+  if ((low.match(/https?:\/\/\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b(?:\/\S*)?/g) ?? []).some((l) => !said.includes(l.replace(/[.,!?)]+$/, '')))) return false;
+  if ((t.match(/\p{Extended_Pictographic}/gu) ?? []).some((e) => !task.includes(e))) return false;
+  const words = heardWords(t), all = heardWords(task);
+  // Read out one by one, digits are a code too.
+  if (!words.length || words.some((_, i) => words.slice(i, i + 4).length === 4 && words.slice(i, i + 4).every((w) => /^\d+$/.test(w)))) return false;
+  return spoken(words, all).some(([from, to]) => wantsItSent(all.slice(0, from), all.slice(to), place));
+}
+
+/** Their own instructions want to be asked about messages, or want none sent. */
+export const wantsAsking = (instructions: string) => instructions.split(/[\n.;]+/).some((l) => /\b(?:ask|check|confirm|approv\w*|review|show|never|don['’]?t|do not|without|permission|wait)\b/i.test(l) && /\b(?:send\w*|messages?|text(?:s|ing)?|repl(?:y|ies|ying)|chats?|post\w*)\b/i.test(l));
+/** A button that sends the words in the box, and does nothing else. */
+export const sendsWords = (button: string) => /^(?:send|send (?:a )?(?:message|prompt|reply|text)|send now|reply|submit(?: prompt| message)?)$/i.test(button.replace(/\s*\([^)]*\)\s*$/, '').trim());
