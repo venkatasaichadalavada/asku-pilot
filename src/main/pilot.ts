@@ -967,7 +967,7 @@ export class Pilot {
       if (/^(?:spotify|music|tv|vlc|quicktime player|netflix|podcasts|deezer|tidal)$/i.test(shot.app.trim()) || siteInFront(shot) === 'netflix') return false;
       const what = clip.last ? wider(clip.what, before) : clip.what, searchedIt = (w: string) => tube && w.toLowerCase().includes(what.toLowerCase());
       let it = tube ? closest(what, results('youtube', shot.elements)) : null;
-      if (over() || !it && (tube ? control(clip.what, shot.elements) : !clip.last && onScreen(what, shot.elements))) return false;
+      if (over() || !it && (tube ? control(clip.what, shot.elements) : !clip.last && onScreen(what, shot.elements.filter((e) => e.role !== 'tab')))) return false;   // a tab where it was open once may be anywhere by now
       if (!it) {
         const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`; this.set({ status: 'Searching YouTube' });
         // The results of this very search may only be loading still.
@@ -1039,6 +1039,8 @@ export class Pilot {
       for (const until = Date.now() + 60_000; p?.ad && Date.now() < until; await sleep(400)) { check(); status('Waiting for the ad to end'); shot = await look(false); if (!still(shot)) check(); p = player(shot.elements, shot.display) ?? p; }
       if (p.ad) return finish('**An ad is still playing.** Ask me again when the video is on.', 'failed');
       check(); here = was = p.at; bar = p.bar ?? bar; ran = p.playing !== false; of ||= p.of;
+      // The next video may just be starting, and says how long it is a moment later.
+      for (const until = Date.now() + 3000; !of && Date.now() < until; await sleep(250)) { check(); shot = await look(false); const q = player(shot.elements, shot.display); if (q) { p = q; bar = q.bar ?? bar; of = q.of; here = was = q.at; } }
       if (!of && bar && hears()) {
         // The page doesn't say how long it is, but nine tenths of it is a place the slider does name.
         await press('9'); await sleep(350); shot = await look(false); const far = player(shot.elements, shot.display)?.at ?? 0; if (far > was + 1 || far > 3) of = far / 0.9; here = far; paused = true;
