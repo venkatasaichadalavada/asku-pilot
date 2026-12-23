@@ -1454,6 +1454,8 @@ namespace AskuPilot
 
         // ---- Snapshot
 
+        static readonly HashSet<IntPtr> awake = new HashSet<IntPtr>();
+
         public static object Snapshot(Params p)
         {
             List<string> hidden = p.Words("hideApps");
@@ -1491,7 +1493,22 @@ namespace AskuPilot
             Stopwatch scan = Stopwatch.StartNew();
             if (wantElements && window != IntPtr.Zero)
             {
-                foreach (Found f in new Scan(Apps.WithPopups(window), display).Collect(limit))
+                IEnumerable<Found> found = new Scan(Apps.WithPopups(window), display).Collect(limit);
+                // Chrome and apps built on it only start listing a page when first asked, and need a moment for it.
+                if (awake.Add(window) && Native.ClassOf(window).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal))
+                {
+                    List<Found> list = new List<Found>(found);
+                    while (list.Count < 12 && scan.ElapsedMilliseconds < 2500)
+                    {
+                        Thread.Sleep(250);
+                        List<Found> more = new List<Found>(new Scan(Apps.WithPopups(window), display).Collect(limit));
+                        bool settled = more.Count > 6 && more.Count == list.Count;
+                        list = more;
+                        if (settled) break;
+                    }
+                    found = list;
+                }
+                foreach (Found f in found)
                 {
                     int id = ++lastId;
                     known[id] = f;
