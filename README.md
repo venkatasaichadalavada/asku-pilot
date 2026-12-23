@@ -50,13 +50,11 @@ point at him.
 | **Windows** 10 or 11 with Intel or AMD, 64-bit | [**Download for Windows**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe) |
 | **Windows 11 on ARM**, such as Snapdragon X | [**Download for Windows on ARM**](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows-ARM.exe) |
 
-Asku Pilot is not registered with Apple or Microsoft yet, so the first time your computer asks if you trust it:
+- **Mac:** open the file, drag Asku Pilot to Applications and open it. Apple has checked it.
+- **Windows:** open the file. Asku Pilot is not registered with Microsoft yet, so on the blue message press **More info**,
+  then **Run anyway**. You only do this once.
 
-- **Mac:** drag Asku Pilot to Applications and open it. Press Done on the message, then go to System Settings, Privacy &
-  Security, and press **Open Anyway**.
-- **Windows:** on the blue message press **More info**, then **Run anyway**.
-
-Every download is built on GitHub from the code you see here, and [its checksum](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest)
+Every download is built from the code you see here, and [its checksum](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest)
 is next to it. You can also [build it yourself](#build-from-source).
 
 On first start Asku Pilot asks for what it needs. On a Mac that is Screen Recording (to see), Accessibility (to click

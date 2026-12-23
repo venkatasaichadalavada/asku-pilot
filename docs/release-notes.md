@@ -8,10 +8,8 @@
 
 **The first time you open it**
 
-Asku Pilot is new and is not registered with Apple or Microsoft yet, so your computer asks if you trust it.
+- **Mac:** open the file, drag Asku Pilot to Applications and open it. Apple has checked it.
+- **Windows:** open the file. Asku Pilot is not registered with Microsoft yet, so on the blue message press **More info**,
+  then **Run anyway**. You only do this once.
 
-- **Mac:** open the file and drag Asku Pilot to Applications. Open it, press Done on the message, then go to System Settings,
-  Privacy & Security, and press **Open Anyway**.
-- **Windows:** open the file. On the blue message press **More info**, then **Run anyway**.
-
-You only do this once. `SHA256SUMS.txt` lets you check that a download is the file built here from the public code.
+`SHA256SUMS.txt` lets you check that a download is the file built here from the public code.
