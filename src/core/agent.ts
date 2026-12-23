@@ -504,7 +504,7 @@ export class Agent {
     // Letters sent to the window alone can miss its box, so they go to the box itself.
     const box = sheets ? undefined : (await pc.look({ image: false })).elements.find((e) => e.role === 'textfield' && /^reference/i.test(e.name.trim()));
     // Without that window, the place would be typed over whatever is in the chosen cell.
-    if (!opened && !box && /\bexcel\b/i.test(c.shot.app)) throw new StepProblem('Excel did not open its Go To window, so nothing was written. Try once more.');
+    if (!opened && !box && process.platform === 'darwin' && /\bexcel\b/i.test(c.shot.app)) throw new StepProblem('Excel did not open its Go To window, so nothing was written. Try once more.');
     await pc.type(step.name!.split(':')[0]!.toUpperCase(), box?.id); await pc.key('enter');
     // Back in the same sheet, or Excel is showing a message about the place. Nothing may be typed into that.
     if (sheets) await sleep(220, c.signal); else if (!(await until((w) => w === book, 1500))) { await pc.key('enter'); await sleep(250, c.signal); await pc.key('esc'); throw new StepProblem(`Excel did not go to ${step.name}. Check the cell's name and try once more.`); }
