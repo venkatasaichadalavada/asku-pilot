@@ -79,7 +79,7 @@ export function at(words: string): number | null {
   const v = count(said[1] ?? '0') * 3600 + count(said[2] ?? '0') * 60 + count(said[3] ?? '0'); return Number.isFinite(v) ? v : null;
 }
 /** "The next one", "not that one": the next best place of the same search. */
-export const another = (words: string): boolean => /^(?:(?:no|nope|not?|wrong)[, ]+)?(?:not (?:that|this)(?: (?:one|part|scene|moment|fight))?|(?:that's|that is|it's|this is) (?:not (?:it|that|the one|the (?:right )?(?:part|scene|one))|(?:the )?wrong(?: (?:one|part|scene))?)|wrong (?:one|part|scene|moment)|(?:(?:go to|show(?: me)?|try|play|find|skip to|jump to) )?(?:the )?(?:next|other|another)(?: (?:one|part|scene|moment|place|match|time))|(?:keep|continue) looking|look (?:further|again)|find (?:it )?another(?: one)?)$/.test(core(words).replace(/^no /, 'no ').trim());
+export const another = (words: string): boolean => /^(?:(?:no|nope|not?|wrong)[, ]+)?(?:not (?:that|this)(?: (?:one|part|scene|moment|fight))?|(?:that'?s|that is|it'?s|this is) (?:not (?:it|that|the one|the (?:right )?(?:part|scene|one))|(?:the )?wrong(?: (?:one|part|scene))?)|wrong (?:one|part|scene|moment)|(?:(?:go to|show(?: me)?|try|play|find|skip to|jump to) )?(?:the )?(?:next|other|another)(?: (?:one|part|scene|moment|place|match|time))|(?:keep|continue) looking|look (?:further|again)|find (?:it )?another(?: one)?)$/.test(core(words).replace(/^no /, 'no ').trim());
 
 // The player
 

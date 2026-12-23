@@ -86,6 +86,8 @@ export function watchRequest(words: string, now: Date): Watch | null {
   if (/^(?:(?:please|can you|could you|asku)[, ]+)*check for (?:(?:any|new|mac|macos|windows|software|system) )*updates?(?: please)?[.!?]*$/i.test(words.trim())) return null;
   let t = tidy(words); const at = now.getTime();
   if (!opener.test(t) || /\bautomations?\b/i.test(t)) return null;
+  // Looking after somebody is not looking at a page.
+  if (/\b(?:baby|babies|kids?|child(?:ren)?|toddler|dog|cat|puppy|oven|stove|weather outside|house|car)\b/i.test(t) && /^keep (?:an )?eyes? /i.test(t)) return null;
   const g = gap.exec(t); let every = 0;
   if (g) { const n = g[1] ? small[g[1].toLowerCase()] ?? Number(g[1]) : 1; every = Math.max(1, Math.min(1440, Math.round(n * (/^h/i.test(g[2]!) ? 60 : /^s/i.test(g[2]!) ? 1 / 60 : 1)))); t = t.replace(g[0], ' ').trim(); }
   const stop = readStop(t, now); if (stop) t = t.replace(stop.text, ' ');
@@ -115,7 +117,7 @@ export function watchRequest(words: string, now: Date): Watch | null {
     if (!till) return null;
   }
   // No condition: it goes on until the time they gave.
-  if (/^(?:watch|look|monitor|check|follow|track)\b.* for (?:any )?(?:changes?|updates?)\b/i.test(t) || (going && /\b(?:any )?changes?$/i.test(before))) return made({ what: thing.replace(/ ?(?:for |about )?(?:any )?(?:changes?|updates?)$/i, '') || 'this page', kind: 'change', of: about(t), until: `${called(about(t), 'the page')} changes` });
+  if (/^(?:watch|look|monitor|check|follow|track)\b.* for (?:any )?(?:changes?|updates?)\b/i.test(t) && !(/^(?:check|look) for\b/i.test(t) && !going && !stop && !wants) || (going && /\b(?:any )?changes?$/i.test(before))) return made({ what: thing.replace(/ ?(?:for |about )?(?:any )?(?:changes?|updates?)$/i, '') || 'this page', kind: 'change', of: about(t), until: `${called(about(t), 'the page')} changes` });
   if (!(kept || (every && (stop || every < 5)) || (stop && /^(?:check|refresh|reload|monitor|track)\b/i.test(t)))) return null;
   if (!thing && /^(?:refresh|reload)/i.test(kept?.[1] ?? kept?.[2] ?? t)) return made({ what: 'this page', kind: 'change', until: 'the page changes', again: true });
   if (!thing || (kept && !stop && !every && !pageWork.test(kept[1] ?? kept[2] ?? 'watch')) || (/watch/i.test(kept?.[0] ?? t) && /\b(?:video|movie|film|show|series|episode|tv)\b/i.test(thing))) return null;
@@ -141,7 +143,7 @@ function condition(clause: string, till: boolean, going: boolean, sure: boolean)
   if (here && of && !n && /\b(?:drops?|falls?|(?:goes?|comes?|gets?) down|decreases?|reduces?)$/i.test(clause)) return { kind: 'change', of, compare: 'atMost', goal: 'lower', until: `${name} goes down` };
   if (here && of && !n && /\b(?:rises?|(?:goes?|gets?) up|increases?)$/i.test(clause)) return { kind: 'change', of, goal: 'higher', until: `${name} goes up` };
   if (/\bresults?\b.*\b(?:out|announced|declared|published|released|up|available)$/i.test(clause) || (sure && /\b(?:is|are|comes?|gets?) (?:out|announced|declared|published|released|posted)$|\bnew \w+/i.test(clause))) return { kind: 'change', until: 'something new is on the page' };
-  const state = /\b(back in stock|in stock|sold out|out of stock|available|on sale|live|delivered|shipped|out for delivery|landed)$/i.exec(clause.replace(/ (?:again|now)$/i, ''))?.[1]?.toLowerCase().replace(/^back /, '');
+  const state = /\b(back in stock|in stock|sold out|out of stock|available|on sale|live|delivered|shipped|out for delivery|landed)$/i.exec(clause.replace(/ (?:on|at|in) (?:this|the|that) (?:web ?)?(?:page|site|website)$/i, '').replace(/ (?:again|now)$/i, ''))?.[1]?.toLowerCase().replace(/^back /, '');
   const tickets = /\b(tickets?|seats?|slots?|appointments?)\b/i.exec(clause)?.[1]?.toLowerCase();
   if (state && here && !/\bnot\b|n't\b/i.test(clause)) return { kind: 'text', goal: state, said: state, of: tickets ? plural(tickets) : '', until: tickets ? `${plural(tickets)} are ${state}` : `it is ${state}` };
   const free = till && going && /\b(?:is|are|it's|becomes?|turns?) ((?!not\b|done|finished|over|loaded|complete|dark|cold|hot|late|time)[a-z][a-z ]{2,40})$/i.exec(clause)?.[1]?.toLowerCase();

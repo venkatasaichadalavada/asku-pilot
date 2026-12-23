@@ -11,6 +11,8 @@ export function piece(words: string): string | null {
   const m = new RegExp(`^(?:write|draft|compose|make|create|type|give|jot down)(?: up)?(?: me| us)? (?:(?:a|an|the|my|our|some)(?: \\w+){0,4}? )?(${kinds})s?\\b(.*)$`, 'i').exec(s); if (!m) return null;
   // Somewhere else, or about something they are looking at: that needs eyes.
   if (/\b(?:in|into|on|to) (?:the |my |a new )?(?:excel|sheet|spreadsheet|word|notes|gmail|mail|slack|whatsapp|messages|photoshop|powerpoint|slides?|canva|browser|brave|chrome|safari|new (?:document|page|file|note))\b|\b(?:this|that|these|those|above|below|selected|screen|it)\b|\bsend\b/i.test(s)) return null;
+  // "Make the letters bigger" changes something that is there, and only this computer knows what is in "my downloads".
+  if (/^(?:make|create|type|give)\b/i.test(s) && /^s?,? (?:(?:a (?:bit|little)|much|look|more|less) )*(?:bigger|smaller|larger|shorter|longer|bold(?:er)?|better|italic|darker|lighter|public|private|visible|disappear)\b/i.test(m[2]!) || /\bmy (?:\w+ )?(?:downloads?|files?|folders?|documents|desktop|inbox|e-?mails?|calendar|photos|contacts|computer|mac|laptop|apps|tabs)\b/i.test(m[2]!)) return null;
   return m[1]!.toLowerCase();
 }
 /** "Open Word, make a new document and write a letter": the app, and what to write there. */

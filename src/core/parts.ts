@@ -44,6 +44,7 @@ const inside = (s: string) => polished(s.replace(re(`^(?:open|launch|start|go to
 function meets(left: string, right: string): boolean {
   const l = polished(left), r = polished(right);
   if (!begins.test(l) || !begins.test(r) || leans.test(r)) return false;
+  if (/^quit \w+ing$/i.test(l)) return false;
   // "Copy and paste", "open and close": two verbs without anything between them are one expression.
   if (/^\S+$/.test(l) && !/^(?:minimi[sz]e|maximi[sz]e|mute|unmute|pause|play|stop|save|undo|redo|refresh|reload|fullscreen)$/i.test(l)) return false;
   // An app and what is made in it are one job: the page has to be there before the first word.

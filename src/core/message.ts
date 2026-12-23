@@ -1,5 +1,6 @@
 /** "Send this in Claude Code: fix the login bug" and "message Maya on WhatsApp that I'm late": who gets it and the words, read without a model. */
 import { twoThings } from './sites.ts';
+import { repaired } from './words.ts';
 
 export interface Message { app: string; /** The person, or null for the box that is open. */ to: string | null; text: string }
 
@@ -45,7 +46,7 @@ function said(raw: string, o: { exact?: boolean; told?: boolean; person?: boolea
 
 /** One message for one place, said in one go. Null for everything a model should read. */
 export function message(words: string, apps: string[]): Message | null {
-  const s = words.trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/^(?:(?:hey|hi|ok(?:ay)?|asku|now|please|can you|could you|will you|would you|just|i want you to|quickly)[, ]+)+/i, '');
+  const s = repaired(words).trim().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/^(?:(?:hey|hi|ok(?:ay)?|asku|now|please|can you|could you|will you|would you|just|i want you to|quickly)[, ]+)+/i, '');
   const re = (p: string) => new RegExp(p, 'iu').exec(s);
   const box = (app: string, raw: string, exact: boolean, sends: boolean, told = false): Message | null => {
     const here = appHere(app, apps), person = app.toLowerCase() in people, sent = sentToo.test(raw); if (!here || (!sends && !sent)) return null;
