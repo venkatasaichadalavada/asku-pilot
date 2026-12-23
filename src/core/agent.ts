@@ -69,6 +69,7 @@ export class Agent {
   private speaker: Provider | null = null;
   private readonly trusted = new Set<string>();
   private task = '';
+  private known = '';
   /** Said no to, or left alone because nobody asked for it. A small model stops there instead of going around it. */
   private leftAlone = '';
 
@@ -114,7 +115,7 @@ export class Agent {
     const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
-    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.leftAlone = '';
+    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -348,7 +349,7 @@ export class Agent {
         // Typing "into" a button would press it first. The words belong wherever the keyboard already is.
         if (step.do === 'type' && target && ['button', 'menu', 'menuitem', 'checkbox', 'radio', 'tab', 'link', 'row'].includes(target.role)) target = undefined;
         if (step.do === 'type') {
-          if (c.rules.small && target) { const no = misfit(target.name, step.text ?? '', this.task); if (no) throw new StepProblem(no); }
+          if (c.rules.small && target) { const no = misfit(target.name, step.text ?? '', this.task) ?? invented(target.name, step.text ?? '', this.known); if (no) throw new StepProblem(no); }
           if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
           if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
           if (target?.at) await pc.point(...target.at);
@@ -356,7 +357,7 @@ export class Agent {
           if (/\n/.test(step.text ?? '')) await this.check({ do: 'type', text: step.text }, undefined, c);
           // The words go in before the yes, so the person approves what is really there.
           await pc.type(step.text ?? '', target?.id);
-          this.drafting = true;
+          this.drafting = !/^search\b/i.test(target?.name ?? '');   // a word in a search box is not a draft
           if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
           return;
         }
@@ -420,7 +421,7 @@ export class Agent {
     if (hasCardNumber(value)) throw new StepProblem('that looks like a card number. The person types those.');
     if (['button', 'link', 'menu', 'menuitem', 'tab', 'image', 'text'].includes(target.role)) throw new StepProblem(`“${label}” is not a field. Use click for it.`);
     if (/\n/.test(value)) await this.check({ do: 'type', text: value }, undefined, c);
-    if (c.rules.small) { const no = misfit(label, value, this.task); if (no) throw new StepProblem(no); }
+    if (c.rules.small) { const no = misfit(label, value, this.task) ?? invented(label, value, this.known); if (no) throw new StepProblem(no); }
     const press = () => pc.click({ ...(target.id !== undefined ? { element: target.id } : { x: target.at![0], y: target.at![1] }), button: 'left', count: 1 });
     // The same control after something changed: by its number, or by its name when the page was drawn again.
     const again = async () => { const s = await this.see(false); c.shot = s; return s.elements.find((e) => e.handle === target.id || (step.id !== undefined && e.id === step.id && e.role === target.role)) ?? s.elements.find((e) => e.role === target.role && e.name === target.name); };
@@ -456,7 +457,7 @@ export class Agent {
     // Parts of a date take digits as they are; everything else is replaced as a whole.
     if (target.role !== 'slider') { await pc.key('cmd+a'); if (!value) await pc.key('backspace'); }
     if (value) await pc.type(value);
-    this.drafting = true;
+    this.drafting = !/^search\b/i.test(target?.name ?? '');   // a word in a search box is not a draft
     if (step.enter) { await this.check(step, undefined, c); await this.gate(c.signal); await pc.key('enter'); this.drafting = false; await sleep(180, c.signal); }
   }
 
@@ -536,6 +537,14 @@ export function misfit(field: string, value: string, task: string): string | nul
   if (/\be-?mail\b/.test(f) && !/subject|body|message/.test(f) && !v.includes('@')) return `“${field}” takes an email address, not “${v.slice(0, 40)}”.`;
   if (/\b(phone|mobile)\b/.test(f) && !/\d/.test(v)) return `“${field}” takes a phone number, not “${v.slice(0, 40)}”.`;
   if (/^search\b/.test(f) && v.split(/\s+/).length > 3 && /\b(message|tell|text|reply|send|say|type|write)\b/i.test(task) && !/\bsearch|look for|find\b/i.test(task)) return `“${field}” is for finding a chat. Open the chat, then type in its message box.`;
+  return null;
+}
+/** A birthday, phone number or address the person never gave is made up, however well it fits. */
+export function invented(field: string, value: string, known: string): string | null {
+  const f = field.toLowerCase(), have = known.toLowerCase(), no = `They did not give you “${field}”. Leave it empty.`, digits = value.replace(/\D/g, '');
+  if (/\b(birthday|birth|dob)\b/.test(f)) { const year = /(?:19|20)\d\d/.exec(value)?.[0]; return year ? (have.includes(year) || have.includes(`${year.slice(2)}`) && /\d[/.-]\d/.test(have) ? null : no) : null; }
+  if (/\be-?mail\b/.test(f) && /^\S+@\S+$/.test(value.trim())) return have.includes(value.trim().toLowerCase()) || have.replace(/\s/g, '').includes(value.trim().toLowerCase().split('@')[0]!) ? null : no;
+  if (/\b(phone|mobile)\b/.test(f) && digits.length >= 6) return have.replace(/\D/g, '').includes(digits.slice(-6)) ? null : no;
   return null;
 }
 /** "Press the menu, press it again, put India in the date": a small model meant to choose India in the menu. */

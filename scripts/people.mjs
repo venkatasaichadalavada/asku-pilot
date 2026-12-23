@@ -1,5 +1,6 @@
 // Asks for things the way people do, and lets a real model do them on a pretend computer. Nothing on the screen is touched.
 // Usage: node scripts/people.mjs [part of a name]      with the model on this computer
+//        ASKU_MODELS=folder ASKU_GGUF=model.gguf ASKU_EYES=mmproj.gguf node scripts/people.mjs      with another open model
 //        ASKU_PROVIDER=openai ASKU_MODEL=… ASKU_KEY=… node scripts/people.mjs      with your own key
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -59,11 +60,11 @@ const asks = [
 ];
 
 let engine = null;
-process.on('exit', () => engine?.kill());
+process.on('exit', () => engine?.kill()); for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => process.exit(1));
 const only = process.argv[2], own = process.env.ASKU_PROVIDER; let provider, model;
 if (own) { model = process.env.ASKU_MODEL; provider = connect({ provider: own, model, key: process.env.ASKU_KEY ?? '' }); }
 else {
-  const folder = process.env.ASKU_MODELS ?? join(homedir(), 'Library/Application Support/Asku Pilot/models'), files = readdirSync(folder), main = files.find((f) => /^Qwen.*\.gguf$/.test(f)), eyes = files.find((f) => /^mmproj.*\.gguf$/.test(f)); if (!main || !eyes) { console.log('Download a model in Settings first.'); process.exit(1); }
+  const folder = process.env.ASKU_MODELS ?? join(homedir(), 'Library/Application Support/Asku Pilot/models'), files = readdirSync(folder), main = process.env.ASKU_GGUF ?? files.find((f) => /^Qwen.*\.gguf$/.test(f)), eyes = process.env.ASKU_EYES ?? files.find((f) => /^mmproj.*\.gguf$/.test(f)); if (!main || !eyes) { console.log('Download a model in Settings first.'); process.exit(1); }
   const key = randomBytes(12).toString('hex'), port = 18000 + Math.floor(Math.random() * 9000); model = main;
   engine = spawn(join('engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server'), ['-m', join(folder, main), '--mmproj', join(folder, eyes), '--host', '127.0.0.1', '--port', String(port), '-c', '12288', '-np', '1', '-ngl', '99', '--jinja', '--no-webui'], { stdio: 'ignore', env: { ...process.env, LLAMA_API_KEY: key } });
   for (let i = 0; i < 400 && !await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false); i++) await new Promise((r) => setTimeout(r, 150));
@@ -83,7 +84,8 @@ for (const [name, front, words, fine, o = {}] of asks) {
   };
   const person = { status() {}, saying() {}, approve: async (a) => { c.asked.push(a); return { yes: o.yes ?? true, words: '' }; }, ask: async (q) => { c.did.push(`asked: ${q}`); return 'I don’t know, you decide'; }, draw: (m) => { c.drawn.push(m); }, remember() {}, keepGoing: async () => false };
   const t = Date.now(), agent = new Agent(computer, person); let r;
-  for (const said of [words].flat()) r = await Promise.race([agent.run(spokenAddress(said), provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([agent.run(spokenAddress(said), provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  if (r.reply === 'took too long') { agent.stop(); await new Promise((d) => setTimeout(d, 500)); }
   c.reply = r.reply; const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${(ms / 1000).toFixed(1).padStart(5)} s  ${ok ? '' : `"${words}" did: ${c.did.join(' | ').slice(0, 260)} `}→ ${c.reply.replace(/\n/g, ' ').slice(0, 130)}`);
 }

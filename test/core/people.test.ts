@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { due, describeWhen, readRequest, reminder } from '../../src/core/automation.ts';
-import { asksToSend, misfit, untangle } from '../../src/core/agent.ts';
+import { asksToSend, invented, misfit, untangle } from '../../src/core/agent.ts';
 import { instant } from '../../src/core/instant.ts';
 
 const apps = ['Brave Browser', 'Safari', 'WhatsApp', 'Adobe Photoshop 2026', 'Calculator', 'Finder'], k = { apps, mac: true };
@@ -37,4 +37,7 @@ test('a muddled menu choice is read the way it was meant', () => {
 });
 test('a form is not sent because it mentions an email', () => {
   assert.equal(asksToSend('fill this form for me, my email is maya@gmail.com', 'Create account'), false); assert.equal(asksToSend('fill the form and submit it', 'Submit'), true); assert.equal(asksToSend('sign me up with maya@gmail.com', 'Sign up'), true); assert.equal(asksToSend('email Maya that I am late', 'Send'), true);
+});
+test('details nobody gave are not made up', () => {
+  assert.match(invented('Date of birth', '1990-01-01', 'name is Maya Chen')!, /did not give/); assert.equal(invented('Date of birth', '1998-04-09', 'born April 9 1998'), null); assert.match(invented('Email', 'maya@gmail.com', 'name is Ravi')!, /Leave it empty/); assert.equal(invented('Email', 'mayachen25@gmail.com', 'maya chen 25 at gmail'), null); assert.match(invented('Phone', '555 123 4567', 'fill it')!, /did not give/); assert.equal(invented('Phone', '(555) 123-4567', 'my number is 555 123 4567'), null);
 });

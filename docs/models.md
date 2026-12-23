@@ -19,30 +19,44 @@ The provider bills you directly. The logbook shows an estimate for each task.
 
 ## On your computer
 
-Asku Pilot downloads these from their maker's page on Hugging Face, checks each file against a fixed checksum, and runs
-them with [llama.cpp](https://github.com/ggml-org/llama.cpp), which comes with the app. The list with the exact versions is
-in [src/core/models.ts](../src/core/models.ts). All are open under Apache 2.0.
+Asku Pilot downloads these from Hugging Face, checks each file against a fixed checksum, and runs them with
+[llama.cpp](https://github.com/ggml-org/llama.cpp), which comes with the app. The list with the exact versions is in
+[src/core/models.ts](../src/core/models.ts). All are open under Apache 2.0.
 
-| Model | Download | Memory |
-|---|---|---|
-| Qwen3-VL 2B | 1.6 GB | 8 GB |
-| Qwen3-VL 4B | 3.0 GB | 16 GB |
-| Qwen3-VL 8B | 5.8 GB | 24 GB |
-| Qwen3-VL 30B | 19.3 GB | 48 GB |
+| Model | Maker | Download | Memory |
+|---|---|---|---|
+| Qwen3-VL 2B | Alibaba | 1.6 GB | 8 GB |
+| Ministral 3 3B | Mistral | 3.0 GB | 8 GB |
+| Gemma 4 E2B | Google | 3.4 GB | 8 GB |
+| Qwen3-VL 4B | Alibaba | 3.0 GB | 16 GB |
+| Gemma 4 E4B | Google | 5.2 GB | 16 GB |
+| Qwen3-VL 8B | Alibaba | 5.8 GB | 24 GB |
+| Ministral 3 8B | Mistral | 6.1 GB | 24 GB |
+| Ministral 3 14B | Mistral | 9.1 GB | 32 GB |
+| Gemma 4 26B | Google | 15.4 GB | 32 GB |
+| Qwen3-VL 30B | Alibaba | 19.3 GB | 48 GB |
+| Muse Glimmer 1.5 30B | Meta | 21.3 GB | 48 GB |
 
 ### What we measured
 
-On a MacBook Pro with M1 Pro and 16 GB, December 2026, with a fixed set of short tasks in a small window. These time the
-model's answer, not the whole task.
+On a MacBook Pro with M1 Pro and 16 GB, December 2026: 26 everyday requests on a pretend computer, from "fill this form" to
+"now send it". Time is for a whole request. You can run the same test with `npm run test:people`.
 
-| Model | One step, after the first |
-|---|---|
-| Qwen3-VL 4B | 1.3 seconds |
-| Qwen3.5 4B | 2.7 seconds |
+| Model | Went well | Usual time |
+|---|---|---|
+| Qwen3-VL 4B | 25 to 26 of 26 | 1.8 seconds |
+| Ministral 3 3B | 24 of 26 | 1.4 seconds |
+| Gemma 4 E2B | 20 of 26 | 0.8 seconds |
+| Qwen3-VL 2B | 19 of 26, and it often repeated itself | 9 seconds |
 
-Qwen3-VL also chose the right steps more often, so it is the one we suggest. We have not timed the 2B, 8B and 30B models or
-any of these on Windows yet. The first answer takes longer because the model has to load and read the screen; Asku starts on
-that as soon as you open the bar.
+A pretend computer is easier than a real one, and results change a little from run to run. We have not tested the bigger ones,
+or any of these on a computer with 8 GB.
+
+### Any other open model
+
+Settings, Model, "Paste any model's link from Hugging Face". Asku looks for a small GGUF version and the `mmproj` file that lets
+it see pictures, remembers the exact version and checks the download. A model file comes from whoever made it, so choose makers
+you trust. Files in several parts don't work yet.
 
 ### What to expect from a small model
 

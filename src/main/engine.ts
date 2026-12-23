@@ -19,10 +19,10 @@ export class Engine {
   private rest: NodeJS.Timeout | null = null;
   constructor(folder: string, program: string) { this.folder = folder; this.program = program; this.sweep(); }
 
-  private path(url: string): string { return join(this.folder, basename(url)); }
+  private path(f: LocalModel['files'][number]): string { return join(this.folder, f.as ?? basename(f.url)); }
   private find(id: string): LocalModel { const m = localModels.find((x) => x.id === id); if (!m) throw new ProviderProblem('missing', 'Choose a model for this computer in Settings.'); return m; }
   /** A finished file has its full size: it gets its name only after its checksum matched. */
-  has(id: string): boolean { const m = localModels.find((x) => x.id === id); return !!m && m.files.every((f) => existsSync(this.path(f.url)) && statSync(this.path(f.url)).size === f.bytes); }
+  has(id: string): boolean { const m = localModels.find((x) => x.id === id); return !!m && m.files.every((f) => existsSync(this.path(f)) && statSync(this.path(f)).size === f.bytes); }
   awake(id: string): boolean { return this.running?.model === id; }
   installed(): string[] { return localModels.filter((m) => this.has(m.id)).map((m) => m.id); }
   available(): boolean { return existsSync(this.program); }
@@ -30,12 +30,12 @@ export class Engine {
   async download(id: string, signal: AbortSignal, tell: (done: number, total: number) => void): Promise<void> {
     const m = this.find(id), total = sizeOf(m);
     mkdirSync(this.folder, { recursive: true });
-    const part = (url: string) => `${this.path(url)}.part`, size = (p: string) => (existsSync(p) ? statSync(p).size : 0);
-    const left = m.files.reduce((n, f) => n + (size(this.path(f.url)) === f.bytes ? 0 : f.bytes - size(part(f.url))), 0), disk = await statfs(this.folder);
+    const part = (f: LocalModel['files'][number]) => `${this.path(f)}.part`, size = (p: string) => (existsSync(p) ? statSync(p).size : 0);
+    const left = m.files.reduce((n, f) => n + (size(this.path(f)) === f.bytes ? 0 : f.bytes - size(part(f))), 0), disk = await statfs(this.folder);
     if (disk.bavail * disk.bsize < left + 2e9) throw new Error(`This needs ${(left / 1e9 + 2).toFixed(1)} GB of free space. You have ${((disk.bavail * disk.bsize) / 1e9).toFixed(1)} GB.`);
     let before = 0;
     for (const f of m.files) {
-      const target = this.path(f.url), temp = part(f.url);
+      const target = this.path(f), temp = part(f);
       if (size(target) !== f.bytes) {
         if (size(temp) > f.bytes) rmSync(temp);
         for (let tries = 0; size(temp) < f.bytes; tries++) {
@@ -59,7 +59,7 @@ export class Engine {
       for await (const chunk of r.body) { if (!out.write(chunk)) await once(out, 'drain'); done += chunk.length; if (done > bytes) throw new Error('too long'); tell(done); }
     } finally { out.end(); await finished(out); }
   }
-  remove(id: string): void { if (this.running?.model === id) this.stop(); for (const f of this.find(id).files) for (const p of [this.path(f.url), `${this.path(f.url)}.part`]) rmSync(p, { force: true }); }
+  remove(id: string): void { if (this.running?.model === id) this.stop(); for (const f of this.find(id).files) for (const p of [this.path(f), `${this.path(f)}.part`]) rmSync(p, { force: true }); }
 
   /** Starts the model if it is not running yet, and says where it listens. */
   async use(id: string): Promise<{ base: string; key: string }> {
@@ -71,7 +71,7 @@ export class Engine {
       if (!this.available()) throw new ProviderProblem('failed', 'This computer can’t run models by itself. Use an API key instead.');
       const port = await freePort(), key = randomBytes(24).toString('hex');
       // Only this computer can reach it, and only with this key, which is new every time and never on the command line.
-      const p = spawn(this.program, ['-m', this.path(m.files[0]!.url), '--mmproj', this.path(m.files[1]!.url), '--host', '127.0.0.1', '--port', String(port), '-c', '12288', '-np', '1', '-ngl', '99', '--jinja', '--no-webui'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, LLAMA_API_KEY: key } });
+      const p = spawn(this.program, ['-m', this.path(m.files[0]!), '--mmproj', this.path(m.files[1]!), '--host', '127.0.0.1', '--port', String(port), '-c', '12288', '-np', '1', '-ngl', '99', '--jinja', '--no-webui'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, LLAMA_API_KEY: key } });
       const base = `http://127.0.0.1:${port}`;
       if (p.pid) writeFileSync(join(this.folder, 'running.pid'), String(p.pid));
       const run = { model: id, process: p, base: `${base}/v1`, key, ready: this.wait(p, base) };

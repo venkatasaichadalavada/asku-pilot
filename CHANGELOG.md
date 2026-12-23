@@ -9,5 +9,6 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - Whole forms in one go, up to the last button.
 - Names, scores and rock paper scissors on the computer's own camera app.
 - Names heard right: Asku learns them from what you type and from your corrections, on your computer.
+- Open models by Alibaba, Google, Mistral and Meta, and any other from Hugging Face by its link.
 - Posters with real layers in Photoshop.
 - Apple's Liquid Glass on macOS 26 and newer.

@@ -2,6 +2,7 @@ import { app, safeStorage } from 'electron';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readSettings, type Settings } from '../core/state.ts';
+import { setOwnModels } from '../core/models.ts';
 import type { LogEntry } from '../core/types.ts';
 
 const file = (name: string) => join(app.getPath('userData'), name);
@@ -15,10 +16,11 @@ function write(name: string, value: unknown): void {
 
 export class Store {
   settings: Settings = readSettings(read('settings.json'));
+  constructor() { setOwnModels(this.settings.ownModels); }
   log: LogEntry[] = Array.isArray(read('logbook.json')) ? read('logbook.json') : [];
   private keys: Record<string, string> = read('keys.json') ?? {};
 
-  set(change: Partial<Settings>): Settings { this.settings = readSettings({ ...this.settings, ...change }); write('settings.json', this.settings); return this.settings; }
+  set(change: Partial<Settings>): Settings { this.settings = readSettings({ ...this.settings, ...change }); write('settings.json', this.settings); setOwnModels(this.settings.ownModels); return this.settings; }
 
   /** Keys are encrypted with the system's own key store: the Keychain on a Mac, DPAPI on Windows. */
   setKey(provider: string, key: string): void {

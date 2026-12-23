@@ -5,7 +5,7 @@ import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { due, validTime } from '../core/automation.ts';
 import type { CameraDo } from '../core/camera.ts';
-import { bestLocal, providers, type ProviderId } from '../core/models.ts';
+import { bestLocal, localModels, modelFrom, providers, repoIn, type ProviderId } from '../core/models.ts';
 import { ProviderProblem, connect, listModels } from '../core/providers/index.ts';
 import type { HomeInfo, Settings } from '../core/state.ts';
 import { tools } from '../core/tools.ts';
@@ -241,8 +241,17 @@ function start(): void {
     await engine.download(id, pulling.signal, (done, total) => { if (Date.now() - last > 200 || done === total) { last = Date.now(); if (home && !home.isDestroyed()) home.webContents.send('local:progress', { model: id, done, total }); } });
     return true;
   });
+  /** Any open model on Hugging Face that llama.cpp can run and that sees pictures, pinned to the version of today. */
+  handle('local:add', async (text: string) => {
+    const repo = repoIn(String(text)); if (!repo) throw new Error('Paste the link of a model on Hugging Face, such as huggingface.co/ggml-org/gemma-4-E2B-it-GGUF');
+    const get = async (path: string) => { const r = await fetch(`https://huggingface.co/api/models/${repo}${path}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null); if (!r) throw new Error('Hugging Face did not answer. Check your internet connection.'); if (!r.ok) throw new Error('Hugging Face doesn’t show this model. Check the link. Models that need an account can’t be used.'); return r.json() as Promise<any>; };
+    const { sha, gated } = await get(''); if (gated) throw new Error('This model needs an account on Hugging Face, so Asku can’t download it.');
+    const m = modelFrom(repo, sha, await get(`/tree/${sha}`)); if (typeof m === 'string') throw new Error(m);
+    if (localModels.some((x) => !x.own && x.files[0]!.url.startsWith(`https://huggingface.co/${repo}/`))) throw new Error('That one is in the list already.');
+    return store.set({ ownModels: [...store.settings.ownModels.filter((x) => x.id !== m.id), m] });
+  });
   handle('local:stop', () => { pulling?.abort(); });
-  handle('local:remove', (id: string) => { engine.remove(id); if (store.settings.provider === 'local' && store.settings.model === id) change({ provider: 'openai', model: 'gpt-6.1-terra' }); return store.settings; });
+  handle('local:remove', (id: string) => { engine.remove(id); if (id.startsWith('own-')) store.set({ ownModels: store.settings.ownModels.filter((m) => m.id !== id) }); if (store.settings.provider === 'local' && store.settings.model === id) change({ provider: 'openai', model: 'gpt-6.1-terra' }); return store.settings; });
   handle('permissions', (request?: string) => allow(request));
   handle('speed:check', async () => {
     const s = store.settings, at = s.provider === 'local' ? await engine.use(s.model) : { key: store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined }, it = connect({ provider: s.provider, model: s.model, ...at });

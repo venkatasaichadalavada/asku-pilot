@@ -24,7 +24,7 @@ export function chat(o: { base: string; key: string; model: string; who: string;
         return out;
       };
       const send = () => post(`${o.base}/chat/completions`, {
-        model: o.model, messages: messages(), stream: true, stream_options: { include_usage: true }, max_tokens: r.max ?? o.max ?? 9000, ...(o.cool ? { temperature: 0.1 } : {}),
+        model: o.model, messages: messages(), stream: true, stream_options: { include_usage: true }, max_tokens: r.max ?? o.max ?? 9000, ...(o.cool ? { temperature: 0.1, chat_template_kwargs: { enable_thinking: false } } : {}),   // a small model that thinks first takes many times longer
         ...(effort ? { reasoning_effort: effort } : {}),
         ...(native ? { tools: r.tools.map((t) => ({ type: 'function', function: t })) } : {}),
       }, o.key ? { authorization: `Bearer ${o.key}` } : {}, o.who, r.signal);

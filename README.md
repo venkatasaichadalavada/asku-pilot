@@ -8,6 +8,10 @@
   <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Windows.exe"><img src="docs/images/download-windows.svg" height="44" alt="Download for Windows"></a>
 </p>
 
+<p align="center">
+  <a href="#install">Install</a> · <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases">Release notes</a> · <a href="#choose-a-model">Models</a> · <a href="#build-from-source">Build it</a> · <a href="PRIVACY.md">Privacy</a> · <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
 <p align="center"><img src="docs/images/on-screen.webp" width="760" alt="Asku hearing a request, working on it, asking before he sends, and answering"></p>
 
 Asku stands in a small glass circle at the top of your screen. Tell him what you want done and he opens the apps,
@@ -63,12 +67,15 @@ and type) and, if you want to speak, the microphone and speech recognition.
 **On your computer.** Open Settings, Model and press Download. Asku Pilot runs open source models by itself: nothing else
 to install, no account, no cost, and it works offline. It marks the best one for your memory:
 
-| Memory | Model | Download |
+| Memory | Suggested | Others you can choose |
 |---|---|---|
-| 8 GB | Qwen3-VL 2B | 1.6 GB |
-| 16 GB | Qwen3-VL 4B | 3.0 GB |
-| 24 GB | Qwen3-VL 8B | 5.8 GB |
-| 48 GB | Qwen3-VL 30B | 19.3 GB |
+| 8 GB | Ministral 3 3B, 3.0 GB | Gemma 4 E2B, Qwen3-VL 2B |
+| 16 GB | Qwen3-VL 4B, 3.0 GB | Gemma 4 E4B |
+| 24 GB | Qwen3-VL 8B, 5.8 GB | Ministral 3 8B |
+| 32 GB | | Ministral 3 14B, Gemma 4 26B |
+| 48 GB | Qwen3-VL 30B, 19.3 GB | Muse Glimmer 1.5 30B |
+
+**Any other open model.** Paste its link from Hugging Face in Settings, Model. It needs GGUF files and has to see pictures.
 
 **Online, with your own API key.** Better at long tasks, and used first once you add one; the model on your computer steps in
 when there is no internet or credit. Choose any model your key offers: OpenAI (start with GPT-6.1 Terra), Anthropic (Claude), Google
