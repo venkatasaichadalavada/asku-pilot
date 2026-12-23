@@ -1,3 +1,4 @@
+import { textCalls } from '../../src/core/providers/text-tools.ts';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { after, before, test } from 'node:test';
@@ -57,4 +58,8 @@ test('problems are said plainly', async () => {
 test('lists models without the ones that cannot chat', async () => {
   ready({ body: JSON.stringify({ data: [{ id: 'b' }, { id: 'text-embedding-9' }, { id: 'models/a' }] }) });
   assert.deepEqual(await listModels({ provider: 'custom', model: '', key: '', base: `${base}/v1` }), ['a', 'b']); assert.equal(paths[0], '/v1/models');
+});
+test('a call written like the examples is still a call', () => {
+  const r = textCalls('act {"say":"Opening","steps":[{"do":"open_app","name":"Safari"}]}', [{ name: 'act', description: '', parameters: {} }]);
+  assert.equal(r.text, ''); assert.equal(r.calls[0]!.name, 'act'); assert.equal((r.calls[0]!.args as any).say, 'Opening');
 });

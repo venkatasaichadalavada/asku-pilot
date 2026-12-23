@@ -1,7 +1,7 @@
 import { localModels, providers, sizeOf, suggestions, type ProviderId } from '../core/models.ts';
 import type { HomeInfo, Settings } from '../core/state.ts';
 import type { Guard } from '../core/types.ts';
-import { introPage, playIntro } from './intro.ts';
+import { introPage, introTime, openPage, openTime } from './intro.ts';
 import { $, I, applyLook, asku, colors, esc, keyCaps, knot, lockup, money, pilot, seconds, tint, type Look } from './shared.ts';
 
 /** First steps and settings, in one window. */
@@ -57,7 +57,7 @@ const usable = () => { const c = chosen(), p = providers[c.provider]; return p.n
 // First steps
 
 const steps: Record<string, () => string> = {
-  open: () => `<div class="splash"><div class="stack"><div class="lime">${lockup(58, 'draw')}</div><div class="ink">${lockup(58)}</div></div><p>Asku Pilot</p></div>`,
+  open: openPage,
   intro: introPage,
   welcome: () => `<div class="setup"><div class="hero full">${asku('wave')}</div><h2>Say it, and Asku does it on your computer</h2><p>Asku clicks, types and scrolls in the apps you already use. You can watch every step and stop it at any time.</p><div class="row mid">${to('access', 'Set up Asku Pilot', true)}</div><div class="by">by ${lockup(20)}</div><p class="fine">Free and open source</p></div>`,
   access: () => {
@@ -87,7 +87,7 @@ const pages: Record<string, () => string> = {
   Instructions: () => { const s = info.settings; return `<h2>Instructions and memory</h2><p>Tell Asku how you like things done.</p><textarea id="ci" maxlength="4000" aria-label="Your instructions" placeholder="Use Apple Mail for email. Save reports in Documents/Reports. Keep emails short.">${esc(s.instructions)}</textarea><h3>What Asku remembers</h3>${s.memory.length ? `<div class="list flat">${s.memory.map((m, i) => li('', esc(m), '', `<button class="b" data-forget="${i}">Forget</button>`)).join('')}</div><div class="row"><button class="b" data-act="forget">Forget everything</button></div>` : '<p>Nothing yet. When you tell him how you like something, he keeps it here, on this computer.</p>'}`; },
   Routes: () => { const s = info.settings; return `<h2>Routes</h2><p>Tasks you repeat. Say or type a route’s name to run it.</p>${s.routes.length ? `<div class="list">${s.routes.map((r) => li('', esc(r.name), esc(r.task.length > 90 ? `${r.task.slice(0, 90)}…` : r.task), `<button class="b p" data-route="${r.id}">Start</button><button class="b" data-unroute="${r.id}">Delete</button>`)).join('')}</div>` : `<div class="empty"><span class="small">${asku('idle')}</span><p>When a task goes well, choose “Save as a route” under Asku’s answer.</p></div>`}`; },
   Logbook: () => `<h2>Logbook</h2><p>Every task and every step, kept only on this computer. No pictures are saved.</p>${info.log.length ? `<div class="list">${info.log.map((e) => `<div class="entry"><button data-entry="${e.id}" aria-expanded="${openEntry === e.id}"><b>${esc(e.task.length > 80 ? `${e.task.slice(0, 80)}…` : e.task)}</b><small>${when(e.at)}. ${e.outcome === 'done' ? 'Done' : e.outcome === 'stopped' ? 'You stopped it' : 'Didn’t finish'}, ${e.steps.length} ${e.steps.length === 1 ? 'step' : 'steps'}, ${seconds(e.ms)}${money(e.cost) ? `, ${money(e.cost)}` : ''}</small></button>${openEntry === e.id ? `<div class="detail">${e.reply ? `<p>${esc(e.reply)}</p>` : ''}<ul>${e.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul><p class="fine">${esc(e.model)}, ${(e.input + e.output).toLocaleString()} tokens</p></div>` : ''}</div>`).join('')}</div><div class="row"><button class="b" data-act="clearlog">Clear logbook</button></div>` : `<div class="empty"><span class="small">${asku('wait')}</span><p>No flights yet.</p></div>`}`,
-  About: () => `<h2>About</h2><div class="about">${lockup(40)}<p>Asku Pilot ${esc(info.version)}</p><p class="fine">Free and open source. The code is under the MIT license. The Asku character and the Rentuku name and logo belong to Rentuku Technologies LLC.</p><div class="row mid"><button class="b" data-link="https://github.com/venkatasaichadalavada/asku-pilot">Source code</button><button class="b" data-link="https://www.rentuku.com">rentuku.com</button><button class="b" data-to="intro">Play the intro</button></div></div>`,
+  About: () => `<h2>About</h2><div class="about">${lockup(40)}<p>Asku Pilot ${esc(info.version)}</p><p class="fine">Free and open source. The code is under the MIT license. The Asku character and the Rentuku name and logo belong to Rentuku Technologies LLC.</p><div class="row mid"><button class="b" data-link="https://github.com/venkatasaichadalavada/asku-pilot">Source code</button><button class="b" data-link="https://www.rentuku.com">rentuku.com</button><button class="b" data-to="open">Play the intro</button></div></div>`,
 };
 const settingsPage = () => `<div class="set"><div class="side"><div class="who"><span class="icon">${asku('idle')}</span><span>Asku Pilot</span></div>${Object.keys(pages).map((k) => `<button data-to="${k}" aria-current="${k === page}">${k}</button>`).join('')}<div class="by">by ${lockup(18)}</div></div><div class="body">${pages[page]!()}</div></div>`;
 
@@ -105,8 +105,8 @@ async function go(p: string): Promise<void> {
   page = steps[p] || pages[p] ? p : 'General';
   if (page === 'model') source = info.settings.provider === 'local' ? 'local' : 'key';
   draw();
-  if (page === 'open') later(3900, () => void go('intro'));
-  if (page === 'intro') playIntro(() => void go(info.settings.ready ? 'About' : 'welcome'));
+  if (page === 'open') later(openTime, () => void go('intro'));
+  if (page === 'intro') later(introTime, () => void go(info.settings.ready ? 'About' : 'welcome'));
   if (['access', 'General', 'Voice'].includes(page)) void watchPermissions();
   if (['model', 'Model'].includes(page)) { const online = info.settings.provider; tab = labels.some(([id]) => id === online) ? online : labels.find(([id]) => info.hasKey[id])?.[0] ?? tab; draw(); void checkLocal(); void loadOffers(); }
 }

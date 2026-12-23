@@ -30,9 +30,11 @@ export function textCalls(text: string, tools: ToolSpec[]): { text: string; call
   const calls: ToolCall[] = [];
   let first = -1;
   for (const { value, from } of objects(text)) {
-    const name = value.tool ?? value.name ?? value.function?.name, args = value.args ?? value.arguments ?? value.parameters ?? value.function?.arguments;
+    // Small models also write the way the examples look: act {"say": ...}
+    const before = /(\w+)\s*:?\s*$/.exec(text.slice(0, from)), bare = before && tools.some((t) => t.name === before[1]) && !value.tool && !value.function ? before : null;
+    const name = bare ? bare[1] : value.tool ?? value.name ?? value.function?.name, args = bare ? value : value.args ?? value.arguments ?? value.parameters ?? value.function?.arguments;
     if (typeof name !== 'string' || !tools.some((t) => t.name === name)) continue;
-    if (first < 0) first = from;
+    if (first < 0) first = bare ? bare.index : from;
     calls.push({ id: `text_${calls.length}_${Date.now().toString(36)}`, name, args: typeof args === 'string' ? JSON.parse(args) : args ?? {} });
   }
   if (!calls.length) return { text, calls };

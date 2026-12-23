@@ -29,7 +29,7 @@ function start(): void {
   const applyLook = () => { nativeTheme.themeSource = store.settings.theme; everyone('look', look()); };
   const showHome = (page: string) => {
     if (home && !home.isDestroyed()) { home.webContents.send('home:page', page); home.show(); home.focus(); }
-    else { home = makeHome(page); home.on('closed', () => { home = null; }); }
+    else { const w = home = makeHome(page); w.webContents.prependOnceListener('did-finish-load', () => w.webContents.send('look', look())); home.on('closed', () => { home = null; }); }
     if (isMac) void app.dock?.show();
   };
   const showBar = (type: boolean) => {
@@ -81,7 +81,8 @@ function start(): void {
   on('bar:over', (over: boolean) => bar.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:over', (over: boolean) => overlay.setIgnoreMouseEvents(!over, { forward: true }));
   on('overlay:clear', () => pilot.clear());
-  on('bar:settings', (page: string) => showHome(String(page || 'General')));
+  on('bar:settings', (page: string) => { if (page.startsWith('allow:')) void allow(page.slice(6)); else showHome(String(page || 'General')); });
+  pilot.onSettings = () => showHome('General');
   on('bar:drag', (dx: number | null) => {
     if (dx !== null) { dragFrom ??= bar.getBounds().x; bar.setPosition(Math.round(dragFrom + dx), bar.getBounds().y); return; }
     if (dragFrom === null) return;
@@ -114,6 +115,15 @@ function start(): void {
     try { return { ok: await f(...args) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e), kind: e instanceof ProviderProblem ? e.kind : 'failed' }; }
   });
   const connection = (p: ProviderId, key?: string, base?: string) => ({ provider: p, model: '', key: key || store.key(p), base: p === 'custom' ? base || store.settings.customBase : undefined });
+  async function allow(request?: string): Promise<Record<string, string>> {
+    const p = await helper.call('permissions', request ? { request } : {}, 70_000);
+    // The system shows its own prompt only once; after that the person needs the right page of System Settings.
+    if (request && isMac && p[request] !== 'granted') {
+      const page = { screen: 'Privacy_ScreenCapture', control: 'Privacy_Accessibility', speech: 'Privacy_Microphone' }[request];
+      if (page) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${page}`);
+    }
+    return p;
+  }
   handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), chip: (cpus()[0]?.model ?? '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/g, '').replace(/\s+/g, ' ').trim(), hasKey: store.hasKey(), log: store.log }));
   handle('settings:set', (c: Partial<Settings>) => { change(c); return store.settings; });
   handle('key:check', async (p: ProviderId, key: string, base?: string) => { const models = await listModels(connection(p, String(key).trim(), base)); return { models }; });
@@ -128,15 +138,7 @@ function start(): void {
   });
   handle('local:stop', () => { pulling?.abort(); });
   handle('local:remove', (id: string) => { engine.remove(id); if (store.settings.provider === 'local' && store.settings.model === id) change({ provider: 'openai', model: 'gpt-6.1-terra' }); return store.settings; });
-  handle('permissions', async (request?: string) => {
-    const p = await helper.call('permissions', request ? { request } : {}, 70_000);
-    // The system shows its own prompt only once; after that the person needs the right page of System Settings.
-    if (request && isMac && p[request] !== 'granted') {
-      const page = { screen: 'Privacy_ScreenCapture', control: 'Privacy_Accessibility', speech: 'Privacy_Microphone' }[request];
-      if (page) void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${page}`);
-    }
-    return p;
-  });
+  handle('permissions', (request?: string) => allow(request));
   handle('speed:check', async () => {
     const s = store.settings, at = s.provider === 'local' ? await engine.use(s.model) : { key: store.key(s.provider), base: s.provider === 'custom' ? s.customBase : undefined }, it = connect({ provider: s.provider, model: s.model, ...at });
     const shot = await helper.call('snapshot', { maxEdge: 1280, quality: 0.68, image: true, elements: false, excludePids: [] });

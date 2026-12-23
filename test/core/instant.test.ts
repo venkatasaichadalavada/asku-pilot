@@ -21,3 +21,6 @@ test('leaves everything that needs thought to the model', () => {
 });
 test('sums', () => { assert.equal(sum('(3+4)*2'), 14); assert.equal(sum('12.5% of 80'), 10); assert.equal(sum('2 minus 5'), -3); assert.equal(sum('7'), null); assert.equal(sum('1/0'), null); assert.equal(sum('process.exit()'), null); });
 test('heavy work is told from light', () => { for (const t of ['design a poster', 'reply to Maya that I will come', 'sort my downloads by type']) assert.ok(isHeavy(t), t); for (const t of ['tick remind me', 'open the second tab', 'press save']) assert.ok(!isHeavy(t), t); });
+test('settings, and what people really said', () => {
+  assert.equal(does('So where is the settings icon'), 'settings'); assert.equal(does('open Asku settings'), 'settings'); assert.equal(does('search for YouTube'), 'url https://www.youtube.com youtube'); assert.equal(does('Can you open safari'), 'app Safari');
+});

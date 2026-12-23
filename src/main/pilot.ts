@@ -51,6 +51,7 @@ export class Pilot {
   private settleQuestion: ((answer: string) => void) | null = null;
   private settleMore: ((go: boolean) => void) | null = null;
   onDone: () => void = () => {};
+  onSettings: () => void = () => {};
 
   constructor(helper: Helper, store: Store, engine: Engine, bar: BrowserWindow, overlay: BrowserWindow) {
     this.helper = helper; this.store = store; this.engine = engine; this.bar = bar; this.overlay = overlay;
@@ -129,7 +130,7 @@ export class Pilot {
     // People stop to think in the middle of a sentence. "Can you open" waits for the rest.
     if (/(\b(open|play|find|search|for|to|the|a|an|and|or|with|in|on|of|my|your|from|about|called|named|make|create|design|write|send|please|can you|could you|i want|i want to|so|like|then|but|if|is|are)|,)\s*[.…,]?$/i.test(all)) {
       this.unfinished = all.replace(/[.…]$/, '');
-      this.wait = setTimeout(() => { const t = this.unfinished; this.unfinished = ''; this.set({ heard: '' }); if (t.split(/\s+/).length > 3) this.request(t); }, 5000);
+      this.wait = setTimeout(() => { const t = this.unfinished.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)$/i, ''); this.unfinished = ''; this.set({ heard: '' }); if (this.quick(t) || t.split(/\s+/).length > 3) this.request(t); }, 5000);
       return;
     }
     this.unfinished = ''; this.set({ heard: '' }); this.request(all);
@@ -155,6 +156,7 @@ export class Pilot {
   private quick(words: string): Quick[] | null { return findRoute(this.store.settings.routes, words) ? null : instant(words, { apps: this.installed.names, mac: isMac }); }
   /** Done here and now, with no model. A step that fails hands the whole thing to the model. */
   private async fast(words: string, steps: Quick[]): Promise<boolean> {
+    if (steps[0]!.do === 'settings') { this.set({ mode: 'rest' }); this.onSettings(); return true; }
     const started = Date.now(), pc = this.computer(), last = steps.at(-1)!, blocked = this.store.settings.blockedApps;
     const verb = (q: Quick) => (q.do === 'app' ? `Opening ${q.name}` : q.do === 'folder' ? `Opening ${q.name[0]!.toUpperCase()}${q.name.slice(1)}` : q.do === 'url' ? `Opening ${q.name}` : q.do === 'scroll' ? 'Scrolling' : 'On it');
     if (steps.some((q) => q.do === 'app' && isBlockedApp(q.name, blocked))) return false;
@@ -202,7 +204,9 @@ export class Pilot {
       this.onDone();
     }
     const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: who.provider === 'local' ? 0 : result.cost };
-    if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
+    const off = result.outcome === 'failed' ? /^(Screen recording|Accessibility) is off/.exec(result.reply)?.[1] : null;
+    if (off) this.set({ ...common, mode: 'problem', problem: { title: off === 'Accessibility' ? 'I can’t click and type yet' : 'I can’t see your screen yet', text: `Turn on Asku Pilot in System Settings, under ${off === 'Accessibility' ? 'Accessibility' : 'Screen Recording'}. If it is already on, turn it off and on again.`, page: `allow:${off === 'Accessibility' ? 'control' : 'screen'}` } });
+    else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
   }

@@ -23,7 +23,7 @@ function words(): string {
     }
     case 'ask': return `<div class="say card"><h3>${esc(s.question)}</h3><div class="row">${s.choices.map((c) => `<button class="b" data-answer="${esc(c)}">${esc(c)}</button>`).join('')}<button class="b" data-act="type">${s.choices.length ? 'Something else' : 'Answer'}</button></div></div>`;
     case 'more': return `<div class="say card"><h3>This is taking a while. Keep going?</h3><p class="q">${esc(s.status)}</p><div class="row"><button class="b p" data-act="more">Keep going</button><button class="b" data-act="enough">Stop</button></div></div>`;
-    case 'problem': return `<div class="say card" role="alert"><h3>${esc(s.problem?.title)}</h3><p class="q">${esc(s.problem?.text)}</p><div class="row"><button class="b p" data-page="${esc(s.problem?.page)}">Open settings</button><button class="b" data-act="again">Try again</button><button class="b" data-act="close">Close</button></div></div>`;
+    case 'problem': return `<div class="say card" role="alert"><h3>${esc(s.problem?.title)}</h3><p class="q">${esc(s.problem?.text)}</p><div class="row"><button class="b p" data-page="${esc(s.problem?.page)}">${s.problem?.page.startsWith('allow:') ? 'Turn it on' : 'Open settings'}</button><button class="b" data-act="again">Try again</button><button class="b" data-act="close">Close</button></div></div>`;
     case 'reply': {
       if (naming) return `<div class="say card"><h3>Name this route</h3><p class="q">Say or type its name to run it again.</p><div class="name"><input id="name" maxlength="60" placeholder="Morning tabs" aria-label="Route name"><button class="b p" data-act="name">Save</button></div></div>`;
       const meta = [s.steps.length ? seconds(s.ms) : '', s.steps.length ? money(s.cost) : ''].filter(Boolean).join(', ');
@@ -37,7 +37,7 @@ function draw(): void {
   const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
-  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}">${asku(mood())}</button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${busy || s.listening ? '' : button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('hide', 'Hide', I.x)}</span>`}</div>${words()}`;
+  $('#root').innerHTML = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}">${asku(mood())}</button>${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${busy || s.listening ? '' : button('type', 'Type', I.pen)}${mic()}${busy ? button('stop', 'Stop', '', 'stop') : `${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>${words()}`;
   if (typing) {
     const i = $<HTMLInputElement>('#ask'); i.value = draft;
     if (had || fresh) { i.focus(); i.setSelectionRange(fresh ? draft.length : at, fresh ? draft.length : at); }
@@ -83,6 +83,7 @@ document.addEventListener('click', (e) => {
     case 'enough': return pilot.send('bar:more', false);
     case 'again': if (sent[0]) pilot.send('bar:submit', sent[0]); else openField(); return;
     case 'close': return pilot.send('bar:close');
+    case 'settings': return pilot.send('bar:settings', 'General');
     case 'hide': return pilot.send('bar:hide');
     case 'steps': showSteps = !showSteps; return draw();
     case 'save': naming = true; pilot.send('bar:open'); return draw();
