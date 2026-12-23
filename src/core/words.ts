@@ -108,3 +108,21 @@ export function hintsFor(words: Word[], memory: string[], apps: string[], langua
   return [...new Set(['Asku', ...own, ...names.slice(0, 50), ...(local[language] ?? []), ...apps])].slice(0, 100);
 }
 export const knownNames = (words: Word[]) => [...new Set([...words].reverse().map((w) => w.means))].slice(0, 30);
+
+/**
+ * "Venkata Sai Chowdhury, C H O W D A R Y": spelling a name out right after saying it. The spelling takes the place of
+ * what was heard, false starts included, and is worth keeping.
+ */
+export function respell(text: string): { text: string; learned: Word[] } {
+  const parts = text.replace(/\b(?:\p{Lu}[ ,.-]+){2,}\p{Lu}\b(?![\p{Ll}'])/gu, (m) => m.replace(/[ ,.-]+/g, '')).split(/(\s+)/), learned: Word[] = [], out: string[] = [];
+  let said = '';   // the word as it was first heard, while spellings of it follow
+  for (const p of parts) {
+    const bare = p.replace(/[,.]+$/, ''), last = out.findLastIndex((x) => x.trim()), before = last < 0 ? '' : out[last]!.replace(/[,.]+$/, '');
+    if (/^\p{Lu}{3,}$/u.test(bare) && /^\p{Lu}\p{Ll}{2,}$/u.test(before) && low(before).slice(0, 2) === low(bare).slice(0, 2) && !common.has(low(before))) {
+      const means = bare[0]! + low(bare.slice(1)); said ||= before;
+      out.splice(last, out.length - last, means + (/[.]$/.test(p) ? '.' : ''));
+      const at = learned.findIndex((w) => w.heard === said); if (at >= 0) learned.splice(at, 1); learned.push({ heard: said, means });
+    } else { if (p.trim()) said = ''; out.push(p); }
+  }
+  return { text: out.join(''), learned: learned.filter((w) => low(w.heard) !== low(w.means)) };
+}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hintsFor, keepWords, namesIn, readCorrection, saidAgain, sound, understand } from '../../src/core/words.ts';
+import { hintsFor, keepWords, namesIn, readCorrection, respell, saidAgain, sound, understand } from '../../src/core/words.ts';
+import { spokenAddress } from '../../src/core/speech.ts';
 
 const know = (...names: string[]) => names.map((means) => ({ heard: '', means }));
 test('a half heard name becomes the whole one', () => {
@@ -24,4 +25,10 @@ test('typed names and addresses are remembered', () => {
   const w = know('sai.v25@example.com'); assert.equal(understand('email sai.b25@example.com', w), 'email sai.v25@example.com'); assert.equal(understand('email sai.v26@example.com', w), 'email sai.v26@example.com');
   assert.equal(keepWords(know('Ana'), know('Ana')).length, 1); assert.equal(keepWords([], [{ heard: 'x', means: '4111111111111111' }]).length, 0); assert.equal(sound('Choudhary'), sound('Chowdary'));
   const h = hintsFor(know('Venkata Sai'), ['Their name is Ana Ruiz'], Array(200).fill('App').map((a, i) => a + i), 'en-IN'); assert.equal(h.length, 100); assert.deepEqual(h.slice(0, 3), ['Asku', 'Ana Ruiz', 'Venkata Sai']); assert.ok(h.includes('Aadhaar'));
+});
+test('a name that is spelled out right after it', () => {
+  const said = (t: string) => { const r = respell(t); return [spokenAddress(r.text), r.learned]; };
+  assert.deepEqual(said('Nova Lee Chaudhury, CHAU, CHOWDARY, 25 at gmail.com'), ['novaleechowdary25@gmail.com', [{ heard: 'Chaudhury', means: 'Chowdary' }]]);
+  assert.deepEqual(said('send it to Nova Lee Chaudhury C H O W D A R Y 25 at the rate gmail dot com')[0], 'send it to novaleechowdary25@gmail.com'); assert.deepEqual(said('my name is Jon Smith, S M Y T H E.')[0], 'my name is Jon Smythe.');
+  for (const t of ['open the NASA page', 'Look at gmail.com', 'send the PDF to Maya', 'I am at Google', 'Maya is at Gmail now']) assert.deepEqual(said(t), [t, []]);
 });

@@ -1,7 +1,7 @@
 # Native helper protocol
 
 Asku Pilot's app is written in TypeScript. Everything that touches the operating system goes through a small native
-program that the app starts and talks to: `native/mac/AskuHelper.swift` on macOS and `native/win/AskuHelper.cs` on
+program that the app starts and talks to: `native/mac/main.swift` on macOS and `native/win/AskuHelper.cs` on
 Windows. Both speak the protocol on this page, so the rest of the app does not know which system it runs on.
 
 ## Transport
@@ -38,6 +38,8 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
 | `open_app` | `{name}` | `{app}` the name that was opened |
 | `quit_app` | `{name}` | `{app}` asks the app to quit, so it can still ask about unsaved work (macOS) |
+| `video` | `{clips: [{file, from?, to?, speed?, mute?}], titles?, music?, shape?, fill?, fade?, out}` | `{file, seconds, width, height}` makes a new video; the originals are only read (macOS) |
+| `video_about` | `{file}` | `{seconds, width, height, sound}` (macOS) |
 | `messages` | | `{rows}` the newest chats in Messages, one line each with sender, last message and time, read without bringing it to the front. Only used to find a one-time code; the lines never leave the app (macOS) |
 | `open_url` | `{url}` http, https or mailto only | `{}` |
 | `apps` | | `{apps: [{name, pid, front}]}` visible apps only |

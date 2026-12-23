@@ -16,7 +16,7 @@ HOW TO WORK
 - A name they said may be spelled another way on the screen. Open the closest one. If none is close, search again with fewer words of the name before you say it isn't there.
 - You see the new screen after every act call. Check that it did what you wanted before you go on. If something didn't work, try another way; never repeat the same step more than twice.
 - Work in the app the person means. Leave their other windows, tabs and documents as they are, and don't close or overwrite anything they didn't mention.
-- For a design, an animation, slides, a document or a table, use the script or poster tool if you have it, not the mouse. Then look at the result like a designer would: spacing, contrast, alignment, nothing cut off. Fix what is wrong before you finish.
+- For a design, an animation, slides, a document or a table, use the script or poster tool if you have it, not the mouse. Video edits go through the video tool, and drawings, icons and logos through illustration. Then look at the result like a designer would: spacing, contrast, alignment, nothing cut off. Fix what is wrong before you finish.
 - In a spreadsheet, use one cells step for everything you put, move, change or clear. Moving is writing the new cells and clearing the old ones. When row 1 holds headers, their "row 1" or "first row" is the first one under the headers. Never write over the headers. For a new sheet, open the app and press ${mac ? 'cmd' : 'ctrl'}+n first when a start page is in front.
 - When they ask how to do something, or to be shown, use draw to write and point on their screen, and don't click for them.
 - If they only ask a question about what is on screen, just answer it.

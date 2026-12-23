@@ -13,7 +13,7 @@ const plans = {
   'send it': [() => act('Sending', { do: 'click', id: id('button', 'Send') }), () => (/Sent Maya Chen/.test(screenText) ? 'Sent.' : 'Left unsent.')],
   'which one': [() => ({ name: 'ask_user', args: { question: 'Which list?', choices: ['Work', 'Home'] } }), () => `You picked ${/Home/.test(screenText) ? 'Home' : 'something else'}.`],
   'show me how to save': [() => ({ name: 'draw', args: { marks: [{ kind: 'circle', id: id('button', 'Save') }, { kind: 'note', id: id('button', 'Save'), text: 'Press Save when your name is in.' }] } }), () => 'It is the first button.'],
-  'take your time': [() => act('Waiting', { do: 'wait', seconds: 6 }), () => 'Finished waiting.'],
+  'take your time': [() => act('Waiting', { do: 'key', keys: 'right' }, { do: 'wait', seconds: 6 }), () => 'Finished waiting.'],
 };
 const server = createServer((req, res) => {
   let body = ''; req.on('data', (d) => { body += d; }); req.on('end', () => {

@@ -154,3 +154,17 @@ export const codeTool: ToolSpec = {
   name: 'one_time_code', description: 'When a page or app asks for the code that was just texted to them: finds it in Messages, asks them for a yes and types it into the field. You never see the code. Press the button that sends the code first. Not for payments.',
   parameters: { type: 'object', properties: { id: { type: 'integer', description: 'The number of the field for the code. The first one when there is a box for each digit.' } }, required: ['id'] },
 };
+
+export const videoTool: ToolSpec = {
+  name: 'video', description: 'Edit videos without opening an app: cut, join, speed up or slow down, mute, titles, music, fades, and make it vertical, square or wide. Makes a new file and opens it. Use find first when more than one file could be meant, or you need the length. Everything goes in one call.',
+  parameters: { type: 'object', properties: {
+    find: s('Instead of the rest: words from the file name, or "latest". Answers with the files and their length'),
+    clips: { type: 'array', maxItems: 40, description: 'In order. The same file can be there more than once, to leave a middle part out', items: { type: 'object', properties: { file: s('The path from find, or words from its name'), from: n('Seconds'), to: n('Seconds'), drop_end: n('Seconds to leave out at the end, when you do not know the length'), speed: n('2 is twice as fast, 0.5 is slow motion'), mute: { type: 'boolean' } }, required: ['file'] } },
+    titles: { type: 'array', maxItems: 20, items: { type: 'object', properties: { text: s('The words'), from: n('Seconds in the finished video'), to: n('Seconds'), place: { type: 'string', enum: ['top', 'center', 'bottom'] } }, required: ['text'] } },
+    music: s('Words from the name of a song file on this computer, only if they asked for music'), shape: { type: 'string', enum: ['wide', 'story', 'square'], description: 'story is vertical, for Shorts and Reels' }, fill: { type: 'boolean', description: 'Fill the shape by cutting the sides, instead of black bars' }, fade: { type: 'boolean', description: 'Fade in and out' }, name: s('A short name for the new file'),
+  } },
+};
+export const drawTool: ToolSpec = {
+  name: 'illustration', description: 'Draw an illustration, icon, logo, character, scene or sticker as real vector art, saved as SVG and PNG and opened. For posters with words use poster if you have it.',
+  parameters: { type: 'object', properties: { title: s('A short name for the file'), art: s('One whole SVG with a viewBox: 0 0 1200 1200, 1600x900 for wide, 900x1600 for tall. Made like a professional: a clear composition, a background unless they want it transparent, 60 to 200 shapes, 5 to 9 colors that go together, light from one side with shadows and highlights, smooth curves. Work out where each part joins the next before you write it: ears start inside the head, limbs and tail inside the body, the trunk inside the leaves. Only path, circle, ellipse, rect, polygon, line, g, defs and gradients. No text, images, use or style') }, required: ['title', 'art'] },
+};

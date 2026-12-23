@@ -955,6 +955,8 @@ final class Server {
         case "open_app": return try hands.open(app: p["name"] as? String ?? "")
         case "open_url": try hands.open(url: p["url"] as? String ?? ""); return [:]
         case "apps": return ["apps": hands.apps()]
+        case "video": return try VideoMaker.make(p)
+        case "video_about": return try VideoMaker.about(p["file"] as? String ?? "")
         case "messages": return ["rows": try hands.messages()]
         case "quit_app": return try hands.quit(app: p["name"] as? String ?? "")
         case "focus": try hands.focus(pid_t(p["pid"] as? Int ?? 0)); return [:]

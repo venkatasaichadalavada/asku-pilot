@@ -28,6 +28,8 @@ export interface Computer {
   picture?(svg: string): Promise<string>;
   /** Runs a script inside an app and returns what it said. */
   script?(app: string, code: string): Promise<string>;
+  /** Waits until the person is not using the mouse or keyboard at this very moment. */
+  free?(): Promise<void>;
   /** The newest text messages, one line each. */
   messages?(): Promise<string[]>;
 }
@@ -42,7 +44,7 @@ export interface Person {
   remember(fact: string): void;
   keepGoing(steps: number, signal: AbortSignal): Promise<boolean>;
   /** What the app itself can do, such as the camera and scheduled tasks. Null when it is not one of those. */
-  own?(tool: string, args: Record<string, unknown>): string | null | Promise<string | null>;
+own?(tool: string, args: Record<string, unknown>): Promise<string | { text: string; image?: Snapshot['image'] } | null>;
 }
 
 export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
@@ -107,7 +109,7 @@ export class Agent {
     try {
       this.numbers.clear();
       const shot = await this.look(rules);
-      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? []).filter((x) => x.name !== 'one_time_code')], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
+      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? []).filter((x) => x.name !== 'one_time_code' && x.name !== 'video')], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
     } catch { /* only a head start */ }
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
@@ -120,7 +122,7 @@ export class Agent {
     const stopper = new AbortController(), signal = stopper.signal, started = Date.now(), scale = pointScale(model);
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
-    this.stopper = stopper; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
+    this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = false; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = '';
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -148,7 +150,7 @@ export class Agent {
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? []).filter((x) => !rules.small || x.name !== 'one_time_code' || wantsCode(task, shot.elements))], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
+        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? []).filter((x) => !rules.small || (x.name === 'one_time_code' ? wantsCode(task, shot.elements) : x.name !== 'video'))], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
         const reply = await ask().catch(async (e: unknown) => { if (signal.aborted || !(e instanceof ProviderProblem) || e.detail !== 'cut off') throw e; await sleep(500, signal); return ask(); });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
@@ -194,7 +196,7 @@ export class Agent {
           const did = finished(String(only!.args.say ?? '')); this.last = { task, reply: did }; this.turns.push({ role: 'results', results });
           return end('done', did);
         }
-        let image: Snapshot['image'];
+        let image: Snapshot['image'] = this.made; if (this.made) puzzled = !rules.small; this.made = undefined;
         if (acted) {
           const next = await this.look(rules);
           shot = next; space = new Space(shot, scale); image = !rules.small || this.unclear(shot) || / did not work: /.test(results.map((r) => r.text).join()) ? shot.image : undefined;
@@ -232,6 +234,10 @@ export class Agent {
     return { ...shot, window: '', image: undefined, elements: [] };
   }
 
+  /** What a tool just drew, for the model to look at. */
+  private made: Snapshot['image'];
+  /** True once this task has used the mouse or keyboard. Before that, the person's own hands are in nobody's way. */
+  hands = false;
   /** A one-time code that was just typed. While it may still be on the screen, nothing with it goes to a model. */
   private code: { is: string; until: number } | null = null;
   /** Every look goes through here, so a control keeps the same number for as long as it stays where it is. */
@@ -348,7 +354,7 @@ export class Agent {
         if (canKeep(fact)) this.person.remember(fact);
         return { text: 'Kept.', acted: false };
       }
-      default: { const own = await this.person.own?.(call.name, a) ?? null; if (own !== null) { c.steps.push({ text: own.replace(/[.]$/, ''), ms: Date.now() - t }); return { text: own, acted: false }; } }
+      default: { const got = await this.person.own?.(call.name, a) ?? null, own = got && typeof got === 'object' ? got.text : got; if (got && typeof got === 'object' && got.image) this.made = got.image; if (own !== null) { c.steps.push({ text: call.name === 'video' ? (a.clips ? 'Edited the video' : 'Looked for the video') : call.name === 'illustration' ? `Drew “${String(a.title ?? 'it').slice(0, 60)}”` : own.replace(/[.]$/, ''), ms: Date.now() - t }); return { text: own, acted: false }; } }
         return { text: `There is no tool called ${call.name}. Use: ${tools.map((x) => x.name).join(', ')}.`, acted: false };
     }
   }
@@ -382,6 +388,7 @@ export class Agent {
     const pc = this.computer, mine = c.rules.instructions ?? '';
     const ruled = !mine ? null : step.do === 'open_app' ? against(mine, step.name ?? '') : step.do === 'open_url' ? against(mine, siteName(/^https?:/i.test(step.text ?? '') ? step.text! : `https://${step.text}`)) : step.do !== 'wait' && step.do !== 'wait_for' ? against(mine, c.shot.app) : null;
     if (ruled) throw new StepProblem(`their instructions say "${ruled}". Do it another way, or tell them that.`);
+    if (!this.hands && step.do !== 'wait' && step.do !== 'wait_for') { await pc.free?.(); await this.gate(c.signal); this.hands = true; }
     if (step.do !== 'open_app' && step.do !== 'open_url' && step.do !== 'wait' && isBlockedApp(c.shot.app, c.rules.blockedApps)) throw new StepProblem(`${c.shot.app} is off limits. The person must do that part.`);
     switch (step.do) {
       case 'click': case 'double_click': case 'right_click': case 'type': {
@@ -666,7 +673,7 @@ function toMark(m: Record<string, unknown>, c: { space: Space; shot: Snapshot })
 export const asWritten = (v: string) => (/^(?:0\d|\+\d)[\d ()-]*$/.test(v) || (/^[\d ]+$/.test(v) && v.replace(/ /g, '').length > 11) ? `'${v}` : v);
 
 /** Requests a person would stop to think about for a second: corrections, and several people or things in one breath. */
-export const needsThought = (task: string) => task.trim().split(/\s+/).length > 12 || /^(?:no|not|wrong|oh no|wait)\b|\b(?:instead|i (?:said|told|meant|mean)|not that|rows?|columns?|each|respectively|except|swap|undo that)\b/i.test(task);
+export const needsThought = (task: string) => task.trim().split(/\s+/).length > 12 || /^(?:no|not|wrong|oh no|wait)\b|\b(?:draw|illustrat\w+|sketch|logo|icon|sticker|instead|i (?:said|told|meant|mean)|not that|rows?|columns?|each|respectively|except|swap|undo that)\b/i.test(task);
 
 /** A name they want kept that a new value in a sheet wrote over. */
 export function lost(task: string, elements: Pick<ScreenElement, 'role' | 'name' | 'value'>[], args: Record<string, unknown>[]): string | null {

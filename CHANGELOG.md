@@ -9,6 +9,8 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
   full name, Asku tries fewer words of it, and says so when the channel isn't there.
 - A new search replaces the words left in the search box.
+- Illustrations as real vector files, and video edits: cut, join, speed, titles, music, vertical or square (videos on a Mac).
+- A name or an email address that is spelled out letter by letter.
 - One-time codes from Messages on a Mac, typed after your yes.
 - Windows on ARM has its own download.
 - Spreadsheets: write, move and clear cells in Excel and Google Sheets, one row for each person.
