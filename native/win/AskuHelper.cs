@@ -133,6 +133,7 @@ namespace AskuPilot
         [DllImport("user32.dll", EntryPoint = "PostThreadMessageW")] public static extern bool PostThreadMessage(uint thread, uint message, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern UIntPtr SetTimer(IntPtr hwnd, UIntPtr id, uint ms, IntPtr proc);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] public static extern short GetKeyState(int key);
         [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
         [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
 
@@ -2351,8 +2352,7 @@ namespace AskuPilot
                 else if (char.IsControl(c)) continue;
                 else
                 {
-                    batch.Add(CharInput(c, false));
-                    batch.Add(CharInput(c, true));
+                    AddLetter(batch, c);
                 }
                 inBatch++;
                 // Tab and Enter can move the keyboard into a password field, so each ends its batch
@@ -2371,6 +2371,32 @@ namespace AskuPilot
 
         // This program is translated on an ARM computer, and apps there need a little longer for each letter.
         static readonly int LetterMs = OnArm() ? 6 : 1;
+
+        // Notepad on ARM can write the newest letter in place of the one before when letters are sent as text.
+        // Real key presses arrive one by one, so plain letters go that way there.
+        static void AddLetter(List<Native.INPUT> batch, char c)
+        {
+            short key = -1;
+            if (LetterMs > 1 && c >= ' ' && c < 127)
+            {
+                uint ignored;
+                IntPtr window = Native.GetForegroundWindow();
+                key = Native.VkKeyScanEx(c, Native.GetKeyboardLayout(window == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(window, out ignored)));
+            }
+            int shift = (key >> 8) & 0xFF;
+            if (key == -1 || shift > 1)
+            {
+                batch.Add(CharInput(c, false));
+                batch.Add(CharInput(c, true));
+                return;
+            }
+            ushort vk = (ushort)(key & 0xFF);
+            bool caps = (Native.GetKeyState(0x14) & 1) != 0 && char.IsLetter(c), held = (shift == 1) != caps;
+            if (held) batch.Add(KeyInput(0x10, false));
+            batch.Add(KeyInput(vk, false));
+            batch.Add(KeyInput(vk, true));
+            if (held) batch.Add(KeyInput(0x10, true));
+        }
 
         static bool OnArm()
         {
