@@ -182,6 +182,8 @@ export function instant(words: string, k: Known): Quick[] | null {
   const also = one(`open ${m[2]!}`, k); if (also && /^(?:please |can you |could you |hey asku |asku )*(?:open|launch|start)\b/i.test(m[1]!) && !/^(?:open|go|search|play|type|write|send|make|create|find|close|show)\b/i.test(m[2]!)) return [...first, ...also];
   // "Open Brave and search for YouTube and search for songs": each search goes to what the part before it opened.
   const last = first.at(-1)!, home = last.do === 'url' ? starts[last.url] : undefined, site: Site | null = last.do === 'app' ? (browsers.test(last.name) ? 'web' : null) : last.do === 'url' ? home ?? null : k.site ?? null;
+  // "Search for a film and play it": "it" is what the search finds, not the player's own key.
+  if (last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && /^(?:(?:play|open|watch|start|put on) (?:it|that|this)|(?:put|turn) (?:it|that) on|(?:keep|make|put) (?:it|that) .*full)\b/i.test(m[2]!)) return null;
   const rest = instant(m[2]!, { ...k, site, app: last.do === 'app' ? last.name : k.app }); if (!rest) return null;
   const next = rest[0]!, same = home && next.do === 'url' && next.name === (last as { name: string }).name && next.url !== (last as { url: string }).url;
   return [...(same ? first.slice(0, -1) : first), ...rest];

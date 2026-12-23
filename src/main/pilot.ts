@@ -10,7 +10,8 @@ import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Messa
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
-import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched } from '../core/sites.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
+import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { against, siteName, touches } from '../core/orders.ts';
@@ -24,7 +25,7 @@ import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { windowSays, type How } from '../core/windows.ts';
-import type { LogStep, Provider, Snapshot } from '../core/types.ts';
+import type { LogEntry, LogStep, Provider, Snapshot } from '../core/types.ts';
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
@@ -439,6 +440,7 @@ export class Pilot {
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
     } catch { return false; }
+    const find = steps.findLast((q) => q.do === 'url' && /youtube\.com\/results\?/.test(q.url)); if (find?.do === 'url') this.sought = { what: searched(find.url), at: Date.now() };
     const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? windowSays[last.how] : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.answeredAt = Date.now();
@@ -785,20 +787,32 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += '\n\n(They want the video with the most views. If YouTube is not open with the results, search there first. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
     }
+    // A small model gets one thing at a time, and only what nothing here can do by itself.
+    const small = !quick && !route && !shop && nth === null && top === null && this.pick(words).provider === 'local';
+    const list = small && !note && !this.part && !sceneFrom(words) && !(isMac && videoAsk(words)) ? gather(parts(words), (w) => !!this.quick(w)) : [];
+    if (list.length > 1) return this.oneByOne(words, list, aloud);
     if (!quick && !route && !shop && nth === null && top === null && await this.writeNow(words)) return;
+    const video = small ? lead(words, site) : null, clip = small && !this.starting?.stopped ? clipAsk(words, site) ?? (video && !video.shorter ? { what: video.what } : null) : null;
+    if (clip && against(mine, 'youtube')) return this.tell(`**I left that alone.** Your instructions say “${against(mine, 'youtube')}”. You can change that in Settings, under Instructions.`);
+    const onTube = async (): Promise<boolean> => !!clip && !touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }]) && this.playNamed(words, clip);
+    if (!clip?.loose && await onTube()) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
-    const other = quick || route || shop || nth !== null || top !== null || lead(words, site) ? null : maybeApp(words);
+    const other = quick || route || shop || nth !== null || top !== null || (clip ? !clip.loose : lead(words, site)) ? null : maybeApp(words);
     if (other && !against(mine, other.name) && !isBlockedApp(other.name, s.blockedApps)) {
       this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Looking for ${other.name}` });
       if (await this.fast(words, [{ do: 'app', name: other.name }])) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       if (other.sure) return this.tell(`**I can’t find an app called “${other.name}” on this computer.** If it has a website, say “open the ${other.name} website”.`);
     }
+    // "Open Avengers" on YouTube: no app is called that, so it is a video.
+    if (clip?.loose && await onTube()) return;
+    if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    if (clip) note += `\n\n(They most likely mean a video on YouTube: “${clip.what}”. Search there if the results are not open yet, then click the title of the one that fits.)`;
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     void this.helper.call('watch', { on: true }).catch(() => {});
     const front = this.releaseKeyboard();
-    let task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}`;
+    let task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}${this.part ? context(this.part.whole, this.part.done, words) : ''}`;
     const first = route || top !== null ? null : lead(words, site);
     const found = first && await this.search(first, front); if (found) task += found.note;
     let who = this.pick(this.task);
@@ -835,6 +849,80 @@ export class Pilot {
     else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
+  }
+  /** The part of a longer request that is being done now, and what would have been shown about it. */
+  private part: { whole: string; done: string[]; shown: Partial<BarState> } | null = null;
+  /** The last search on YouTube, for "play the trailer" after it. */
+  private sought = { what: '', at: 0 };
+  /** Several commands in one sentence, each done as a request of its own. One Stop, one entry in the log and one answer for all of them. */
+  private async oneByOne(words: string, list: string[], aloud: boolean): Promise<void> {
+    const started = Date.now(), entries: LogEntry[] = [], over = () => !!this.starting?.stopped || !!this.rejoined; let problem: BarState['problem'] | undefined;
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' });
+    const one = async (part: string, done: string[]): Promise<Did> => {
+      if (over()) return { how: 'stopped', reply: '' };
+      const front = await this.inFront(), last = this.quick(part, siteInFront(front), front.app.trim())?.at(-1), got: LogEntry[] = this.store.gathered = [], now = this.part = { whole: words, done, shown: {} as Partial<BarState> };
+      try { this.byVoice = aloud; await this.start(part); } finally { this.store.gathered = null; this.part = null; this.byVoice = false; }
+      entries.push(...got); if (now.shown.mode === 'problem') problem = now.shown.problem;
+      const did = verdict(got, now.shown.reply || now.shown.problem?.title || '', over());
+      if (did.how === 'done' && done.length + 1 < list.length) { this.set({ mode: 'work', status: 'Next' }); if (last) await this.settled(last, over);
+        // The button for the whole screen comes with the player.
+        else if (/^\W*Playing /.test(did.reply)) for (const from = Date.now(); Date.now() - from < 3000 && !over(); await sleep(200)) { const s = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 400, excludePids: [process.pid] }).catch(() => null); if (!s || s.elements.some((e) => e.role === 'button' && /full ?screen\b/i.test(e.name))) break; }
+      }
+      return over() ? { how: 'stopped', reply: '' } : did;
+    };
+    const r = await inOrder(list, one); if (this.rejoined) return;
+    const reply = summary(r), sum = (f: (e: LogEntry) => number) => entries.reduce((n, e) => n + f(e), 0), ms = Date.now() - started, model = entries.findLast((e) => e.model !== 'no model needed')?.model ?? 'no model needed', steps = entries.flatMap((e) => e.steps), cost = entries.some((e) => e.cost === null) ? null : sum((e) => e.cost ?? 0);
+    this.store.record({ id: randomUUID(), at: started, task: words, outcome: r.end?.how ?? 'done', reply, steps, ms, model, input: sum((e) => e.input), output: sum((e) => e.output), cost }); this.agent.told(words, reply); this.onDone();
+    this.answeredAt = Date.now(); this.aloud = this.hushed = false; this.cursor(null);
+    if (problem) return this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'problem', problem: { ...problem, text: `${problem.text}${r.done.length ? ` Done before that: ${r.done.map((p) => `“${p}”`).join(', ')}.` : ''}` }, steps, ms });
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply, steps, ms, cost, canSave: false });
+    if (!r.end && model === 'no model needed') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 4000);
+  }
+  /** Waits until what was just opened is in front, so the next part meets it and not what was there before. */
+  private async settled(q: Quick, over: () => boolean): Promise<void> {
+    if (q.do !== 'app' && q.do !== 'url' && q.do !== 'folder') return;
+    const site = q.do === 'url' ? siteInFront({ app: 'Safari', window: `${/^https?:/.test(q.url) ? new URL(q.url).hostname : ''}/` }) : null, sought = q.do === 'url' && /^https?:/.test(q.url) ? searched(q.url).toLowerCase() : '', sheet = q.do === 'app' && /\bexcel\b/i.test(q.name); let asked = false;
+    for (const from = Date.now(); Date.now() - from < (sheet ? 9000 : 4000) && !over(); await sleep(120)) {
+      const now = await this.inFront(), there = q.do === 'app' ? now.app.trim().toLowerCase() === q.name.toLowerCase() : q.do === 'url' && site ? siteInFront(now) === site && now.window.toLowerCase().includes(sought) : Date.now() - from > 800;
+      if (!there) continue; if (!sheet) { await sleep(300); return; }
+      // Excel begins with a page of templates. A new book, once it can take the key, as a person would.
+      const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null); if (!shot || shot.elements.some((e) => e.role === 'cell')) return;
+      if (!asked && Date.now() - from > 1200) { asked = true; await this.helper.call('key', { keys: isMac ? 'cmd+n' : 'ctrl+n', pid: shot.pid, own: process.pid }).catch(() => {}); }
+    }
+  }
+  /** "Put on the Avengers trailer", "the Telugu one": the video on the page that goes best with the name, or the first good one of a search. */
+  private async playNamed(words: string, clip: Clip): Promise<boolean> {
+    const started = Date.now(), over = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Finding it' });
+    try {
+      let shot = await look(); const tube = siteInFront(shot) === 'youtube', before = Date.now() - this.sought.at < 600_000 ? this.sought.what : tube ? tubeTitle(shot.window) : '';
+      if (clip.last && !before) return false;
+      // In a player of its own, a song is meant there.
+      if (/^(?:spotify|music|tv|vlc|quicktime player|netflix|podcasts|deezer|tidal)$/i.test(shot.app.trim()) || siteInFront(shot) === 'netflix') return false;
+      const what = clip.last ? wider(clip.what, before) : clip.what, searchedIt = (w: string) => tube && w.toLowerCase().includes(what.toLowerCase());
+      let it = tube ? closest(what, results('youtube', shot.elements)) : null;
+      if (over() || !it && (tube ? control(clip.what, shot.elements) : !clip.last && onScreen(what, shot.elements))) return false;
+      if (!it) {
+        const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`; this.set({ status: 'Searching YouTube' });
+        // The results of this very search may only be loading still.
+        if (!searchedIt(shot.window)) { await this.openPage(url); if (await this.arrived({ url, what, note: '', say: '' }) !== 'yes') return false; }
+        this.sought = { what, at: Date.now() };
+        // A clear match counts at once. When the page stays without one, half of the name is enough.
+        for (const from = Date.now(); !it && Date.now() - from < 4000 && !over(); it || await sleep(200)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); }
+      }
+      if (!it || over() || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
+      const title = titleOf(it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
+      await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
+      let there = false; const old = tubeTitle(shot.window);
+      // The count of notifications in front of a title changes by itself, so only the title counts.
+      for (const until = Date.now() + 4000; !there && Date.now() < until && !over(); await sleep(150)) { const now = await this.inFront(), title = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!title && title !== old; }
+      if (!there) return false;
+      const ms = Date.now() - started, reply = `Playing “${title}”.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
+      setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);
+      return true;
+    } catch { return false; }
   }
   /** A key comes first. A model on this computer takes short tasks only if the person chose that. */
   private pick(task: string): Who {
@@ -983,7 +1071,11 @@ export class Pilot {
   private barHome(): [number, number] { const b = this.bar.getBounds(), o = this.overlay.getBounds(), p = this.store.settings.position; return [b.x - o.x + (p === 'left' ? 37 : p === 'right' ? b.width - 37 : b.width / 2), b.y - o.y + 29]; }
 
   onState: (state: BarState) => void = () => {};
-  set(change: Partial<BarState>): void { this.state = { ...this.state, ...change }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state); }
+  set(change: Partial<BarState>): void {
+    // The end of one part is not the end of the request, so it is kept and not shown.
+    if (this.part && change.mode && /^(?:reply|problem|rest)$/.test(change.mode)) { this.part.shown = { ...this.part.shown, ...change }; return; }
+    this.state = { ...this.state, ...change }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state);
+  }
   private send(w: BrowserWindow, name: string, ...args: unknown[]): void { if (!w.isDestroyed()) w.webContents.send(name, ...args); }
 }
 
