@@ -183,3 +183,56 @@ export function fitting(answer: string, list: Watched[]): { play: Watched } | { 
   if (one) return { play: one };
   const again = /^["“'*]*([^"”*\n]{2,80})/.exec(line('SEARCH'))?.[1]?.replace(/\s+/g, ' ').trim(); return again ? { search: again } : null;
 }
+
+const video = '(?:trailers?|teasers?|songs?|videos?|clips?|scenes?|interviews?|highlights?|bhajans?)', tongues = /^(?:telugu|hindi|tamil|english|kannada|malayalam|punjabi|bengali|marathi|urdu|gujarati|spanish|french|korean|japanese)$/;
+/** Words that say what kind of thing it is, not which one. */
+const kind = new RegExp(`^(?:${video}|official|full|latest|newest|new|recent|films?|movies?|music|hd|4k|one|the|an?|of|from|in|by|for|with|and|to|on|version|language|any|some|good|nice|best|another|other|random|right|that|this|please|you|tube|youtube)$`);
+const names = (what: string) => letters(what).filter((w) => !kind.test(w));
+/** The kinds a title says it is. A song is not the trailer, however well the name fits. */
+const kinds = /^(?:trailer|teaser|interview|reaction|review)s?$/;
+/** A video asked for by its name. `loose`: it may as well be the name of an app or of something on the page. `last`: the name is in the search before it. */
+export interface Clip { what: string; loose?: boolean; last?: boolean }
+/** "Put on the Avengers trailer", and with YouTube in front also "the Telugu one". Null when another app is named, or when it isn't about a video. */
+export function clipAsk(words: string, site: Site | null): Clip | null {
+  const s = tidy(words).replace(/ (?:on|in|from) you ?tube$/i, ''); if (notYouTube.test(s) || elsewhere.test(s) || twoThings(s)) return null;
+  const here = site === 'youtube', m = /^(play|open|watch|put on|put|show me|start playing|start|see|listen to|click(?: on)?|choose|select|pick)(?: up| me)? (.+)$/i.exec(s);
+  const bare = here && !m && !/^(?:how|what|why|where|who|which|when|is|are|was|do|does|did|can|should|i|you|we|he|she|they|no|not|yes|close|stop|pause|next|skip|full|make|go|turn|like|save|share|delete|remove|add|search|find)\b/i.test(s) && new RegExp(`^(?:the )?(?:[\\p{L}\\p{N}'’-]+ ){1,6}(?:one|${video})$`, 'iu').test(s) ? s : null, body = m?.[2] ?? bare;
+  if (!body) return null;
+  // "Play the trailer", right after a search for the film.
+  const only = /^(?:(?:the|its|that|this|a) )?((?:(?:official|full|latest|new|first) )*(?:trailer|teaser|clip|interview|highlights|official video|video song))$/i.exec(body); if (only) return { what: only[1]!.toLowerCase(), last: true };
+  if (pointing.test(body) || !names(body).length) return null;
+  // Things of the computer and of the page, their own files, and what only they can know.
+  if (/^(?:my|how|where|what|why|a new)\b|\b(?:editors?|players?|calls?|games?|files?|folders?|settings|apps?|tabs?|windows?|channels?|playlists?|websites?|site|page|history|library|subscriptions?|notifications?|shorts|home|menu|profile|account|description|captions?|subtitles?|comments?|i|we|he|she|yesterday)\b|\.\w{2,4}$/i.test(body)) return null;
+  if (/^put$/i.test(m?.[1] ?? '') && /\b(?:in|into|on|to|under|at|next to) (?:the|my|an?|row|column|left|right|full)\b/i.test(body)) return null;
+  const said = new RegExp(`\\b${video}\\b`, 'i').test(body) || / one$/i.test(body); if (!here && !new RegExp(`\\b${video}\\b`, 'i').test(body)) return null;
+  if (!said && /^(?:click|choose|select|pick|start$|see)/i.test(m?.[1] ?? '')) return null;
+  const what = query(body.replace(/^(?:the|an?) /i, '').replace(/^(?:video|song|trailer|clip) (?:of|called|named) /i, '').replace(/ one$/i, '')); if (!what) return null;
+  // "The Hindi one" names only what is different from the search before it.
+  return { what, ...(said ? {} : { loose: true }), ...(names(what).length < 2 && (/ one$/i.test(body) || tongues.test(names(what)[0]!)) ? { last: true } : {}) };
+}
+/** How well a title goes with a name, by spelling and by sound. 0 when a word that matters is missing. `loose` lets half of them be missing. */
+function closeness(what: string, name: string, loose: boolean): number {
+  const pairs = (l: string[]) => [...l, ...l.slice(1).map((w, i) => l[i]! + w)], title = pairs(letters(titleOf(name))), all = pairs(letters(name)), want = names(what); if (!want.length) return 0;
+  const like = (w: string, list: string[]) => list.some((x) => (tongues.test(w) || tongues.test(x) ? distance(w, x) < 2 : sameWord(w, x)));
+  // "Dooms day" is one word in the title.
+  const each = want.map((w, i) => (title.includes(w) ? 1 : like(w, title) || [w + (want[i + 1] ?? ''), (want[i - 1] ?? '') + w].some((x) => x !== w && title.includes(x)) ? 0.9 : like(w, all) ? 0.6 : 0)), missed = each.filter((x) => !x).length;
+  if (missed > (loose ? Math.floor(want.length / 2) : want.length > 3 ? 1 : 0)) return 0;
+  if (!loose && letters(what).some((w) => kinds.test(w) && !title.some((x) => x.replace(/s$/, '') === w.replace(/s$/, '')))) return 0;
+  const extra = letters(what).filter((w) => kind.test(w) && title.includes(w)).length * 0.05, other = /\b(?:reaction|review|explained|breakdown|spoof|parody|fan ?made|concept|troll)\b/i, off = other.test(name) && !other.test(what) ? 0.3 : 0;
+  return Math.max(0.01, each.reduce<number>((a, b) => a + b, 0) / want.length + extra - off);
+}
+/** The result that goes best with a name. The one further up wins when two are as good. */
+export function closest(what: string, list: Seen[], loose = false): Seen | null {
+  let best: Seen | null = null, top = 0; for (const e of list) { const n = closeness(what, e.name, loose); if (n > top + 0.001) { best = e; top = n; } } return best;
+}
+/** Something on the screen goes by this name, so that may be what they mean: a file, a song in a list, a link. */
+export const onScreen = (what: string, elements: Seen[]): boolean => !!closest(what, elements.filter((e) => !/^(?:textfield|textarea|password|window)$/.test(e.role) && e.name.length < 200));
+/** Whether a control of the page itself is called that, so it is not the name of a video. */
+export const control = (what: string, elements: Seen[]): boolean => { const films = new Set(results('youtube', elements).map((e) => e.id)), w = letters(what).join(' '); return elements.some((e) => !films.has(e.id) && /^(?:button|link|tab|menuitem|menu|checkbox|popup)$/.test(e.role) && letters(e.name).join(' ') === w); };
+/** What the search in front, or the page of a video, is called. */
+export const tubeTitle = (window: string): string => /^(?:\(\d+\+?\) )?(.+?) - YouTube\b/.exec(window.trim())?.[1] ?? '';
+/** "The trailer" or "the Hindi one" together with the search before it. */
+export function wider(what: string, before: string): string {
+  const old = before.trim().split(/\s+/).filter(Boolean); if (!old.length || old.length > 8) return what;
+  const mine: string[] = letters(what), swap = mine.some((w) => tongues.test(w)), kept = old.filter((w) => { const l = letters(w)[0] ?? ''; return l && !(swap && tongues.test(l)) && !mine.includes(l); }); return [...kept, what].join(' ');
+}

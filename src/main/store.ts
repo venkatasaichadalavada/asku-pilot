@@ -38,6 +38,8 @@ export class Store {
   }
   hasKey(): Record<string, boolean> { return Object.fromEntries(Object.keys(this.keys).map((k) => [k, true])); }
 
-  record(entry: LogEntry): void { this.log = [entry, ...this.log].slice(0, 200); write('logbook.json', this.log); }
+  /** While the parts of one request are being done, their entries wait here and become one. */
+  gathered: LogEntry[] | null = null;
+  record(entry: LogEntry): void { if (this.gathered) { this.gathered.push(entry); return; } this.log = [entry, ...this.log].slice(0, 200); write('logbook.json', this.log); }
   clearLog(): void { this.log = []; write('logbook.json', []); }
 }
