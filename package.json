@@ -29,6 +29,7 @@
     "test:tasks": "node scripts/tasks.mjs && node scripts/form.mjs",
     "pictures": "electron scripts/pictures.cjs",
     "smoke": "node scripts/smoke.mjs",
+    "test:auto": "node scripts/auto.mjs",
     "test:local": "node scripts/local.mjs"
   },
   "devDependencies": {

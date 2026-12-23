@@ -71,5 +71,5 @@ ${p.poster ? `"open photoshop and design an animated poster for a music night" -
 "which button is grey?" -> The Export button is grey.
 "how do I add a photo?" -> draw {"marks":[{"kind":"circle","id":7},{"kind":"note","id":7,"text":"Press this button to add a photo."}]}
 "show me how to rename it" -> draw {"marks":[{"kind":"circle","id":3},{"kind":"note","id":3,"text":"Type the new name here, then press Save."}]}
-${p.instructions.trim() ? `\nHow this person likes things done: ${p.instructions.trim()}\n` : ''}${p.memory.length ? `\nAbout this person: ${p.memory.join('; ')}\n` : ''}`;
+${p.instructions.trim() ? `\nTheir own rules. Follow every one in every task, also what it says not to do:\n${p.instructions.trim()}\n` : ''}${p.memory.length ? `\nAbout this person: ${p.memory.join('; ')}\n` : ''}`;
 }

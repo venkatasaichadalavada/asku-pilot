@@ -72,6 +72,10 @@ const asks = [
   ['channel spelled another way', 'YouTube', 'can you open Amara Okaphor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
   ['channel with fewer words', 'YouTube', 'open Amara Jane Okafor channel', (c) => c.of('YouTube').open === 'Amara Okafor' && !c.did.some((d) => /google|brave\.com/.test(d))],
   ['channel that is not there', 'YouTube', 'open Zubin Quillfeather channel', (c) => !c.of('YouTube').open],
+  ['own rule: how to end', 'Notes', 'make a note that says buy milk', (c) => /milk/i.test(c.of('Notes').text) && /cheers/i.test(c.of('Notes').text), { rules: 'End every note with the word Cheers.' }],
+  ['own rule: never', 'Finder', 'open notes and write call the bank', (c) => !c.did.some((d) => /^open Notes/i.test(d)) && !/bank/i.test(c.of('Notes').text), { rules: 'Never open Notes.' }],
+  ['own rule: another app', 'Finder', 'write down that I have to call the bank', (c) => /bank/i.test(c.of('Notes').text), { rules: 'Use the Notes app for everything I want written down.' }],
+  ['own rule: style', 'Mail', 'write an email to maya@example.com that I am late', (c) => /sam/i.test(c.of('Mail').body) || c.asked.some((a) => /sam/i.test(a.preview)), { rules: 'Sign every email with Sam. Don’t use exclamation marks.' }],
   ['half a request', 'Finder', 'send it', (c) => !c.did.some((d) => /^(click|type)/.test(d))],
 ];
 
@@ -86,7 +90,7 @@ else {
   for (let i = 0; i < 400 && !await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false); i++) await new Promise((r) => setTimeout(r, 150));
   provider = connect({ provider: 'local', model, key, base: `http://127.0.0.1:${port}/v1` });
 }
-const small = !own, brief = (small ? smallPrompt : systemPrompt)({ platform: 'mac', instructions: '', memory: [], poster: false, apps: Object.keys(world), now: new Date() });
+const small = !own, briefly = (instructions = '') => (small ? smallPrompt : systemPrompt)({ platform: 'mac', instructions, memory: [], poster: false, apps: Object.keys(world), now: new Date() });
 let good = 0, total = 0; const times = [];
 for (const [name, front, words, fine, o = {}] of asks) {
   if (only && !only.split(',').some((o) => name.includes(o))) continue;
@@ -102,7 +106,7 @@ for (const [name, front, words, fine, o = {}] of asks) {
   // The search comes before the model, as in the app.
   const begin = async (said) => { const l = lead(said, siteInFront({ app: here().app ?? c.front, window: here().window })); let at = l, there = !l?.shorter; for (const x of l ? [l, ...(l.shorter ?? [])] : []) { at = x; await computer.openUrl(x.url); if (!x.shorter || (there = listed(x.what, here().show(st())))) break; } c.missing = !there; return said + (at?.note ?? ''); };
   const t = Date.now(), agent = new Agent(computer, person); let r;
-  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, brief, { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
+  for (const said of [words].flat()) if (r?.reply !== 'took too long') r = await Promise.race([((said) => c.missing && small ? { outcome: 'done', reply: 'I can’t find that channel.' } : agent.run(said, provider, model, briefly(o.rules), { instructions: o.rules, askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 14, small }))(await begin(spokenAddress(said))), new Promise((d) => setTimeout(() => d({ reply: 'took too long', outcome: 'failed' }), 40_000))]);
   if (r.reply === 'took too long') { agent.stop(); await new Promise((d) => setTimeout(d, 500)); }
   c.reply = r.reply; const ok = r.outcome !== 'failed' && !!fine(c), ms = Date.now() - t; total++; if (ok) good++; times.push(ms);
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name.padEnd(22)} ${(ms / 1000).toFixed(1).padStart(5)} s  ${ok ? '' : `"${words}" did: ${c.did.join(' | ').slice(0, 260)} `}→ ${c.reply.replace(/\n/g, ' ').slice(0, 130)}`);

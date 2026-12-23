@@ -31,6 +31,9 @@ jobs:
       - name: Run whole tasks in a test window
         if: always()
         run: npm run test:tasks
+      - name: Automations and the person's own instructions
+        if: always()
+        run: npm run test:auto
       - name: Run a task with a real model on this computer
         run: npm run test:local
       - name: Package the installer
@@ -51,3 +54,5 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Automations and the person's own instructions
+        run: npm run test:auto

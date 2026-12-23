@@ -2,6 +2,7 @@ import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
 import { canKeep, plainAnswer } from './personal.ts';
 import { posterScript, readArt, readPoster } from './poster.ts';
+import { against, siteName } from './orders.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
 import { smallTools } from './small.ts';
@@ -40,7 +41,7 @@ export interface Person {
   own?(tool: string, args: Record<string, unknown>): string | null | Promise<string | null>;
 }
 
-export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
+export interface Rules { askFor: Record<Guard, boolean>; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
 
 export interface Outcome {
   outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
@@ -127,7 +128,7 @@ export class Agent {
       let shot = await this.look(rules), space = new Space(shot, scale);
       if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
       this.trim();
-      if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task), image: this.unclear(shot) ? shot.image : undefined });
+      if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task) + (rules.instructions?.trim() ? `\n\nPut these rules of theirs into what you write and do now: ${rules.instructions.trim().slice(0, 800)}` : ''), image: this.unclear(shot) ? shot.image : undefined });
       else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
 
       let before = '', same = 0, puzzled = !rules.small && needsThought(task), nudged = false, doubted = false, told = false;
@@ -344,7 +345,9 @@ export class Agent {
   }
 
   private async step(step: Step, c: { space: Space; shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
-    const pc = this.computer;
+    const pc = this.computer, mine = c.rules.instructions ?? '';
+    const ruled = !mine ? null : step.do === 'open_app' ? against(mine, step.name ?? '') : step.do === 'open_url' ? against(mine, siteName(/^https?:/i.test(step.text ?? '') ? step.text! : `https://${step.text}`)) : step.do !== 'wait' && step.do !== 'wait_for' ? against(mine, c.shot.app) : null;
+    if (ruled) throw new StepProblem(`their instructions say "${ruled}". Do it another way, or tell them that.`);
     if (step.do !== 'open_app' && step.do !== 'open_url' && step.do !== 'wait' && isBlockedApp(c.shot.app, c.rules.blockedApps)) throw new StepProblem(`${c.shot.app} is off limits. The person must do that part.`);
     switch (step.do) {
       case 'click': case 'double_click': case 'right_click': case 'type': {
@@ -561,6 +564,7 @@ const pasts: Record<string, string> = { writing: 'Wrote', filling: 'Filled', ope
 export function finished(say: string): string { const [first = '', ...rest] = say.trim().replace(/[.…!]+$/, '').split(/\s+/), past = pasts[first.toLowerCase()]; return past && rest.length ? `**${past} ${rest.join(' ')}.**` : '**Done.**'; }
 /** Small models sometimes pick the wrong box. Words that clearly do not belong in a field are sent back with the reason. */
 export function misfit(field: string, value: string, task: string): string | null {
+  if (/\bsubject\b/i.test(field) && /^\S+@\S+$/.test(value.trim())) return `“${field}” says what the email is about, in a few words. The address goes in To.`;
   const f = field.toLowerCase(), v = value.trim(); if (!v) return null;
   if (/\b(date|birthday|birth|dob)\b/.test(f) && !/\d/.test(v)) return `“${field}” takes a date, not “${v.slice(0, 40)}”. Find the right field in the list.`;
   if (/\be-?mail\b/.test(f) && !/subject|body|message/.test(f) && !v.includes('@')) return `“${field}” takes an email address, not “${v.slice(0, 40)}”.`;

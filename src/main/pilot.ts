@@ -7,6 +7,7 @@ import { Agent, type Computer, type Outcome, type Person, type Rules } from '../
 import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { lead, listed, sameTab, siteInFront, type Lead, type Site } from '../core/sites.ts';
+import { against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, goesOn, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, saidAgain, understand } from '../core/words.ts';
@@ -361,7 +362,9 @@ export class Pilot {
   private async start(words: string, note = ''): Promise<void> {
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
-    if (quick && await this.fast(words, quick)) return;
+    const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? (lead(words, site) && against(mine, 'youtube'));
+    if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
+    if (quick && !touches(mine, quick) && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words);
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
@@ -421,7 +424,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, blockedApps: s.blockedApps, instructions: s.instructions, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool]), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});
