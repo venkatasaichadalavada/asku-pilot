@@ -9,6 +9,9 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - "Open the … YouTube channel" and "play … on YouTube" search YouTube itself and then open what you asked for. If nobody goes by the
   full name, Asku tries fewer words of it, and says so when the channel isn't there.
 - A new search replaces the words left in the search box.
+- Spreadsheets: write, move and clear cells in Excel and Google Sheets, one row for each person.
+- Your instructions hold for every model, also what they say never to open. Reminders and tasks due at the same minute wait for each other.
+- Talk in the room is not taken for a request.
 - Automations: tasks and reminders at a set time, or every few hours.
 - Whole forms in one go, up to the last button.
 - Names, scores and rock paper scissors on the computer's own camera app.
