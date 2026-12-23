@@ -79,7 +79,7 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (/^(?:make|do) (?:it|text|letters|page|font|words) (?:bit |little |little bit )?(?:bigger|larger)$/.test(t) && inBrowser && !/ it /.test(t)) return key(`${c}+=`, 'Zoomed in');
   if (/^(?:make|do) (?:text|letters|page|font|words) (?:bit |little |little bit )?smaller$/.test(t) && inBrowser) return key(`${c}+-`, 'Zoomed out');
   if (/^(?:reset (?:zoom|page zoom|zoom level)|(?:go back to |set |make )?(?:normal|default|actual|original) (?:zoom|page size)|zoom (?:back )?to (?:normal|100 percent|100|default)|(?:set )?zoom (?:to |at )?100(?: percent)?|undo zoom)$/.test(t)) return key(`${c}+0`, 'Normal size');
-  if ((m = /^(?:find|search for|search|look for) (.{1,60}?) (?:on|in) (?:this|the|that|current) (?:page|web ?page|article)$/.exec(s)) && !/^(?:it|this|that|them|something|anything|out .*)$|\b(?:ones?|cheapest|best|biggest|smallest|highest|lowest|mistakes?|errors?|typos?|answers?|difference|main|important)\b/.test(m[1]!) && !/ (?:and|then) /.test(m[1]!)) {
+  if ((m = /^(?:find|search for|search|look for) (.{1,60}?) (?:on|in) (?:this|the|that|current) (?:page|web ?page|article)$/.exec(s)) && !/^(?:it|this|that|them|something|anything|(?:out|where|when|how|what|who|if|whether) .*)$|\b(?:ones?|cheapest|best|biggest|smallest|highest|lowest|mistakes?|errors?|typos?|answers?|difference|main|important)\b/.test(m[1]!) && !/ (?:and|then) /.test(m[1]!)) {
     const at = words.toLowerCase().lastIndexOf(m[1]!), what = at < 0 ? m[1]! : words.slice(at, at + m[1]!.length); return [...key(`${c}+f`, ''), { do: 'type', text: what.replace(/^(?:the )?word (?=\S)/i, '').replace(/^["“]|["”]$/g, ''), enter: false }];
   }
 

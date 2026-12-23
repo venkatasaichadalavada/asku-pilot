@@ -54,7 +54,7 @@ export function describeWhen(a: When): string {
 const part: Record<string, number> = { morning: 8, afternoon: 14, evening: 18, night: 21 };
 const day = '(?:sun|mon|tues|wednes|thurs|fri|satur)days?';
 const often = new RegExp(`\\b(?:every ?day|each day|daily|every single day|(?:on |every |each )?(weekdays?|weekends?)|(?:every|each) (morning|afternoon|evening|night)|(?:every|each|on) (${day}(?:(?:, and |, | and )(?:every )?${day})*))\\b(?: (?:in the )?(morning|afternoon|evening|night))?`, 'i');
-const hour = /\b(?:at|by|around)\s+(?:(noon|midnight)|(\d{1,2})(?:[:.](\d{2}))?\s*(?:o.?clock)?\s*(a\.?m\b\.?|p\.?m\b\.?)?)(?:\s*in the (morning|afternoon|evening)|\s*(tonight))?|\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)(?: in the (?:morning|afternoon|evening))?/i;
+const hour = /\b(?:at|by|around)\s+(?:(noon|midnight)|(\d{1,2})(?:(?:[:.]| (?=[0-5]\d ?(?:[ap]\.?m\b|$)))(\d{2}))?\s*(?:o.?clock)?\s*(a\.?m\b\.?|p\.?m\b\.?)?)(?:\s*in the (morning|afternoon|evening)|\s*(tonight))?|\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\b\.?|p\.?m\b\.?)(?: in the (?:morning|afternoon|evening))?/i;
 
 function readTime(t: string, hint: string | undefined): { time: string; text: string } | null {
   const m = hour.exec(t); if (!m) return null;

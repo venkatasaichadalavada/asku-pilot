@@ -67,7 +67,7 @@ function sums(raw: string): string | null {
     const total = v(m[1]), n = v(m[2]), tip = Number(m[3] ?? 0), all = total * (1 + tip / 100); if (n < 2 || !Number.isInteger(n)) return null;
     return `**${money(all / n)} each**, for ${show(n)} people.${tip ? ` With the ${show(tip)}% tip the total is ${money(all)}.` : ''}`;
   }
-  if ((m = new RegExp(`^(?:what is |whats |calculate |how much is )?(?:an? |the )?${pc} (tip|gst|tax|vat|discount|off) (?:on |of |off |for |from )?(?:an? |the )?(?:bill of )?${D}$`).exec(s)) || (m = new RegExp(`^(?:how much is |whats |what is )?(?:an? |the )?(tip) on ${D} at ${pc}$`).exec(s))) {
+  if ((m = new RegExp(`^(?:what is |whats |calculate |how much is |add )?(?:an? |the )?${pc} (tip|gst|tax|vat|discount|off) (?:on |of |off |for |from |to )?(?:an? |the )?(?:bill of )?${D}$`).exec(s)) || (m = new RegExp(`^(?:how much is |whats |what is )?(?:an? |the )?(tip) on ${D} at ${pc}$`).exec(s))) {
     const turned = m[1] === 'tip', rate = v(turned ? m[3] : m[1]), base = v(turned ? m[2] : m[3]), part = base * rate / 100, less = /off|discount/.test(m[2]!); return `${show(rate)}% of ${show(base)} is ${money(part)}. ${less ? 'You pay' : 'Together that is'} **${money(less ? base - part : base + part)}**.`;
   }
   if ((m = new RegExp(`^(?:how much (?:should i |do i |to )?tip|whats a (?:good|normal) tip|what is a (?:good|normal) tip) (?:on|for) (?:an? )?(?:bill of )?${D}$`).exec(s))) { const b = v(m[1]); return `On ${show(b)}: 15% is ${money(b * 0.15)}, 18% is ${money(b * 0.18)} and **20% is ${money(b * 0.2)}**.`; }

@@ -50,6 +50,7 @@ const tidy = (s: string) => s.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:h
 export function searchHere(words: string, site: Site | null): string | null {
   if (!site || site === 'new tab') return null;
   const m = /^(?:search for|search|look up|look for) (.+)$/i.exec(tidy(words)), what = m && query(m[1]!);
+  if (/^look for/i.test(tidy(words)) && /\b(?:buttons?|links?|typos?|mistakes?|errors?|fields?|forms?|icons?|word \S+)$/i.test(what || '')) return null;
   return what && !twoThings(what) && !pointing.test(what) && !more.test(what) && !(site === 'web' ? / (?:on|from|inside) \S+(?: \S+)?$| in (?:my |the |this )?(?:youtube|amazon|flipkart|e?bay|walmart|wikipedia|gmail|mail|inbox|notes?|finder|files?|folders?|documents?|downloads|page|app|excel|word|sheet|chat|messages?|settings|spotify|netflix|maps)\b/i : / (?:on|in|from|inside) \S+(?: \S+)?$/i).test(what) ? what : null;
 }
 
@@ -197,7 +198,7 @@ export interface Clip { what: string; loose?: boolean; last?: boolean }
 export function clipAsk(words: string, site: Site | null): Clip | null {
   const s = tidy(words).replace(/ (?:on|in|from) you ?tube$/i, ''); if (notYouTube.test(s) || elsewhere.test(s) || twoThings(s)) return null;
   const here = site === 'youtube', m = /^(play|open|watch|put on|put|show me|start playing|start|see|listen to|click(?: on)?|choose|select|pick)(?: up| me)? (.+)$/i.exec(s);
-  const bare = here && !m && !/^(?:how|what|why|where|who|which|when|is|are|was|do|does|did|can|should|i|you|we|he|she|they|no|not|yes|close|stop|pause|next|skip|full|make|go|turn|like|save|share|delete|remove|add|search|find|download|write|edit|record|report|rate|comment|translate|summari[sz]e|explain)\b/i.test(s) && new RegExp(`^(?:the )?(?:[\\p{L}\\p{N}'’-]+ ){1,6}(?:one|${video})$`, 'iu').test(s) ? s : null, body = m?.[2] ?? bare;
+  const bare = here && !m && !/^(?:how|what|why|where|who|which|when|(?:how|what|where|who|when)['’]?s|is|are|was|do|does|did|can|should|i|you|we|he|she|they|no|not|yes|close|stop|pause|next|skip|full|make|go|turn|like|save|share|delete|remove|add|search|find|download|write|edit|record|report|rate|comment|translate|summari[sz]e|explain)\b/i.test(s) && new RegExp(`^(?:the )?(?:[\\p{L}\\p{N}'’-]+ ){1,6}(?:one|${video})$`, 'iu').test(s) ? s : null, body = m?.[2] ?? bare;
   if (!body) return null;
   // "Play the trailer", right after a search for the film.
   const only = /^(?:(?:the|its|that|this|a) )?((?:(?:official|full|latest|new|first) )*(?:trailer|teaser|clip|interview|highlights|official video|video song))$/i.exec(body); if (only) return { what: only[1]!.toLowerCase(), last: true };
