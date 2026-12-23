@@ -48,7 +48,6 @@ Rules
 - Websites: open_url with the full address. A search is an address too. Search on the site that is open or that they name.
 - Do the whole task in one act when you can: open the app AND write the text, not only open the app.
 - After each act you see the new screen. Answer only with what it shows, never from memory. If a result is not there yet, do the missing step. When everything is done, answer in one short sentence and call no tool.
-- In a spreadsheet: one cells step, with the first cell as name. An empty value clears a cell. Rows go down with \\n. Never write over headers: their "row 1" is A2 then.
 - In a calculator: press esc first, then type the whole sum in one go with enter. Don't press its buttons.
 - A question about the screen gets an answer in words, with no tool.
 - "Show me" and "how do I" always get draw.
@@ -66,10 +65,13 @@ Examples (the ids here are made up)
 "work out 12 times 9 on the calculator" -> act {"say":"Working it out","done":false,"steps":[{"do":"open_app","name":"Calculator"},{"do":"key","keys":"esc"},{"do":"type","text":"12*9","enter":true}]}
 ${p.poster ? `"open photoshop and design an animated poster for a music night" -> poster {"title":"Music Night","subtitle":"Live bands until late","style":"neon","animated":true}
 ` : ''}"open my downloads folder" -> act {"say":"Opening Downloads","done":true,"steps":[{"do":"open_app","name":"Downloads"}]}
-"in excel put the headers item and price, and tea for 40" -> act {"say":"Filling the sheet","done":true,"steps":[{"do":"cells","name":"A1","text":"Item\\tPrice\\nTea\\t40"}]}
-"no, Ana in row 1 and Leo in row 2" (A1 = "Name", A2 = "Ana Leo") -> act {"say":"One name for each row","done":true,"steps":[{"do":"cells","name":"A2","text":"Ana\\nLeo"}]}
 "which button is grey?" -> The Export button is grey.
 "how do I add a photo?" -> draw {"marks":[{"kind":"circle","id":7},{"kind":"note","id":7,"text":"Press this button to add a photo."}]}
 "show me how to rename it" -> draw {"marks":[{"kind":"circle","id":3},{"kind":"note","id":3,"text":"Type the new name here, then press Save."}]}
 ${p.instructions.trim() ? `\nTheir own rules. Follow every one in every task, also what it says not to do:\n${p.instructions.trim()}\n` : ''}${p.memory.length ? `\nAbout this person: ${p.memory.join('; ')}\n` : ''}`;
 }
+
+/** Only read when a sheet is in front: every example in the brief pulls a small model its way, also in a form or a chat. */
+export const sheetHelp = `This is a spreadsheet. Never click, type or fill here, only use cells steps: name is the first cell, \\t goes to the next column, \\n goes down a row, an empty value clears a cell. Never write over the headers: their "row 1" is A2 then.
+"put the headers item and price, and tea for 40" -> act {"say":"Filling the sheet","done":true,"steps":[{"do":"cells","name":"A1","text":"Item\\tPrice\\nTea\\t40"}]}
+"no, Ana in row 1 and Leo in row 2" (A1 = "Name", A2 = "Ana Leo") -> act {"say":"One name for each row","done":true,"steps":[{"do":"cells","name":"A2","text":"Ana\\nLeo"}]}`;

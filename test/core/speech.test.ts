@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Voice, abandoned, goesOn, pauseAfter, spokenAddress } from '../../src/core/speech.ts';
+import { Voice, abandoned, chatter, notForAsku, goesOn, pauseAfter, spokenAddress } from '../../src/core/speech.ts';
 
 test('waits as long as the words need', () => {
   for (const t of ['Can you open', 'open Safari and', 'make a poster with a', 'send a message to', 'um', 'search for']) assert.equal(pauseAfter(t, false), 6000, t);
@@ -27,4 +27,9 @@ test('a voice is told from the room it is in', () => {
 test('an address with a name and a number in it is put together', () => {
   assert.equal(spokenAddress('keep email address Nova Lee Chen 25@gmail.com in the sheet'), 'keep email address novaleechen25@gmail.com in the sheet'); assert.equal(spokenAddress('Nova Chen 25@rategmail.com'), 'novachen25@gmail.com');
   assert.equal(spokenAddress('send it to Nova Chen 25 at the rate gmail dot com'), 'send it to novachen25@gmail.com'); assert.equal(spokenAddress('Tell Nova that 25@gmail.com is wrong'), 'Tell Nova that 25@gmail.com is wrong');
+});
+test('talk in the room is not a request', () => {
+  for (const t of ['What the hell', 'Oh my god.', 'damn it']) assert.ok(chatter(t, 1000), t); for (const t of ['No', 'okay', 'yeah right', 'Maya']) { assert.ok(chatter(t, 120_000), t); assert.ok(!chatter(t, 5000), t); }
+  for (const t of ['open brave', 'send it', 'dark mode please now', 'help', 'mute', 'what now', 'delete the second row']) assert.ok(!chatter(t, 120_000), t);
+  assert.ok(notForAsku('NOTHING.')); assert.ok(!notForAsku('Nothing was found in the sheet.'));
 });

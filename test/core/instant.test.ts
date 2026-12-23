@@ -33,3 +33,8 @@ test('a search right after a browser', () => {
 test('a search in YouTube leaves out the word for', () => {
   assert.equal(does('Search for best Hindi music in YouTube'), 'url https://www.youtube.com/results?search_query=best%20Hindi%20music YouTube');
 });
+test('an app name that was cut off or heard slightly wrong', () => {
+  const at = { apps: ['Brave Browser', 'Safari', 'Google Chrome', 'Adobe Photoshop 2027', 'Notes'], mac: true }, of = (t: string) => (instant(t, at)?.[0] as any)?.name;
+  assert.equal(of('open bra'), 'Brave Browser'); assert.equal(of('open safarri'), 'Safari'); assert.equal(of('open photoshp'), 'Adobe Photoshop 2027'); assert.equal(of('open chrom'), 'Google Chrome'); assert.equal(of('open no'), undefined); assert.equal(of('open word'), undefined);
+  assert.deepEqual(instant('Can you open bra and open YouTube', at)?.map((x: any) => x.name), ['Brave Browser', 'YouTube']);
+});

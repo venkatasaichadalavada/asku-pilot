@@ -1,3 +1,4 @@
+import { distance } from './words.ts';
 import { browsers, searchHere, type Site } from './sites.ts';
 
 /**
@@ -24,6 +25,8 @@ function appNamed(words: string, apps: string[]): string | null {
   if (!want) return null;
   const exact = apps.filter((a) => plain(a) === want || plain(a) === full);
   if (exact.length) return exact[0]!;
+  const cut = want.length > 2 ? Object.keys({ ...nicknames, safari: '', whatsapp: '', firefox: '' }) .filter((n) => n !== want && (n.startsWith(want) && n.length - want.length < 3 || want.length > 4 && distance(n, want) < 2)) : [];
+  if (cut.length === 1) { const name = nicknames[cut[0]!] || cut[0]!, it = apps.find((a) => plain(a) === name || plain(a).startsWith(`${name} `)); if (it) return it; }
   if (want.length < 4) return null;
   const near = apps.filter((a) => plain(a).startsWith(`${full} `) || plain(a).endsWith(` ${full}`));
   return near.length === 1 ? near[0]! : null;

@@ -39,3 +39,18 @@ export class Voice {
 
 /** Only a beginning, such as "can you open", said and then left. "Press play" is short but whole. */
 export const abandoned = (said: string) => dangling.test(said) && said.trim().split(/\s+/).length <= 3 && !/^(press|hit|click|tap)\b/i.test(said.trim());
+
+const verb = /\b(?:open|close|play|pause|stop|search|find|look|show|write|type|send|make|create|add|delete|remove|clear|move|put|keep|change|fill|call|message|email|remind|go|scroll|click|press|copy|paste|save|undo|turn|mute|start|run|read|tell|help|take|draw|translate|summari[sz]e|explain|check|set|book|order|buy|download|print|zoom|switch|restart|lock|calculate|asku|what|who|when|where|why|how|which|can|could|is|are|do|does)\b/i;
+/**
+ * The microphone stays on, so it also hears the room. What people say to each other or to themselves is not a request:
+ * a swear word, or a lone "no" or "okay" long after Asku last said something.
+ */
+export function chatter(said: string, sinceAnswer: number): boolean {
+  const t = said.trim().replace(/[.!?,…]+$/g, '').toLowerCase();
+  if (/^(?:oh |ah |man |bro )*(?:what the (?:hell|heck|fuck|f\w*)|oh my god|oh god|my god|omg|shit|damn(?: it)?|fuck(?: (?:it|this|off))?|for god.?s sake|seriously|come on|you know|i mean|let me see|let.?s see)(?: (?:man|bro|is this|is that|happened))?$/.test(t)) return true;
+  if (sinceAnswer < 45_000) return false;
+  return t.split(/\s+/).length <= 2 && !verb.test(t);
+}
+/** Goes along with what an open microphone heard, for models that can judge it. */
+export const heardNote = '\n\n(An open microphone heard this. If it is clearly not meant for you, such as part of a talk with someone else or a fragment that asks for nothing, do nothing and answer with the one word NOTHING. If it makes sense as a request, do it.)';
+export const notForAsku = (reply: string) => /^\W*NOTHING\W*$/.test(reply);

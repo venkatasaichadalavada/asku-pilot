@@ -9,7 +9,7 @@ import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation
 import { lead, listed, sameTab, siteInFront, type Lead, type Site } from '../core/sites.ts';
 import { against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, goesOn, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, chatter, goesOn, heardNote, notForAsku, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, saidAgain, understand } from '../core/words.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -53,6 +53,9 @@ export class Pilot {
   private readonly installed = new Apps();
   private unfinished = '';
   private remindedAt = 0;
+  /** When Asku last said something, and whether the task came through the microphone. */
+  private answeredAt = 0;
+  private byVoice = false;
   private lastWords = '';
   private spoken = { words: '', at: 0 };
   private readonly voice = new Voice();
@@ -147,7 +150,7 @@ export class Pilot {
     if (fact) { this.store.set({ memory: keepFact(this.store.settings.memory, fact.fact) }); this.onDone(); return this.tell(fact.reply); }
     void this.run(text);
   }
-  private tell(reply: string): void { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply }); }
+  private tell(reply: string): void { this.answeredAt = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply }); }
 
   // Automations
 
@@ -249,6 +252,8 @@ export class Pilot {
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
+    if (!this.agent.running && !this.starting && !this.settleApproval && !this.settleQuestion && !this.settleMore && !this.state.soon && !this.quick(said) && chatter(said, Date.now() - this.answeredAt)) return;
+    this.byVoice = true;
     const before = this.spoken.words, soon = !!before && this.began - this.handed < 7000, words = this.learnWords(spokenAddress(said));
     // They stopped to think and then went on. It is one sentence, so what came before belongs to it.
     if (soon && goesOn(said) && !this.agent.running && !this.starting && !this.settleApproval && !this.settleQuestion && !this.state.soon && !this.camera.open) {
@@ -266,6 +271,7 @@ export class Pilot {
   }
   /** What they type is spelled the way they want it. */
   typed(text: string): void {
+    this.byVoice = false;
     const s = this.store.settings, learned = [...readCorrection(text, this.spoken.words), ...(s.learn ? namesIn(text) : [])];
     if (learned.length) { this.store.set({ words: keepWords(s.words, learned) }); this.onDone(); }
     this.submit(text);
@@ -319,6 +325,7 @@ export class Pilot {
     } catch { return false; }
     const ms = Date.now() - started, reply = last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'scroll' || last.do === 'type' ? '' : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+    this.answeredAt = Date.now();
     this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
     // Nothing to read here, so it leaves by itself. An answer stays.
     if (last.do !== 'say') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 1600);
@@ -362,6 +369,7 @@ export class Pilot {
     try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
   }
   private async start(words: string, note = ''): Promise<void> {
+    const aloud = this.byVoice; this.byVoice = false;
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? (lead(words, site) && against(mine, 'youtube'));
@@ -378,6 +386,7 @@ export class Pilot {
     let who = this.pick(this.task);
     // A model on this computer would open the wrong one rather than none.
     if (found?.missing && who.provider === 'local') { const reply = `**I can’t find a channel called ${first!.what} on YouTube.** What is its handle, or another name for it?`; this.cursor(null); this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: 'done', reply, steps: [{ text: first!.say, ms: Date.now() - this.startedAt }], ms: Date.now() - this.startedAt, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.set({ mode: 'reply', reply, steps: [], canSave: false }); return; }
+    if (aloud && who.provider !== 'local') task += heardNote;
     let result = await this.ask(task, who, front);
     // The provider would not take the conversation as it stands. The task alone often goes through, so try once from a clean start.
     if (result.outcome === 'failed' && !result.steps.length && result.problem?.kind === 'refused' && result.problem.detail !== 'declined') { this.agent.forget(); result = await this.ask(task, who, front); }
@@ -388,7 +397,8 @@ export class Pilot {
       who = { provider: 'local', model: spare }; result = await this.ask(task, who, front);
     }
     this.settleApproval = this.settleQuestion = this.settleMore = null;
-    this.cursor(null);
+    this.cursor(null); this.answeredAt = Date.now();
+    if (result.outcome === 'done' && !result.steps.length && notForAsku(result.reply)) { this.agent.forget(); return this.set({ mode: 'rest', reply: '', status: '' }); }
     if (result.steps.length || result.outcome !== 'stopped') {
       this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: result.outcome, reply: result.problem ? `${result.reply} ${result.problem.detail}`.trim() : result.reply, steps: result.steps, ms: result.ms, model: who.model, input: result.input, output: result.output, cost: who.provider === 'local' ? 0 : result.cost });
       this.onDone();
@@ -442,7 +452,7 @@ export class Pilot {
   private person(): Person {
     return {
       status: (status) => this.set({ status }),
-      saying: (reply) => this.set({ reply }),
+      saying: (reply) => { if (!/^\W*NOTH/.test(reply)) this.set({ reply }); },
       approve: (approval, signal) => new Promise((done) => { this.settleApproval = done; signal.addEventListener('abort', () => done({ yes: false, words: '' }), { once: true }); this.set({ mode: 'approve', approval }); }),
       ask: (question, choices, signal) => new Promise((done) => { this.settleQuestion = done; signal.addEventListener('abort', () => done(''), { once: true }); this.set({ mode: 'ask', question, choices }); }),
       own: (tool, args) => this.own(tool, args),

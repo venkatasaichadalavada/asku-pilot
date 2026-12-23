@@ -2,10 +2,11 @@ import { costOf, pointScale } from './models.ts';
 import { ProviderProblem } from './providers/http.ts';
 import { canKeep, plainAnswer } from './personal.ts';
 import { posterScript, readArt, readPoster } from './poster.ts';
+import { newEntry, inSheet, rowPlan } from './sheet.ts';
 import { against, siteName } from './orders.ts';
 import { guardFor, guardNames, hasCardNumber, isBlockedApp, scriptProblem } from './safety.ts';
 import { Space, describe, findByName, middle } from './screen.ts';
-import { smallTools } from './small.ts';
+import { sheetHelp, smallTools } from './small.ts';
 import { guards, readSteps, tools } from './tools.ts';
 import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, ToolSpec, Turn } from './types.ts';
 
@@ -108,7 +109,7 @@ export class Agent {
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
     const before = this.last ? `Just before this they asked: "${this.last.task.slice(0, 160)}". You answered: "${this.last.reply.slice(0, 200)}"\n\n` : '';
-    return `[The screen now]\n${describe(shot, space, 80, false)}\n\n${before}${task}`;
+    return `[The screen now]\n${describe(shot, space, 80, false)}\n\n${inSheet(shot.app, shot.window) ? `${sheetHelp}${newEntry(shot.elements)}\n\n` : ''}${before}${task}`;
   }
 
   async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
@@ -127,6 +128,13 @@ export class Agent {
       if (rules.small) { this.turns = []; this.numbers.clear(); }
       let shot = await this.look(rules), space = new Space(shot, scale);
       if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
+      // Who goes in which row needs no model, and a small one mixes it up.
+      const rows = rules.small && inSheet(shot.app, shot.window) ? rowPlan(task, shot.elements) : null;
+      if (rows) {
+        const t = Date.now(); this.person.status('Filling the sheet');
+        try { for (const s of rows.steps) await this.step(s, { space, shot, rules, signal }); steps.push({ text: 'Filled the sheet', ms: Date.now() - t }); this.last = { task, reply: rows.reply }; return end('done', rows.reply); }
+        catch (e) { if (signal.aborted) throw e; shot = await this.look(rules); }
+      }
       this.trim();
       if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task) + (rules.instructions?.trim() ? `\n\nPut these rules of theirs into what you write and do now: ${rules.instructions.trim().slice(0, 800)}` : ''), image: this.unclear(shot) ? shot.image : undefined });
       else this.turns.push({ role: 'user', text: `${task}\n\n[The screen right now, ${new Date().toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}]\n${describe(shot, space)}`, image: shot.image });
@@ -638,6 +646,6 @@ export const needsThought = (task: string) => task.trim().split(/\s+/).length > 
 export function lost(task: string, elements: Pick<ScreenElement, 'role' | 'name' | 'value'>[], args: Record<string, unknown>[]): string | null {
   const wrote = args.flatMap((a) => readSteps(a).steps).filter((s) => s.do === 'cells').map((s) => s.text ?? '').join(' ').toLowerCase();
   if (!wrote.trim() || !/\b(?:keep|put|move|place|in (?:the )?(?:row|\w+ row)|rows?)\b/i.test(task)) return null;
-  const cells = elements.filter((e) => e.role === 'cell').map((e) => e.value ?? '').filter((v) => v.includes(' ') && wrote.includes(v.split(' ')[0]!.toLowerCase()));
+  const cells = elements.filter((e) => e.role === 'cell').map((e) => e.value ?? '').filter((v) => v.includes(' ') && v.toLowerCase().split(' ').some((x) => wrote.includes(x)));
   return (task.match(/\p{Lu}[\p{L}]{2,}/gu) ?? []).find((w) => cells.some((v) => v.split(/\s+/).includes(w)) && !wrote.includes(w.toLowerCase())) ?? null;
 }
