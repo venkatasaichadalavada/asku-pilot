@@ -11,6 +11,7 @@ import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts'
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
+import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, written, type Moment, type Player } from '../core/moments.ts';
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
@@ -22,11 +23,12 @@ import { costOf, bestLocal, pointScale, type ProviderId } from '../core/models.t
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
+import { apartness, cut, differs, empty, sheet, type Cell } from './frames.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { asOnScreen, namesOn } from '../core/nearby.ts';
 import { windowSays, type How } from '../core/windows.ts';
-import type { LogEntry, LogStep, Provider, Snapshot } from '../core/types.ts';
+import type { LogEntry, LogStep, Picture, Provider, Rect, Snapshot } from '../core/types.ts';
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { Apps } from './apps.ts';
@@ -65,6 +67,10 @@ export class Pilot {
   private writing: AbortController | null = null;
   /** The last text he put on a page of its own. */
   private page: { app: string; text: string } | null = null;
+  /** Set while he looks through a video, and whether the person took the mouse or the keys. */
+  private looking: { since: number; hands: boolean; quit: AbortController } | null = null;
+  /** What the last look through a video found, for "the next one". */
+  private found: { title: string; m: Moment; places: number[]; at: number } | null = null;
   private place = 0;
   private task = '';
   private typing = false;
@@ -396,6 +402,11 @@ export class Pilot {
   private touched(e: { kind: string; x: number; y: number }): void {
     this.lastTouch = Date.now();
     if (process.env.ASKU_TRACE) console.log(`touched ${e.kind} ${e.x},${e.y} running ${this.agent.running} hands ${this.agent.hands} mode ${this.state.mode} bar ${JSON.stringify(this.bar.getBounds())}`);
+    if (this.looking && Date.now() - this.looking.since > 700 && !(e.kind === 'key' && this.bar.isFocused())) {
+      const p = toDip(e.x, e.y), b = this.bar.getBounds();
+      if (p.x < b.x - 20 || p.x > b.x + b.width + 20 || p.y < b.y - 40 || p.y > b.y + 170) { this.looking.hands = true; this.looking.quit.abort(); }
+      return;
+    }
     if (this.writing && this.state.mode === 'work' && Date.now() - this.startedAt > 700 && !(e.kind === 'key' && this.bar.isFocused())) {
       const p = toDip(e.x, e.y), b = this.bar.getBounds();
       if (p.x < b.x - 20 || p.x > b.x + b.width + 20 || p.y < b.y - 40 || p.y > b.y + 170) { this.writing.abort(); this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }
@@ -804,6 +815,12 @@ export class Pilot {
       if (await this.messageNow(words, post)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     }
+    // A place in the video in front. Without a player there, the words mean something else.
+    if (!findRoute(this.store.settings.routes, words)) {
+      const m = moment(words), time = m ? null : at(words);
+      if ((m || time !== null || this.found && another(words)) && await this.findMoment(words, m, time)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    }
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { const front = await this.inFront(); site = siteInFront(front); if (front.app) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
@@ -834,7 +851,7 @@ export class Pilot {
     }
     // A small model gets one thing at a time, and only what nothing here can do by itself.
     const small = !quick && !route && !shop && nth === null && top === null && this.pick(words).provider === 'local';
-    const list = small && !note && !this.part && !sceneFrom(words) && !(isMac && videoAsk(words)) ? gather(parts(words), (w) => !!this.quick(w)) : [];
+    const list = (small || !quick && !route && !shop && nth === null && parts(words).some((p) => moment(p) || at(p) !== null)) && !note && !this.part && !sceneFrom(words) && !(isMac && videoAsk(words)) ? gather(parts(words), (w) => !!this.quick(w)) : [];
     if (list.length > 1) return this.oneByOne(words, list, aloud);
     if (!quick && !route && !shop && nth === null && top === null && await this.writeNow(words)) return;
     const video = small ? lead(words, site) : null, clip = small && !this.starting?.stopped ? clipAsk(words, site) ?? (video && !video.shorter ? { what: video.what } : null) : null;
@@ -968,6 +985,146 @@ export class Pilot {
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);
       return true;
     } catch { return false; }
+  }
+  /**
+   * "Go to where Thor is fighting": goes through the video in front, shows the pictures to a model on numbered sheets, looks
+   * closer around the best ones, and plays from where the scene begins. False when no player is in front, with nothing touched.
+   */
+  private async findMoment(words: string, m: Moment | null, time: number | null): Promise<boolean> {
+    const started = Date.now(), h = this.helper, blocked = this.store.settings.blockedApps, stopped = () => !!this.starting?.stopped || !!this.rejoined;
+    const look = (image: boolean, elements = true) => h.call<Snapshot>('snapshot', { image, elements, limit: 600, excludePids: [process.pid], hideApps: hiddenApps(blocked), ...(image ? { maxEdge: 1280, quality: 0.7 } : {}) });
+    const screens = (s: Snapshot) => browsers.test(s.app.trim()) || /^quicktime player$/i.test(s.app.trim());
+    let shot = await look(false).catch(() => null); if (!shot || !screens(shot) || isBlockedApp(shot.app, blocked)) return false;
+    let p = player(shot.elements, shot.display);
+    // A video that was opened a moment ago brings its controls a little later.
+    for (const until = Date.now() + (this.part?.done.length ? 4000 : 0); !p && Date.now() < until && !stopped(); p = player(shot.elements, shot.display)) { await sleep(250); shot = await look(false); }
+    const title = tubeTitle(shot.window) || shot.window.trim(), more = !m && time === null;
+    if (!p || stopped() || siteInFront(shot) !== 'youtube' && (!p.of || !p.button) || more && (!this.found || this.found.title !== title || Date.now() - this.found.at > 1_200_000)) return false;
+    const tube = siteInFront(shot) === 'youtube', rule = tube ? against(this.store.settings.instructions, 'youtube') : null, pid = shot.pid, name = shot.app, display = shot.display;
+    if (rule) { this.clear(); this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); return true; }
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the video' });
+    const now = this.looking = { since: Date.now(), hands: false, quit: new AbortController() }; if (this.starting) this.starting.quit = now.quit;
+    const over = () => now.hands || stopped(), check = () => { if (over()) throw new Error('over'); }, status = (text: string) => { if (!over()) this.set({ status: text }); };
+    const steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
+    let who = this.pick(words), input = 0, output = 0, asked = false;
+    const finish = (reply: string, outcome: LogEntry['outcome'] = 'done'): true => {
+      const ms = Date.now() - started, cost = !asked || who.provider === 'local' ? 0 : costOf(who.model, input, output);
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome, reply, steps, ms, model: asked ? who.model : 'no model needed', input, output, cost }); if (!this.part) this.agent.told(words, reply); this.onDone(); this.answeredAt = Date.now();
+      if (!stopped()) this.set({ mode: 'reply', reply, steps, ms, cost, canSave: false }); return true;
+    };
+    // Moving in the video. A key goes only to this very page, and never while a text box there has the keyboard.
+    let here = p.at, bar: Rect | null = p.bar, same = 0, seen = -1;
+    const still = (s: Snapshot) => s.app === name && (tubeTitle(s.window) || s.window.trim()) === title;
+    const hears = () => tube && shot!.elements.length > 0 && !shot!.elements.some((e) => e.focused && /^(?:textfield|textarea|password)$/.test(e.role));
+    const press = (keys: string) => h.call('key', { keys, pid, own: process.pid });
+    const seek = async (to: number, of: number, near: number, most: number, goes: () => void = check): Promise<void> => {
+      to = Math.min(Math.max(0, to), Math.max(0, of - 0.5)); if (Math.abs(to - here) < 0.3) return;
+      const r = route(to, of, here, most);
+      if (hears() && (!bar || r.keys.length <= most && Math.abs(r.lands - to) <= near)) { for (const k of r.keys) { goes(); await press(k); } here = r.lands; }
+      else if (bar) { goes(); await h.call('click', { x: Math.round(bar[0] + (bar[2] * to) / of), y: Math.round(bar[1] + bar[3] / 2), button: 'left', count: 1, restorePointer: true }); here = to; }
+      else throw new Error('typing');
+    };
+    let toggled = 0; const toggle = async (button: Player['button']) => { toggled = Date.now(); if (hears()) await press('k'); else if (button) await h.call('click', { element: button.id, button: 'left', count: 1, restorePointer: true }); };
+    const page = (js: string) => this.overlay.webContents.executeJavaScript(js) as Promise<unknown>;
+    let was = p.at, ran = false, paused = false, of = p.of, origin: { x: number; y: number } | null = null;
+    /** Plays or not, as it should be at the end. The page is read again, because a button that was pressed twice does the opposite. */
+    const play = async (on: boolean) => { if (!paused) return; await sleep(Math.max(0, toggled + 400 - Date.now())); shot = await look(false); const b = player(shot.elements, shot.display); if (!still(shot) || !b) return; if (b.playing === null ? on && toggled : b.playing !== on) await toggle(b.button); paused = false; };
+    const pointerBack = async () => { const o = origin; origin = null; if (o && !now.hands) await h.call('hover', o).catch(() => {}); };
+    try {
+      await this.releaseKeyboard(); this.place = pid; void h.call('watch', { on: true }).catch(() => {});
+      for (const until = Date.now() + 60_000; p?.ad && Date.now() < until; await sleep(400)) { check(); status('Waiting for the ad to end'); shot = await look(false); if (!still(shot)) check(); p = player(shot.elements, shot.display) ?? p; }
+      if (p.ad) return finish('**An ad is still playing.** Ask me again when the video is on.', 'failed');
+      check(); here = was = p.at; bar = p.bar ?? bar; ran = p.playing !== false; of ||= p.of;
+      if (!of && bar && hears()) {
+        // The page doesn't say how long it is, but nine tenths of it is a place the slider does name.
+        await press('9'); await sleep(350); shot = await look(false); const far = player(shot.elements, shot.display)?.at ?? 0; if (far > was + 1 || far > 3) of = far / 0.9; here = far; paused = true;
+      }
+      if (of < 3) return finish('**I can’t see how long this video is, so I can’t look through it.**', 'failed');
+      const goTo = async (to: number) => { await seek(to, of, 0.6, 8); step(`Went to ${clock(to)}`); await play(true); };
+      if (time !== null) { if (time > of) return finish(`**The video is only ${clock(of)} long.**`, 'failed'); paused = true; await goTo(time); return finish(`**At ${clock(here)}.**`); }
+      if (more) {
+        const f = this.found!, next = f.places.shift(); if (next === undefined) return finish(`**That was the last place I found for ${f.m.say}.**`, 'failed');
+        paused = true; f.at = Date.now(); await goTo(Math.max(0, next - 3)); return finish(`**This may be ${f.m.say}, at ${clock(next)}.**`);
+      }
+      const it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); await goTo(Math.max(0, best - 3)); this.found = { title, m: it, places: rest, at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
+      if (ran) { await toggle(p.button); } paused = true;
+      const told = written(it, lines(shot.elements, of)); if (told.length) { step('Read the captions'); return await arrive(told[0]!, apart(told, 5).slice(1)); }
+
+      // The model wakes while the first pictures are taken.
+      if (who.provider === 'local' && !this.engine.awake(who.model)) status('Waking up');
+      const model = this.connect(who); model.catch(() => {});
+      const ask = async (cells: Cell[]): Promise<number[]> => {
+        asked = true; const signal = AbortSignal.any([now.quit.signal, AbortSignal.timeout(90_000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true })); late.catch(() => {});
+        const image: Picture = await sheet(page, cells);
+        const r = await Promise.race([late, model.then((it) => it.complete({ system: lookSystem, tools: [], turns: [{ role: 'user', text: lookQuestion(m!, cells.length), image }], signal, max: who.provider === 'local' ? 48 : 2000 }))]);
+        input += r.usage.input; output += r.usage.output; return chosen(r.text, cells.length).map((n) => cells[n - 1]!.t);
+      };
+      let last: number[] = [];
+      /** Goes somewhere and waits until the picture there has come and stays, at most 700 ms. */
+      const see = async (t: number): Promise<Cell> => {
+        await seek(t, of, 0.8, 4); let cell: Cell | null = null, before: number[] = [];
+        for (const from = Date.now(); ; await sleep(35)) {
+          const first = !cell, s = await look(true, first); check(); if (!still(s)) throw new Error('gone'); if (!s.image) throw new Error('blind');
+          if (first) { shot = s; const q = player(s.elements, s.display); if (q) { p = q; bar = q.bar ?? bar; if (q.at === seen) same++; else same = 0; seen = q.at; if (same > 3) throw new Error('stuck'); } }
+          cell = await cut(page, s.image, p!.rect, display, here); const spent = Date.now() - from;
+          if (spent >= 700 || before.length && apartness(before, cell.sign) < 1.5 && (apartness(last, cell.sign) > 3 || spent > 450)) break; before = cell.sign;
+        }
+        last = cell.sign; return cell;
+      };
+      /** The little picture YouTube and others show above the seek bar, under the pointer. It needs no loading. Null when there is none. */
+      const previews = async (): Promise<((t: number) => Promise<Cell>) | null> => {
+        if (!bar) return null; const b = bar, y = Math.round(b[1] + b[3] / 2), r = p!.rect;
+        try {
+          origin = await h.call<{ x: number; y: number }>('hover', { x: Math.round(r[0] + r[2] / 2), y: Math.round(r[1] + r[3] / 3) }); await sleep(350); const without = await look(true, false);
+          await h.call('hover', { x: Math.round(b[0] + b[2] / 2), y }); await sleep(600); const shown = await look(true, false); check(); if (!still(shown) || !without.image || !shown.image) return null;
+          const above: Rect = [b[0], Math.max(r[1], y - 340), b[2], y - 10 - Math.max(r[1], y - 340)], box = await differs(page, without.image, shown.image, above, display);
+          if (!box || box[2] < 100 || box[2] > 460 || box[3] < 55 || Math.abs(box[0] + box[2] / 2 - b[0] - b[2] / 2) > 40) { await pointerBack(); return null; }
+          let before: number[] = [];
+          return async (t) => {
+            const x = b[0] + (b[2] * t) / of, left = Math.min(Math.max(x - box[2] / 2, r[0] + 12), r[0] + r[2] - 12 - box[2]); let cell: Cell | null = null; await h.call('hover', { x: Math.round(x), y });
+            for (const from = Date.now(); ; ) { await sleep(45); const s = await look(true, false); check(); if (!still(s)) throw new Error('gone'); if (!s.image) throw new Error('blind'); cell = await cut(page, s.image, [left, box[1], box[2], box[3]], display, t, 320); if (Date.now() - from > 170 || apartness(before, cell.sign) > 3) break; }
+            before = cell.sign; return cell;
+          };
+        } catch (e) { await pointerBack(); check(); if (e instanceof Error && /^(?:gone|blind)$/.test(e.message)) throw e; return null; }
+      };
+      let shown = 0, kept = 0;
+      /** Looks at these places, asks about a sheet as soon as it is full, and says which ones show it, best first. */
+      const through = async (times: number[], one: (t: number) => Promise<Cell>, says: string): Promise<number[]> => {
+        const asks: Promise<number[]>[] = [], all: Cell[] = [], size = Math.min(12, Math.ceil(times.length / Math.ceil(times.length / 12))); let full: Cell[] = [], prior: Cell | null = null;
+        const send = () => { if (!full.length) return; const a = ask(full); a.catch(() => {}); asks.push(a); full = []; };
+        for (const [i, t] of times.entries()) {
+          check(); status(`${says}, ${i + 1} of ${times.length}`); const c = await one(t); shown++;
+          // A black picture, or the same one again, tells the model nothing.
+          if (empty(c) || prior && apartness(prior.sign, c.sign) < 1.2) continue; prior = c; kept++; full.push(c); all.push(c); if (full.length === size) send();
+        }
+        send(); if (!all.length) return []; status('Comparing the pictures'); const lists = (await Promise.all(asks)).filter((l) => l.length); check(); if (lists.length < 2) return lists[0] ?? [];
+        // The best of several sheets have to be seen side by side.
+        const some = apart(woven(lists), 0.1).slice(0, 12), final = await ask(some.map((t) => all.find((c) => c.t === t)!).sort((a, b) => a.t - b.t)); check();
+        return [...final, ...some.filter((t) => !final.includes(t))];
+      };
+      const ordered = (l: number[]) => (it.order === 'best' ? l : [...l].sort((a, b) => (it.order === 'first' ? a - b : b - a)));
+      let peek = await previews(), plan = stops(of, !!peek), gap = plan.gap, hits = await through(plan.times, peek ?? see, 'Looking through the video');
+      step(`Looked at ${shown} pictures${peek ? ' above the seek bar' : ''}`);
+      if (!hits.length) {
+        // Once more in between, and with real pictures when the first ones were only the small ones.
+        await pointerBack(); if (peek) { peek = null; plan = stops(of, false); gap = plan.gap; hits = await through(plan.times, see, 'Looking again'); } else { hits = await through(plan.times.map((t) => t + gap / 2).filter((t) => t < of - 0.3), see, 'Looking again'); }
+        step('Looked again');
+      }
+      await pointerBack(); if (!kept) throw new Error('blind');
+      if (!hits.length) { await seek(was, of, 0.6, 8); await play(ran); step('Put it back'); return finish(`**I didn’t find ${it.say} in this video.** I looked at ${shown} pictures from all of it and put it back to ${clock(was)}.`, 'failed'); }
+      while (gap > 8) { const near = await through(closer(apart(ordered(hits), gap / 2).slice(0, 2), gap, gap / 5, of, 12), see, 'Looking closer'); gap /= 3; if (near.length) hits = [...near, ...hits.filter((t) => !near.some((n) => Math.abs(n - t) < gap))]; }
+      const top = apart(ordered(hits), gap * 1.1), fine = await through(closer(top.slice(0, 3), gap, 1.5, of, 21), see, 'Looking closer'); step('Looked closer');
+      const best = fine.length ? ordered(fine)[0]! : top[0]!, start = fine.length ? begins(best, fine, Math.max(1.5, (2 * gap) / 7)) : best;
+      return await arrive(start, apart([start, ...ordered(fine), ...top], Math.max(5, gap)).slice(1).filter((t) => Math.abs(t - best) > 5));
+    } catch (e) {
+      const why = e instanceof Error ? e.message : ''; await pointerBack();
+      // Theirs now: nothing is pressed any more. After Stop, and when something went wrong, the video goes back to where it was.
+      if (!now.hands && why !== 'gone') try { const goes = () => { if (now.hands) throw new Error('over'); }; if (paused) { shot = await look(false); if (still(shot)) { await seek(was, of, 0.6, 8, goes); goes(); await play(ran); } } } catch { /* it stays where it is */ }
+      if (now.hands && !stopped()) return finish('**You took over, so I stopped looking.**', 'stopped');
+      if (stopped()) return finish('Stopped.', 'stopped');
+      if (e instanceof ProviderProblem) return finish(`**I couldn’t look through the video.** ${e.message}`, 'failed');
+      return finish(why === 'gone' ? '**The video is no longer in front, so I stopped looking.**' : why === 'blind' ? '**I can’t see the picture of this video.** Some films don’t let their picture be read, and Asku Pilot needs Screen Recording in System Settings.' : why === 'stuck' ? '**The video doesn’t move when I skip in it.** An ad may be playing. Ask me again in a moment.' : '**I couldn’t look through the video.** Please ask me again.', 'failed');
+    } finally { this.looking = null; this.place = 0; this.takeKeyboardBack(); }
   }
   /** A key comes first. A model on this computer takes short tasks only if the person chose that. */
   private pick(task: string): Who {

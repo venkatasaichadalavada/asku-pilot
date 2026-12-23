@@ -638,6 +638,15 @@ final class Hands {
         usleep(60_000); send(.leftMouseUp, to)
     }
 
+    /// Moves the pointer and leaves it there, for pages that show something under it. Says where it was, so it can go back.
+    func hover(_ p: JSON) throws -> JSON {
+        try Allowed.needControl()
+        guard let x = p["x"] as? Double, let y = p["y"] as? Double else { throw Failure(code: "bad_request", message: "hover needs a point.") }
+        let before = CGEvent(source: nil)?.location ?? CGPoint(x: x, y: y)
+        post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left))
+        return ["x": before.x, "y": before.y]
+    }
+
     func scroll(_ p: JSON) throws {
         try Allowed.needControl()
         let at = CGPoint(x: p["x"] as? Double ?? 0, y: p["y"] as? Double ?? 0), dy = p["dy"] as? Double ?? 0, dx = p["dx"] as? Double ?? 0
@@ -1056,6 +1065,7 @@ final class Server {
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
         case "click": return try hands.click(p)
         case "drag": try hands.drag(p); return [:]
+        case "hover": return try hands.hover(p)
         case "scroll": try hands.scroll(p); return [:]
         case "type": try hands.type(p); return [:]
         case "key": try hands.key(p); return [:]
