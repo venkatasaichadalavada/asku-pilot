@@ -133,6 +133,8 @@ export function webHit<T extends Seen>(w: Pick<Wanted, 'what' | 'store'>, elemen
 /** The name of a product in the title of its page, without the shop. */
 export const pageTitle = (window: string, shop: string): string => window.split(/ [-–—|•] | : /).map((x) => x.trim()).filter((x) => x && !new RegExp(`^(?:${shop.replace(/[^\p{L}\p{N} ]/gu, '.?')}|brave|google chrome|chrome|safari|firefox|edge|audio playing)`, 'i').test(x)).sort((a, b) => b.length - a.length)[0]?.replace(/^(?:buy|shop) /i, '').slice(0, 110) ?? '';
 export const signIn = /\b(?:sign|log)[- ]?in\b/i;
+/** The number on the sign for the cart, such as "Cart 2" or "2 items in cart". Null when none shows. */
+export function onBadge(elements: Seen[]): number | null { for (const e of elements) { const n = e.name.trim(); if (!/^(?:button|link)$/.test(e.role) || n.length > 40 || !/\b(?:cart|basket|bag)\b/i.test(n) || /\badd|[$₹£€]/i.test(n)) continue; const m = /(?<![\d.])(\d{1,3})(?![\d.])/.exec(n); if (m) return Number(m[1]); } return null; }
 /** How many things a cart holds, as the page says it. */
 export function inCart(elements: Seen[]): number | null { for (const e of elements) { const m = /\((\d{1,3}) items?\)|^(?:your )?cart,? (?:has |contains |with )?(\d{1,3}) items?\b|\b(\d{1,3}) items? in (?:your )?(?:shopping )?cart\b|^items? \((\d{1,3})\)/i.exec(e.name); if (m) return Number(m.slice(1).find(Boolean)); } return null; }
 /** Whether this very product stands there: most of the first words of its name do, in one place. */

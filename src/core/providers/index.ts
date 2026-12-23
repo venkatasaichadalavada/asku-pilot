@@ -20,6 +20,11 @@ export function connect(c: Connection): Provider {
   }
 }
 
+/** Opens the connection before the task is sent, so it doesn't wait for that. Carries no key, no words and nothing of the screen. */
+export function greet(c: Connection): void {
+  try { void fetch(new URL(c.base || providers[c.provider].base).origin, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(3000) }).catch(() => {}); } catch { /* the task says what is wrong */ }
+}
+
 /** The models a key or a server offers, for the full list in Settings. Also the way a key is checked. */
 export async function listModels(c: Connection, signal: AbortSignal = AbortSignal.timeout(12_000)): Promise<string[]> {
   const info = providers[c.provider], base = (c.base || info.base).replace(/\/+$/, '');

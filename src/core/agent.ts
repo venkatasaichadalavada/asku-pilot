@@ -122,13 +122,13 @@ export class Agent {
   ignore(): void { if (this.was && !this.running) { this.turns = this.was.turns; this.last = this.was.last; this.was = null; } }
 
   /** Reads the screen to a model on this computer before the person has finished asking, so only their words are left to read. */
-  async warm(provider: Provider, system: string, rules: Rules, scale: 'pixels' | 'thousand'): Promise<void> {
+  async warm(provider: Provider, system: string, rules: Rules, scale: 'pixels' | 'thousand', words = ''): Promise<void> {
     if (this.running || !rules.small) return;
     this.warming?.abort(); const w = this.warming = new AbortController();
     try {
       this.numbers.clear();
-      const shot = await this.look(rules);
-      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? []).filter((x) => x.name !== 'one_time_code' && x.name !== 'video')], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), '') }], signal: w.signal, max: 1 });
+      const shot = await this.look(rules, false); w.signal.throwIfAborted();
+      await provider.complete({ system, tools: [...smallTools, ...(rules.extra ?? []).filter((x) => x.name !== 'one_time_code' && x.name !== 'video')], turns: [{ role: 'user', text: this.opening(shot, new Space(shot, scale), words) }], signal: w.signal, max: 1 });
     } catch { /* only a head start */ }
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
@@ -156,7 +156,7 @@ export class Agent {
       this.warming?.abort();
       this.person.status('Looking at the screen');
       if (rules.small) { this.turns = []; this.numbers.clear(); }
-      let shot = await this.look(rules), space = new Space(shot, scale);
+      let shot = await this.sight(rules), space = new Space(shot, scale);
       const start = shot;
       if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
       // Who goes in which row needs no model, and a small one mixes it up.
@@ -164,7 +164,7 @@ export class Agent {
       if (rows) {
         const t = Date.now(); this.person.status('Filling the sheet');
         try { for (const s of rows.steps) await this.step(s, { space, shot, rules, signal }); steps.push({ text: 'Filled the sheet', ms: Date.now() - t }); this.last = { task, reply: rows.reply }; return end('done', rows.reply); }
-        catch (e) { if (signal.aborted) throw e; shot = await this.look(rules); }
+        catch (e) { if (signal.aborted) throw e; shot = await this.sight(rules); }
       }
       this.trim();
       if (rules.small) this.turns.push({ role: 'user', text: this.opening(shot, space, task) + (rules.instructions?.trim() ? `\n\nPut these rules of theirs into what you write and do now: ${rules.instructions.trim().slice(0, 800)}` : ''), image: this.unclear(shot) ? shot.image : undefined });
@@ -284,8 +284,8 @@ export class Agent {
         }
         let image: Snapshot['image'] = this.made; if (this.made) puzzled = !rules.small; this.made = undefined;
         if (acted) {
-          const next = await this.look(rules);
-          shot = next; space = new Space(shot, scale); image = !rules.small || this.unclear(shot) || / did not work: /.test(results.map((r) => r.text).join()) ? shot.image : undefined;
+          const bad = / did not work: /.test(results.map((r) => r.text).join()), next = await this.sight(rules, bad);
+          shot = next; space = new Space(shot, scale); image = !rules.small || this.unclear(shot) || bad ? shot.image : undefined;
           const now = describe(shot, space, rules.small ? 80 : undefined, !rules.small), did = JSON.stringify(reply.calls.map((c) => c.args));
           same = now === before.slice(before.indexOf('\n\n') + 2) && did === before.slice(0, before.indexOf('\n\n')) ? same + 1 : 0;
           before = `${did}\n\n${now}`;
@@ -329,6 +329,11 @@ export class Agent {
       if (v.state === 'proven' || v.final || this.added.length || Date.now() >= until) return { ...v, now };
       await sleep(120, signal);
     }
+  }
+  /** A small model reads the list. It gets a picture only when the list says too little, so only then is one taken. */
+  private async sight(rules: Rules, picture = !rules.small): Promise<Snapshot> {
+    if (picture) return this.look(rules);
+    const shot = await this.look(rules, false); return this.unclear(shot) && !isBlockedApp(shot.app, rules.blockedApps) ? this.look(rules) : shot;
   }
   private peek(rules: Rules): Promise<Snapshot> { return this.look(rules, false); }
   private async look(rules: Rules, image = true): Promise<Snapshot> {

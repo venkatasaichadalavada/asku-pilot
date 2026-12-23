@@ -10,9 +10,10 @@ export const dangling = /(^|\s)(open|play|find|search|look|go|for|to|the|a|an|an
 
 /**
  * How long to stay silent before acting, in milliseconds. A command that is already complete runs almost at once. A
- * sentence that is not finished gets time to think. Everything else gets a comfortable pause.
+ * sentence that is not finished gets time to think. `near` is a longer one that is clear by itself and can still be joined
+ * with what follows. Everything else gets a comfortable pause.
  */
-export function pauseAfter(said: string, complete: boolean): number {
+export function pauseAfter(said: string, complete: boolean, near = false): number {
   const text = said.trim(), words = text.split(/\s+/).length;
   // A whole answer by itself: "yes", "stop", "go on".
   if (/^(yes|no|stop|cancel|continue|go on|ok(ay)?)[.!…]*$/i.test(text)) return 600;
@@ -20,6 +21,7 @@ export function pauseAfter(said: string, complete: boolean): number {
   if (complete) return 450;
   // "Turn it on" is finished, "write a letter about" is not. A little longer settles it.
   if (/\b(this|that|in|on|at|of|his|her|from|about)[.…,]*$/i.test(text)) return 3000;
+  if (near) return 800;
   // Whoever goes on after this is still heard as one sentence (see Pilot.request), so nobody waits for long.
   // A short beginning often has more to come: "make a poster", then for what.
   return words <= 5 ? 2200 : 1500;

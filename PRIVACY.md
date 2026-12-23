@@ -11,10 +11,12 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 | You speak, on a Mac | Your voice, only for languages your Mac cannot turn into text by itself | Apple |
 | You speak, on Windows | Nothing. Windows does it on the computer | |
 | You ask Asku to keep checking a public page | A visit to that page every few minutes, without your sign-ins or cookies, until it ends. Its address and the last value are kept in `settings.json` for that long | That website |
+| You ask for something out loud and a model behind an API key will do it | An empty request that opens the connection while you finish speaking, without your key, your words or your screen | The provider you chose |
 | You open the model settings | A request for the list of models, with your key | The provider you chose |
 | You download a model for your computer | A request for the files | Hugging Face |
 
-Asku looks at the screen only while he works on something you asked for. On a Mac he keeps a live view open during a task, and
+Asku looks at the screen only while he works on something you asked for, or, with the microphone on or the bar open, to get
+ready for it: then he reads the controls of the app in front, takes no picture, and what he reads stays on this computer. On a Mac he keeps a live view open during a task, and
 macOS shows its purple screen sharing sign for that long. Only the newest picture is kept, in memory, and nothing is recorded to
 a file. End it from that sign and the task stops too. He listens only after you turn on
 the microphone. It then stays on, also after a restart, until you turn it off or hide Asku; a green ring shows it.
