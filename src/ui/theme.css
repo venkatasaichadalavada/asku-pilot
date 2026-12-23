@@ -13,7 +13,11 @@ kbd{font:600 12px var(--font);padding:3px 7px;border-radius:6px;background:var(-
 
 /* Asku, stacked pictures */
 .asku{display:block;aspect-ratio:1}.asku img{position:absolute;inset:0;width:100%;height:100%}
-.asku{animation:breathe 4.6s ease-in-out infinite;transform-origin:50% 100%}@keyframes breathe{50%{transform:scaleY(1.012) rotate(.6deg)}}
+/* He stands on something: dark where his feet touch, softer around it. */
+.asku::before{content:"";position:absolute;left:24%;width:52%;top:89.6%;height:7.6%;background:radial-gradient(closest-side,#0000006b,#00000038 45%,#0000 100%) 50% 50%/62% 62% no-repeat,radial-gradient(closest-side,#00000030,#0000001a 50%,#0000) 50% 50%/100% 100% no-repeat}
+.poses,.pose,.side-on{position:absolute;inset:0;display:block;width:100%;height:100%}
+.side-on{visibility:hidden}.turned .side-on{visibility:visible}.turned .pose .cap,.turned .pose .eyes,.turned .pose .mouth{visibility:hidden}
+.asku{animation:breathe 4.6s ease-in-out infinite;transform-origin:50% 93%}@keyframes breathe{50%{transform:scaleY(1.012) rotate(.6deg)}}
 body[data-tinted] .coat{filter:url(#coat)}
 
 /* Rentuku logo and motion: nothing bounces, a press dips, loops only mean "live" or "loading" */

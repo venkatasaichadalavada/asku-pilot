@@ -79,10 +79,11 @@ export class Life {
   private quiet(): void { for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.lids = false; }
 
   /** Turns his head to this angle: quick to start, slow to settle. Minus is to the left on the screen. */
-  private look(to: number, ms = 780): void {
+  private look(to: number, ms = 1050): void {
     cancelAnimationFrame(this.move); const from = this.yaw, start = performance.now(), long = Math.max(1, ms * Math.min(1, 0.45 + Math.abs(to - from) / 40));
     if (from === to || !ms) { this.yaw = to; return this.paint(); }
-    const step = (now: number) => { const t = Math.min(1, (now - start) / long), k = t < 0.18 ? 1.9 * t * t / 0.18 * 0.5 : 0; const soft = 1 - (1 - t) ** 3; this.yaw = from + (to - from) * (t < 0.18 ? Math.min(soft, k + soft * 0.35) : soft); this.paint(); if (t < 1) this.move = requestAnimationFrame(step); };
+    // It starts gently and takes longer to settle than to start, the way a head does.
+    const step = (now: number) => { const t = Math.min(1, (now - start) / long), u = 1 - (1 - t) ** 1.5; this.yaw = from + (to - from) * u * u * u * (u * (u * 6 - 15) + 10); this.paint(); if (t < 1) this.move = requestAnimationFrame(step); };
     this.move = requestAnimationFrame(step);
   }
   private paint(): void { this.el.classList.toggle('turned', this.head.draw(this.yaw, this.lids)); }
@@ -93,7 +94,7 @@ export class Life {
     const body = document.createElement('span'); body.className = 'pose';
     for (const [n, c] of [[p, ''], [`${p}_coat`, 'coat'], [`${p}_mouth_${m}`, 'mouth'], [`${p}_eyes_${e}`, 'eyes'], [`${p}_cap`, 'cap']]) { const i = picture(n!); i.className = c!; i.alt = ''; i.draggable = false; body.append(i); }
     const old = [...this.poses.children]; this.poses.append(body); const clear = () => old.forEach((o) => o.remove());
-    if (old.length && !still) body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }).finished.then(clear, clear); else clear();
+    if (old.length && !still) body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-in-out' }).finished.then(clear, clear); else clear();
   }
   private blink(): void {
     const f = this.face;
@@ -106,7 +107,7 @@ export class Life {
     const way = Math.random() < 0.5 ? -1 : 1, hold = between(1300, 2400), across = Math.random() < 0.4; this.show(['rest', 'open', 'smile']); this.look(way * between(far * 0.7, far));
     this.later(hold * 0.55, () => this.blink());
     if (across) { this.later(hold, () => this.look(-way * between(far * 0.6, far))); this.later(hold * 1.45, () => this.blink()); }
-    const end = across ? hold * 2 : hold; this.later(end, () => this.look(0)); this.later(end + 820, () => this.show(calm[this.mood])); return end + 900;
+    const end = across ? hold * 2 : hold; this.later(end, () => this.look(0)); this.later(end + 1000, () => this.show(calm[this.mood])); return end + 1100;
   }
   /** One small thing at a time, with a pause in between. */
   private next(): void {

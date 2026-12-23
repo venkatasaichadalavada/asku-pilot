@@ -14,8 +14,6 @@ body[data-surface=dark]{--surface:#111;--paper:#111;--on:#fff;--on2:#b0b0b5;--ed
 .head::before{content:"";position:absolute;inset:0;border-radius:inherit;background:radial-gradient(120% 70% at 30% 0,#ffffffb0,#fff0 60%),radial-gradient(90% 60% at 75% 110%,#c6f43255,#c6f43200 70%)}
 body[data-surface=white] .head::before,body[data-surface=dark] .head::before{display:none}
 .head .asku{position:absolute;width:94px;left:-5px;top:-7px;pointer-events:none}
-.poses,.pose,.side-on{position:absolute;inset:0;display:block;width:100%;height:100%}
-.side-on{visibility:hidden}.turned .side-on{visibility:visible}.turned .pose .cap,.turned .pose .eyes,.turned .pose .mouth{visibility:hidden}
 .busy-now .head{box-shadow:inset 0 0 0 1px var(--edge),0 0 0 2.5px var(--lime),0 6px 18px #00000038}
 .ears{box-shadow:0 0 0 calc(2px + 9px*var(--level,0)) #c6f432cc,0 6px 18px #00000038;transition:box-shadow .09s linear}
 

@@ -6,6 +6,7 @@ import type { HomeInfo, Settings } from '../core/state.ts';
 import { languages } from '../core/state.ts';
 import type { Guard } from '../core/types.ts';
 import { introPage, introTime, openPage, openTime } from './intro.ts';
+import { Life } from './life.ts';
 import { $, I, applyLook, asku, colors, esc, keyCaps, knot, lockup, money, pilot, seconds, tint, type Look } from './shared.ts';
 
 /** First steps and settings, in one window. */
@@ -116,9 +117,12 @@ const tabIcons: Record<string, string> = {
 const tabIcon = (k: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${tabIcons[k] ?? ''}</svg>`;
 const settingsPage = () => `<div class="set"><div class="side"><div class="who"><span class="icon">${asku('idle')}</span><span>Asku Pilot</span></div>${Object.keys(pages).map((k) => `<button data-to="${k}" aria-current="${k === page}">${tabIcon(k)}${k}</button>`).join('')}<div class="by">by ${lockup(18)}</div></div><div class="body">${pages[page]!()}</div></div>`;
 
+let life: Life | null = null;
 function draw(): void { setOwnModels(info.settings.ownModels);
   const body = document.querySelector('.body'), at = body?.scrollTop ?? 0, field = document.activeElement?.id;
   $('#root').innerHTML = steps[page]?.() ?? settingsPage();
+  // The same living figure on every page that shows him whole or large.
+  const spot = document.querySelector('.hero.full .asku, .stage .asku, .about .flying .asku'); if (spot) spot.replaceWith((life ??= new Life()).el);
   document.body.dataset.page = steps[page] ? 'steps' : 'settings';
   if (body) $('.body').scrollTop = at;
   if (field && field !== 'own') document.getElementById(field)?.focus();
@@ -255,7 +259,7 @@ document.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; con
 
 let glassy: Look | null = null;
 const flow = glass('home:glass', () => { const side = document.querySelector('.side'); return glassy?.glass && side ? [['side', side, glassy.dark ? '#1c1c1e33' : '#ffffff33']] : []; });
-pilot.on('look', (l: Look) => { glassy = l; applyLook(l); flow(); });
+pilot.on('look', (l: Look) => { glassy = l; applyLook(l); life?.repaint(); flow(); });
 new MutationObserver(() => flow(400)).observe(document.querySelector('#root')!, { childList: true }); addEventListener('resize', () => flow(200));
 pilot.on('home:page', (p: string) => void go(p));
 pilot.on('home:changed', () => { if (page === 'Logbook') void go(page); });
