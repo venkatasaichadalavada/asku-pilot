@@ -21,7 +21,7 @@ try {
   const say = () => bar.run('document.body.innerText'), watch = setInterval(async () => { const t = await say().catch(() => ''); if (t && t !== last) { heard.push(t); last = t; } }, 150);
   const info = async () => JSON.parse(await bar.run('window.pilot.call("home:info").then((r) => JSON.stringify(r.ok))')), seen = (r) => heard.some((t) => r.test(t));
   check('a reminder comes at its time', await until(async () => seen(/Stretch/), 9000)); check('one that comes every hour', await until(async () => seen(/Drink water/), 6000));
-  check('a task says it is about to start', await until(async () => seen(/fun fact about the sea/i), 9000), heard.at(-1)?.replace(/\n/g, ' ').slice(0, 120)); await bar.picture('50-automation');
+  check('a task says it is about to start', await until(async () => seen(/fun fact about the sea/i), 16_000), heard.at(-1)?.replace(/\n/g, ' ').slice(0, 120)); await bar.picture('50-automation');
   // A build server's Mac has not allowed anyone to look at its screen, so there the task ends with that explanation.
   const blind = process.env.CI && process.platform === 'darwin';
   if (blind) check('and then starts it by itself', await until(async () => (await info()).log.some((x) => /fun fact/.test(x.task)), 25_000)); else check('and then does it by itself', await until(async () => (await info()).log.some((x) => /fun fact/.test(x.task) && x.outcome === 'done'), 25_000));

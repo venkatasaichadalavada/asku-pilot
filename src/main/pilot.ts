@@ -160,7 +160,9 @@ export class Pilot {
   get busy(): boolean { return this.agent.running || !!this.starting || !!this.settleApproval || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
   /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
   async autorun(a: Automation): Promise<void> {
-    if (this.busy || this.waitingRuns.length) { this.waitingRuns.push(a); if (this.waitingRuns.length === 1) this.nextRun(); return; }
+    // A task due at the same minute as a reminder waits until that has been read.
+    const read = !reminder(a.task) && Date.now() - this.remindedAt < 8000;
+    if (this.busy || read || this.waitingRuns.length) { this.waitingRuns.push(a); if (this.waitingRuns.length === 1) this.nextRun(); return; }
     const words = reminder(a.task);
     // Two reminders at the same time stand under each other.
     if (words) { const both = this.state.mode === 'reply' && Date.now() - this.remindedAt < 60_000; this.remindedAt = Date.now(); return this.tell(both ? `${this.state.reply}\n${words}` : words); }
@@ -171,7 +173,7 @@ export class Pilot {
     if (answer !== 'start') return this.set({ mode: 'rest', soon: '' });
     await this.run(a.task);
   }
-  private nextRun(): void { setTimeout(() => { if (this.busy) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
+  private nextRun(): void { setTimeout(() => { if (this.busy || Date.now() - this.remindedAt < 8000) return this.nextRun(); const [a, ...rest] = this.waitingRuns; this.waitingRuns = []; if (a) void this.autorun(a); for (const b of rest) void this.autorun(b); }, 1500); }
   /** Tools the app itself answers, for requests too free for the patterns above. */
   private async own(tool: string, a: Record<string, unknown>): Promise<string | null> {
     if (tool === 'schedule') {
