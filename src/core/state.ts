@@ -3,6 +3,7 @@ import { readAutomations, type Automation } from './automation.ts';
 import { readWatches, type Watching } from './watch.ts';
 import { readOwnModels, type LocalModel, type ProviderId } from './models.ts';
 import { cleanDetails, noDetails, type Details } from './personal.ts';
+import { readShown } from './teach.ts';
 import type { Approval, Guard, LogEntry, LogStep, Route } from './types.ts';
 
 /** Asku listens and answers in English, the way it is spoken where the person lives. */
@@ -62,7 +63,7 @@ export function readSettings(raw: unknown): Settings {
   s.blockedApps = words(r.blockedApps, 60); s.memory = words(r.memory, 60); s.ownModels = readOwnModels(r.ownModels); s.words = keepWords([], (Array.isArray(r.words) ? r.words : []).filter((w: any) => typeof w?.heard === 'string' && typeof w?.means === 'string'));
   s.details = cleanDetails(r.details);
   s.automations = readAutomations(r.automations); s.watches = readWatches(r.watches);
-  if (Array.isArray(r.routes)) s.routes = r.routes.filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && typeof x.task === 'string').slice(-60).map((x) => ({ id: x.id, name: x.name.slice(0, 60), task: x.task.slice(0, 4000), hints: words(x.hints, 30) }));
+  if (Array.isArray(r.routes)) s.routes = r.routes.filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && typeof x.task === 'string').slice(-60).map((x) => { const shown = readShown(x.shown); return { id: x.id, name: x.name.slice(0, 60), task: x.task.slice(0, 4000), hints: words(x.hints, shown.length ? 60 : 30), ...(shown.length ? { shown } : {}) }; });
   return s;
 }
 

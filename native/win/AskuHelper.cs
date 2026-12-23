@@ -134,6 +134,7 @@ namespace AskuPilot
         [DllImport("user32.dll")] public static extern UIntPtr SetTimer(IntPtr hwnd, UIntPtr id, uint ms, IntPtr proc);
         [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] public static extern short GetKeyState(int key);
+        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
         [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
         [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
 
@@ -534,6 +535,12 @@ namespace AskuPilot
                     return Wire.Obj("screen", "granted", "control", "granted", "speech", "granted");
                 case "shortcut": return nothing;   // Windows gives a shortcut to one app only
                 case "watch": return nothing;   // pictures are quick enough one by one
+                case "teach":
+                {
+                    bool on = p.BoolOr("on", false);
+                    Teach.Set(on, p.IntOr("own", 0), p.Words("blocked").ToArray());
+                    return Wire.Obj("on", on);
+                }
                 case "wake": return nothing;   // Windows apps list their controls when asked
                 case "snapshot": return Eyes.Snapshot(p);
                 case "element_at": return Eyes.ElementAt(p.Int("x"), p.Int("y"));
@@ -721,6 +728,7 @@ namespace AskuPilot
             {
                 Native.MSLLHOOKSTRUCT m = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
                 int message = wParam.ToInt32();
+                if (Teach.On && m.dwExtraInfo != Native.OurMark && message != 0x0200) Teach.Mouse(message, m.pt.X, m.pt.Y, m.mouseData);
                 if (m.dwExtraInfo == Native.OurMark)
                 {
                     // Our own jump must not count as distance the person moved.
@@ -763,11 +771,12 @@ namespace AskuPilot
                     if (k.vkCode == 0x1B)
                     {
                         // Holding Escape repeats; one event is enough.
-                        if (down && !escapeDown) Wire.Event("escape");
+                        if (down && !escapeDown) { Wire.Event("escape"); if (Teach.On) Teach.Key(k.vkCode); }
                         escapeDown = down;
                     }
                     else if (down && !IsModifier(k.vkCode))
                     {
+                        if (Teach.On) Teach.Key(k.vkCode);
                         Native.POINT p;
                         Native.GetCursorPos(out p);
                         Report("key", ref lastKey, p.X, p.Y);
@@ -793,8 +802,283 @@ namespace AskuPilot
                 uint pid = Apps.RealPid(hwnd);
                 if (pid == 0 || pid == frontPid) return;
                 frontPid = pid;
-                Wire.EventNow(Wire.Obj("event", "front", "app", Apps.NameOf(pid, hwnd), "pid", (int)pid));
+                string name = Apps.NameOf(pid, hwnd);
+                Wire.EventNow(Wire.Obj("event", "front", "app", name, "pid", (int)pid));
+                if (Teach.On) Teach.Front(name, (int)pid, hwnd);
             });
+        }
+    }
+
+    // ------------------------------------------------------------------ Watching the person do a task once
+
+    // While this is on, what the person does themselves is told to the app as "shown" events: the control under each
+    // click, what a box holds when they leave it, shortcuts, the app in front and the address a browser shows. Keys are
+    // never told one by one, a password box is never read, and nothing is kept here. It turns itself off after six minutes.
+    static class Teach
+    {
+        public static volatile bool On;
+        static volatile int own;
+        static volatile string[] blocked = new string[0];
+        static int round;
+        static readonly BlockingCollection<Action> work = new BlockingCollection<Action>();
+        static readonly Stopwatch clock = Stopwatch.StartNew();
+        static Thread thread;
+        static Timer off, again, soon;
+
+        // Only touched on the worker thread.
+        static Eyes.BoxSeen box;
+        static string boxApp = "", boxWindow = "", lastAddress = "";
+        static bool dirty;
+
+        // Only touched on the hook thread.
+        static long lastClick = -10000, lastScroll = -10000;
+        static int lastX, lastY;
+        static bool lastRight;
+
+        public static void Set(bool on, int ownPid, string[] names)
+        {
+            if (thread == null)
+            {
+                thread = new Thread(Loop);
+                thread.IsBackground = true;
+                thread.Name = "teach";
+                thread.Start();
+            }
+            Later(delegate
+            {
+                if (!on) Flush();
+                own = ownPid;
+                blocked = names;
+                box = null;
+                dirty = false;
+                lastAddress = "";
+                On = on;
+                int mine = Interlocked.Increment(ref round);
+                if (off != null) off.Dispose();
+                off = null;
+                if (!on) return;
+                // Where they begin: the app that is in front, unless that is Asku himself.
+                IntPtr front = Native.GetForegroundWindow();
+                if (front != IntPtr.Zero && !Mine(front))
+                {
+                    Tell("app", "app", Apps.NameOf(Apps.RealPid(front), front), "window", Native.TitleOf(front));
+                    Address(front);
+                }
+                off = new Timer(delegate
+                {
+                    Later(delegate
+                    {
+                        if (Thread.VolatileRead(ref round) != mine || !On) return;
+                        Flush();
+                        On = false;
+                    });
+                }, null, 360000, Timeout.Infinite);
+            });
+        }
+
+        static void Later(Action a) { work.Add(a); }
+
+        static void Loop()
+        {
+            foreach (Action a in work.GetConsumingEnumerable())
+            {
+                try { a(); }
+                catch (Exception e) { Wire.Log("teach: " + e.Message); }
+            }
+        }
+
+        static bool Mine(IntPtr hwnd)
+        {
+            return hwnd != IntPtr.Zero && (int)Apps.RealPid(hwnd) == own;
+        }
+
+        // From the mouse hook, which has to answer at once: the looking happens on the worker thread.
+        public static void Mouse(int message, int x, int y, uint data)
+        {
+            long now = clock.ElapsedMilliseconds;
+            if (message == 0x0201 || message == 0x0204)
+            {
+                bool right = message == 0x0204;
+                bool twice = right == lastRight && now - lastClick < 500 && Math.Abs(x - lastX) < 5 && Math.Abs(y - lastY) < 5;
+                lastClick = twice ? -10000 : now;
+                lastX = x;
+                lastY = y;
+                lastRight = right;
+                Later(delegate { Flush(); Click(x, y, right, twice); });
+            }
+            else if (message == 0x020A && now - lastScroll >= 1000)
+            {
+                lastScroll = now;
+                int dy = (short)(data >> 16) > 0 ? -1 : 1;
+                Later(delegate { Tell("scroll", "dy", dy); });
+            }
+        }
+
+        static bool Held(int vk) { return (Native.GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+        static string KeyName(uint vk)
+        {
+            if (vk >= 0x41 && vk <= 0x5A) return ((char)('a' + (vk - 0x41))).ToString();
+            if (vk >= 0x30 && vk <= 0x39) return ((char)('0' + (vk - 0x30))).ToString();
+            if (vk >= 0x70 && vk <= 0x7B) return "f" + (vk - 0x70 + 1).ToString(CultureInfo.InvariantCulture);
+            switch (vk)
+            {
+                case 0x0D: return "enter";
+                case 0x09: return "tab";
+                case 0x1B: return "escape";
+                case 0x20: return "space";
+                case 0x08: return "backspace";
+                case 0x2E: return "delete";
+                case 0x25: return "left";
+                case 0x26: return "up";
+                case 0x27: return "right";
+                case 0x28: return "down";
+                case 0x24: return "home";
+                case 0x23: return "end";
+                case 0x21: return "pageup";
+                case 0x22: return "pagedown";
+            }
+            return null;
+        }
+
+        // From the keyboard hook. Letters, digits and signs are words: they are never told, only what the box holds afterwards.
+        public static void Key(uint vk)
+        {
+            bool ctrl = Held(0x11), alt = Held(0x12), shift = Held(0x10), win = Held(0x5B) || Held(0x5C);
+            string name = KeyName(vk);
+            bool letter = name == null || name.Length == 1 || name == "space" || name == "backspace" || name == "delete";
+            // Ctrl with Alt is how some keyboards write their own letters.
+            if (letter && !win && (ctrl == alt)) { Typing(); return; }
+            if (name == null) return;
+            if (ctrl && !alt && !win && name == "v") { Typing(); return; }   // pasted words are read from the box like typed ones
+            bool moves = !ctrl && !alt && !win && (name == "left" || name == "right" || name == "up" || name == "down" || name == "home" || name == "end");
+            string keys = (ctrl ? "ctrl+" : "") + (alt ? "alt+" : "") + (shift ? "shift+" : "") + (win ? "win+" : "") + name;
+            bool enters = name == "enter";
+            Later(delegate
+            {
+                if (moves && dirty) return;   // moving about inside the words they are typing
+                Flush();
+                Tell("key", "keys", keys);
+                if (enters) AddressSoon();
+            });
+        }
+
+        static void Typing()
+        {
+            Later(delegate
+            {
+                IntPtr front = Native.GetForegroundWindow();
+                if (front == IntPtr.Zero || Mine(front)) return;   // words for Asku himself
+                dirty = true;
+                if (box == null) Read(front);
+            });
+            // A little after the last key, what the box holds is looked at once more: a Return may empty it.
+            if (again == null) again = new Timer(delegate { Later(delegate { if (On && dirty && box != null && !box.Secure) { string now = Eyes.HeldBy(box); if (now.Length > 0) box.Value = now; } }); }, null, Timeout.Infinite, Timeout.Infinite);
+            again.Change(80, Timeout.Infinite);
+        }
+
+        static void Read(IntPtr front)
+        {
+            Eyes.BoxSeen b = Eyes.FocusedBox();
+            if (b == null) return;
+            box = b;
+            boxApp = Apps.NameOf(Apps.RealPid(front), front);
+            boxWindow = Native.TitleOf(front);
+        }
+
+        // Tells what the box held when they left it.
+        static void Flush()
+        {
+            if (!dirty) { box = null; return; }
+            dirty = false;
+            Eyes.BoxSeen b = box;
+            box = null;
+            if (b == null) { Tell("typed", "role", "other", "name", "", "text", "", "secure", false); return; }
+            if (!b.Secure)
+            {
+                string now = Eyes.HeldBy(b);
+                if (now.Length > 0) b.Value = now;
+            }
+            Tell("typed", "role", b.Role, "name", b.Name, "text", b.Secure ? "" : b.Value, "secure", b.Secure, "app", boxApp, "window", boxWindow);
+        }
+
+        static void Click(int x, int y, bool right, bool twice)
+        {
+            IntPtr root = Native.RootAt(x, y);
+            if (root == IntPtr.Zero || Mine(root)) return;
+            Dictionary<string, object> at = Eyes.ElementAt(x, y) as Dictionary<string, object>;
+            string role = "other", name = "";
+            bool secure = false;
+            if (at != null)
+            {
+                object v;
+                if (at.TryGetValue("role", out v) && v is string && ((string)v).Length > 0) role = (string)v;
+                if (at.TryGetValue("name", out v) && v is string) name = (string)v;
+                if (at.TryGetValue("secure", out v) && v is bool) secure = (bool)v;
+            }
+            if (name.Length > 120) name = name.Substring(0, 120);
+            Tell("click", "role", role, "name", name, "secure", secure, "right", right, "double", twice, "app", Apps.NameOf(Apps.RealPid(root), root), "window", Native.TitleOf(root));
+            AddressSoon();
+        }
+
+        // Called on the event thread when another app comes to the front.
+        public static void Front(string name, int pid, IntPtr hwnd)
+        {
+            Later(delegate
+            {
+                Flush();
+                if (pid == own) return;
+                Tell("app", "app", name, "window", Native.TitleOf(hwnd));
+                AddressSoon();
+            });
+        }
+
+        static bool IsBrowser(IntPtr hwnd)
+        {
+            string exe = Path.GetFileNameWithoutExtension(Apps.PathOf(Apps.RealPid(hwnd))).ToLowerInvariant();
+            return exe == "chrome" || exe == "msedge" || exe == "firefox" || exe == "brave" || exe == "opera" || exe == "vivaldi" || exe == "arc" || exe == "zen";
+        }
+
+        // A page takes a moment to open, so the address is read a little later.
+        static void AddressSoon()
+        {
+            if (soon == null) soon = new Timer(delegate { Later(delegate { if (On) Address(Native.GetForegroundWindow()); }); }, null, Timeout.Infinite, Timeout.Infinite);
+            soon.Change(1500, Timeout.Infinite);
+        }
+
+        static void Address(IntPtr front)
+        {
+            if (front == IntPtr.Zero || Mine(front) || !IsBrowser(front)) return;
+            string url = Eyes.AddressOf(front).Trim();
+            if (url.Length == 0 || url.IndexOf(' ') >= 0) return;
+            // Browsers leave the beginning out.
+            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                if (url.IndexOf('.') < 0 || url.IndexOf("://", StringComparison.Ordinal) >= 0) return;
+                url = "https://" + url;
+            }
+            if (url == lastAddress) return;
+            lastAddress = url;
+            Tell("url", "url", url, "app", Apps.NameOf(Apps.RealPid(front), front));
+        }
+
+        // Nothing from Asku's own window or from an app on the list of those he leaves alone is ever told.
+        static void Tell(string kind, params object[] pairs)
+        {
+            if (!On) return;
+            Dictionary<string, object> d = Wire.Obj("event", "shown", "kind", kind);
+            for (int i = 0; i + 1 < pairs.Length; i += 2) d[(string)pairs[i]] = pairs[i + 1];
+            if (!d.ContainsKey("app"))
+            {
+                IntPtr front = Native.GetForegroundWindow();
+                if (front == IntPtr.Zero || Mine(front)) return;
+                d["app"] = Apps.NameOf(Apps.RealPid(front), front);
+                d["window"] = Native.TitleOf(front);
+            }
+            string app = ((string)d["app"] ?? "").ToLowerInvariant();
+            if (app.Length == 0) return;
+            foreach (string b in blocked) if (b.Length > 0 && app.Contains(b)) return;
+            Wire.EventNow(d);
         }
     }
 
@@ -2090,6 +2374,98 @@ namespace AskuPilot
             if (answer == null) return Wire.Obj("role", secure ? "password" : "", "name", "", "secure", secure);
             if (secure) answer[0] = "password";
             return Wire.Obj("role", answer[0], "name", answer[1], "secure", answer[0] == "password");
+        }
+
+        // ---- The box the keyboard is in, for "watch me once"
+
+        public class BoxSeen { public AutomationElement El; public string Role, Name, Value; public bool Secure; }
+
+        // What a box for words holds, up to 2000 letters. A terminal's whole page and the like are not words somebody typed.
+        static string Words(AutomationElement el)
+        {
+            string text = null;
+            try { text = el.GetCurrentPropertyValue(ValuePattern.ValueProperty, true) as string; }
+            catch (Exception) { }
+            if (string.IsNullOrEmpty(text))
+            {
+                try
+                {
+                    object o;
+                    if (el.TryGetCurrentPattern(TextPattern.Pattern, out o)) text = ((TextPattern)o).DocumentRange.GetText(2001);
+                }
+                catch (Exception) { }
+            }
+            if (text == null) return "";
+            text = text.Replace("\uFFFC", "");
+            return text.Length > 2000 ? "" : text;
+        }
+
+        // Role, name and what it holds. A password box is never read. Null when nothing can be told in time.
+        public static BoxSeen FocusedBox()
+        {
+            BoxSeen seen = null;
+            try
+            {
+                Timed.Run(delegate
+                {
+                    using (NewCache().Activate())
+                    {
+                        AutomationElement el = AutomationElement.FocusedElement;
+                        if (el == null) return;
+                        el = el.GetUpdatedCache(CacheRequest.Current);
+                        string role = RoleOf(el);
+                        BoxSeen b = new BoxSeen();
+                        b.El = el;
+                        b.Role = role == null ? "other" : role;
+                        b.Secure = role == "password";
+                        b.Name = Cut(NameOf(el), 120);
+                        b.Value = !b.Secure && (role == "textfield" || role == "textarea") ? Words(el) : "";
+                        seen = b;
+                    }
+                }, 800);
+            }
+            catch (Exception e) { Wire.Log("focused: " + e.Message); }
+            return seen;
+        }
+
+        // The same box once more. Empty when it is gone, takes too long, or is not a box for words.
+        public static string HeldBy(BoxSeen b)
+        {
+            string now = "";
+            if (b == null || b.Secure || (b.Role != "textfield" && b.Role != "textarea")) return now;
+            try { Timed.Run(delegate { now = Words(b.El); }, 500); }
+            catch (Exception) { }
+            return now;
+        }
+
+        // The address a browser shows: the box in its toolbar whose name says so. The page itself is not searched.
+        public static string AddressOf(IntPtr root)
+        {
+            string found = "";
+            try
+            {
+                Timed.Run(delegate
+                {
+                    Stopwatch sw = Stopwatch.StartNew();
+                    TreeWalker walker = TreeWalker.ControlViewWalker;
+                    Queue<AutomationElement> queue = new Queue<AutomationElement>();
+                    queue.Enqueue(AutomationElement.FromHandle(root));
+                    for (int n = 0; queue.Count > 0 && n < 400 && sw.ElapsedMilliseconds < 700; n++)
+                    {
+                        AutomationElement el = queue.Dequeue();
+                        ControlType t = el.Current.ControlType;
+                        if (t == ControlType.Document) continue;
+                        if (t == ControlType.Edit && !el.Current.IsPassword && (el.Current.Name ?? "").IndexOf("address", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            found = el.GetCurrentPropertyValue(ValuePattern.ValueProperty, true) as string ?? "";
+                            return;
+                        }
+                        for (AutomationElement c = walker.GetFirstChild(el); c != null; c = walker.GetNextSibling(c)) queue.Enqueue(c);
+                    }
+                }, 900);
+            }
+            catch (Exception e) { Wire.Log("address: " + e.Message); }
+            return found;
         }
     }
 
