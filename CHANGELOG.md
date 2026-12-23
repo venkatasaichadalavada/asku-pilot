@@ -27,6 +27,8 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
 - “Find the emails from Ravi about the invoice last week” searches Gmail at once. No model needed.
 - Windows move on your word: smaller, bigger, full screen, one half, two apps side by side. No model needed.
 - The microphone is allowed during setup, and Asku listens from the start. A small microphone on him is green while he listens, red and crossed out while he does not.
+- "Go to where Thor is fighting", "the last fight", "the first time we see Hulk": Asku looks through the video in front, compares pictures from all of it and
+  plays from where the scene begins. "Not that one" goes to the next best. "Go to 1:20" goes there at once. Works with the free offline model.
 - "Play the most viewed…" and "play the highest grossed…" compare the views on YouTube, search again with better words when the first results are something else, and say which one was picked.
 - "Open…" also finds apps kept outside the usual folders, and says so when an app is not on the computer.
 - "Find the cheapest…", "the best rated…" or "the most reviewed…" on Amazon, Flipkart, eBay or Walmart compares what the shop shows and opens that product. It never buys anything.

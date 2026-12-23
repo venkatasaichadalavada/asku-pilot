@@ -540,6 +540,7 @@ namespace AskuPilot
                 case "click": return Hands.Click(p);
                 case "drag": Hands.Drag(p.Int("fromX"), p.Int("fromY"), p.Int("toX"), p.Int("toY")); return nothing;
                 case "scroll": Hands.Scroll(p.Int("x"), p.Int("y"), p.NumOr("dx", 0), p.NumOr("dy", 0)); return nothing;
+                case "hover": return Hands.Hover(p.Int("x"), p.Int("y"));
                 case "type": Hands.Stay(p); Hands.Type(p); return nothing;
                 case "key": Hands.Stay(p); Hands.Key(p.Str("keys")); return nothing;
                 case "open_app": return Wire.Obj("app", Apps.Open(p.Str("name")));
@@ -2348,6 +2349,17 @@ namespace AskuPilot
                 Thread.Sleep(100);
             }
             finally { ReleaseMouse(); }
+        }
+
+        // Moves the pointer and leaves it there, for pages that show something under it. Says where it was, so it can go back.
+        public static object Hover(int x, int y)
+        {
+            RequireOnScreen(x, y);
+            Apps.RequireAccess(Native.RootAt(x, y));
+            Native.POINT before;
+            if (!Native.GetCursorPos(out before)) { before.X = x; before.Y = y; }
+            MoveTo(x, y);
+            return Wire.Obj("x", before.X, "y", before.Y);
         }
 
         public static void Scroll(int x, int y, double dx, double dy)

@@ -3,6 +3,7 @@
  * it is taken apart here, and each part is done as a request of its own. It is only taken apart where two commands
  * clearly meet: never inside words to be written, sent or searched for. When unsure, it stays whole.
  */
+import { at, moment } from './moments.ts';
 import { windowWish } from './windows.ts';
 import type { LogEntry } from './types.ts';
 
@@ -73,10 +74,34 @@ function afterSearch(l: string, r: string): boolean {
 /** "Open Brave go to YouTube": dictation leaves out the comma, but after a known name a new command is clear. */
 const dropped = re(`^((?:open|launch|start|go to) ${place}) (?=(?:open|go to|search for|look for|play|put|write|type|make it|make a|create a)\\b)`);
 
+/** "… and go to where Thor is fighting": a place in a video is one part from its first word to its last, whatever words are in it. */
+function scene(text: string): [string, string, string] | null {
+  // Dictation leaves out the comma here too: "open the trailer go to where Thor is fighting".
+  const seams = [...text.matchAll(seam), ...text.matchAll(/(?<!\b(?:and|then|also|that)|[,;.!?\s])\s+(?=(?:go|skip|jump|take me) to (?:where|when|the (?:part|scene|moment))\b)/gi)].sort((a, b) => a.index - b.index), place = (s: string) => !!moment(s) || at(s) !== null;
+  for (const from of [0, ...seams.map((m) => m.index + m[0].length)]) for (const to of [text.length, ...seams.map((m) => m.index).reverse()]) {
+    if (to <= from || !place(text.slice(from, to))) continue;
+    const before = from ? text.slice(0, seams.findLast((m) => m.index + m[0].length === from)!.index) : '', after = to < text.length ? text.slice(seams.find((m) => m.index === to)!.index + seams.find((m) => m.index === to)![0].length) : '';
+    const last = inside(before.split(seam).at(-1) ?? ''), all = inside(before);
+    // Inside words to write or send it is no command.
+    return !before && !after || depends.test(before) || depends.test(after) || dictated.test(last) || written.test(all) || /^(?:type|tell|ask|text|message|msg|email|mail|reply|say|remind|send|write)\b/i.test(all) || before && !begins.test(polished(before)) || after && !begins.test(polished(after)) ? null : [before, text.slice(from, to), after];
+  }
+  return null;
+}
+const wide = /^((?:open|play|watch|start|put on|show me) .*\b(?:trailers?|teasers?|videos?|movies?|films?|songs?|clips?|episodes?)\b.*?) (?:in|on|with|into) (?:the )?(full ?screen)(?: mode)?$/i;
+
 /** The commands in a request, in order. One part when there is one, or when it isn't clear. */
 export function parts(words: string): string[] {
+  const found = split(words), out = found.flatMap((p) => { const m = wide.exec(polished(p.trim().replace(/[.!?]+$/, ''))); return m && !depends.test(p) && !dictated.test(m[1]!) ? [m[1]!, 'full screen'] : [p]; });
+  return out.length > 8 ? [words.trim()] : out;
+}
+function split(words: string): string[] {
   const text = words.trim().replace(/\s+/g, ' ').replace(/[.!?…]+$/, ''), whole = [words.trim()];
-  if (!text || text.length > 300 || /\n/.test(words.trim()) || depends.test(text) || /^(?:how|why|what|where|who|which|is|are|do|does|did|should|show me how|teach|tell me)\b/i.test(polished(text))) return whole;
+  if (!text || text.length > 300 || /\n/.test(words.trim())) return whole;
+  const there = scene(text); if (there) { const list = [there[0] && split(there[0]), polished(there[1]), there[2] && split(there[2])].flat().filter(Boolean); return list.length > 8 ? whole : list; }
+  if (depends.test(text) || /^(?:how|why|what|where|who|which|is|are|do|does|did|should|show me how|teach|tell me)\b/i.test(polished(text))) return whole;
+  return pieces(text, whole);
+}
+function pieces(text: string, whole: string[]): string[] {
   const found: string[] = []; let from = 0;
   const cut = (at: number, to: number) => { found.push(text.slice(from, at)); from = to; };
   const bare = (): boolean => { const rest = text.slice(from), lead = polite.exec(rest)?.[0].length ?? 0, m = dropped.exec(rest.slice(lead)); if (!m || !meets(m[1]!, rest.slice(lead + m[0].length).split(seam)[0]!)) return false; const end = from + lead + m[1]!.length; cut(end, end + 1); return true; };
