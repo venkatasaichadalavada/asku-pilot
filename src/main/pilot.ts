@@ -412,7 +412,7 @@ export class Pilot {
       for (let round = 0; round < 2; round++) {
         if (sought) { await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(sought)}`); if (this.starting?.stopped) return false; this.set({ status: 'Comparing the views' }); }
         let had = -1, list: Watched[] = []; shot = null;
-        for (const until = Date.now() + 8000; Date.now() < until && !this.starting?.stopped; await sleep(300)) {
+        for (const until = Date.now() + 5000; Date.now() < until && !this.starting?.stopped; await sleep(140)) {
           const now = await look(); if (!here(now)) continue;
           shot = now; list = watched(now.elements);
           // The list grows while it loads, so it has to stay the same for a moment.
@@ -421,7 +421,7 @@ export class Pilot {
         if (!shot || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
         // The most viewed one is often further down, so a few screens count, not only the first.
         for (let i = 0; what && list.length && i < 3 && !this.starting?.stopped; i++) {
-          const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 14 }); await sleep(350);
+          const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 16 }); await sleep(200);
           const now = await look(); if (!here(now)) return false; shot = now; const fresh = watched(now.elements).filter((r) => !list.some((o) => o.it.name === r.it.name)); if (!fresh.length) break; list.push(...fresh);
         }
         top = topViewed(again || what, list);
@@ -430,7 +430,7 @@ export class Pilot {
         let said: ReturnType<typeof fitting> = null;
         try {
           // Waking a model on this computer can take long too, so the limit and Stop count for both.
-          const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 15000 : 8000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+          const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
           const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You pick videos for someone. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: fitQuestion(words, sought, list, new Date().toDateString()) }], signal, max: 400 }))]);
           input += r.usage.input; output += r.usage.output; said = fitting(r.text, list);
         } catch { /* the views on the page still count */ }
@@ -445,7 +445,7 @@ export class Pilot {
       for (let i = 0; i < 8 && !this.starting?.stopped; i++) {
         shot = await look(); if (!here(shot)) return false;
         const shown = results('youtube', shot.elements); it = shown.find((e) => e.name === name) as typeof it; if (it || !what || !shown.length) break;
-        const [x, y, w, h] = shown[0]!.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: -10 }); await sleep(300);
+        const [x, y, w, h] = shown[0]!.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: -12 }); await sleep(170);
       }
       if (!it || this.starting?.stopped || isBlockedApp(shot.app, s.blockedApps)) return false;
       const title = titleOf(name); this.set({ status: `Playing ${title.slice(0, 40)}` });
@@ -468,11 +468,13 @@ export class Pilot {
       const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return siteInFront(now) === w.shop && !isBlockedApp(now.app, s.blockedApps) && parts.every((p) => now.window.toLowerCase().includes(p)) ? now : null; };
       await this.openPage(w.url); this.set({ status: 'Comparing them' });
       let list: Offer[] = [], had = -1;
-      for (const until = Date.now() + 8000; Date.now() < until && !stopped(); await sleep(300)) { const now = await look(); if (!now) continue; list = offers(now.elements, w.shop).filter((o) => o[w.by] !== null); if (list.length && list.length === had) break; had = list.length; }
+      for (const until = Date.now() + 5000; Date.now() < until && !stopped(); await sleep(140)) { const now = await look(); if (!now) continue; list = offers(now.elements, w.shop).filter((o) => o[w.by] !== null); if (list.length && list.length === had) break; had = list.length; }
       if (!list.length || stopped()) return false;
       let fit: Offer[] | null = null;
       try {
-        const it = await this.connect(who), r = await it.complete({ system: 'You tell which products are really what someone wants. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: realQuestion(words, w.what, list) }], signal: AbortSignal.timeout(who.provider === 'local' ? 15000 : 8000), max: 400 });
+        const quit = new AbortController(); if (this.starting) this.starting.quit = quit;
+        const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+        const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You tell which products are really what someone wants. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: realQuestion(words, w.what, list) }], signal, max: 400 }))]);
         input = r.usage.input; output = r.usage.output; fit = real(r.text, list);
       } catch { /* the names on the page still tell something */ }
       const top = best(w.by, fit ?? alike(w.what, list)); if (!top || stopped()) return false;
