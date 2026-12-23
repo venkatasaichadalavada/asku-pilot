@@ -7,6 +7,7 @@ import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, settingsPage, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
+import { alike, best, offers, real, realQuestion, shopName, wanted, type Offer, type Wanted } from '../core/shops.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fitting, mostViewed, topViewed, watched, type Watched } from '../core/sites.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
@@ -443,6 +444,36 @@ export class Pilot {
       return true;
     } catch { return false; }
   }
+  /** "Find the cheapest… on Amazon": compares what the shop shows and opens that product's page, nothing further. False when the page doesn't say enough. */
+  private async openBest(words: string, w: Wanted): Promise<boolean> {
+    const started = Date.now(), name = shopName[w.shop], stopped = () => !!this.starting?.stopped; this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Searching ${name}` });
+    try {
+      const s = this.store.settings, who = this.pick(words), parts = w.what.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []; let input = 0, output = 0;
+      // Only the search that was just opened counts, in a browser Asku may look at.
+      const look = async () => { const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); return siteInFront(now) === w.shop && !isBlockedApp(now.app, s.blockedApps) && parts.every((p) => now.window.toLowerCase().includes(p)) ? now : null; };
+      await this.openPage(w.url); this.set({ status: 'Comparing them' });
+      let list: Offer[] = [], had = -1;
+      for (const until = Date.now() + 8000; Date.now() < until && !stopped(); await sleep(300)) { const now = await look(); if (!now) continue; list = offers(now.elements, w.shop).filter((o) => o[w.by] !== null); if (list.length && list.length === had) break; had = list.length; }
+      if (!list.length || stopped()) return false;
+      let fit: Offer[] | null = null;
+      try {
+        const it = await this.connect(who), r = await it.complete({ system: 'You tell which products are really what someone wants. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: realQuestion(words, w.what, list) }], signal: AbortSignal.timeout(who.provider === 'local' ? 15000 : 8000), max: 400 });
+        input = r.usage.input; output = r.usage.output; fit = real(r.text, list);
+      } catch { /* the names on the page still tell something */ }
+      const top = best(w.by, fit ?? alike(w.what, list)); if (!top || stopped()) return false;
+      // The page may have moved meanwhile, so the same title at the same price has to be there still.
+      const shot = await look(), it = shot && offers(shot.elements, w.shop).find((o) => o.title === top.offer.title && o.price === top.offer.price)?.it; if (!shot || !it || stopped()) return false;
+      const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
+      await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
+      let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !stopped(); await sleep(150)) { const now = await this.inFront(); there = now.app === shot.app && !!now.window && now.window !== shot.window; }
+      if (!there) return false;
+      const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = `**Opened “${title}” on ${name}.** Of the ones on the screen that fit, it has ${top.why}.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared them and opened “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost, canSave: false });
+      setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
+      return true;
+    } catch { return false; }
+  }
   /** The search a task starts with, on the screen before a model has read a word. Returns what to tell the model about it. */
   private async search(l: Lead, front: Promise<void>): Promise<{ note: string; missing: boolean }> {
     this.set({ status: l.say });
@@ -495,14 +526,24 @@ export class Pilot {
     if (!quick) { site = siteInFront(await this.inFront()); if (site) quick = this.quick(words, site); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
-    if (quick && !touches(mine, quick) && await this.fast(words, quick)) return;
+    // Before the quick way, which would only search for "the cheapest mouse", word for word.
+    const shop = findRoute(this.store.settings.routes, words) ? null : wanted(words);
+    if (shop) {
+      const rule = against(mine, siteName(shop.url)); if (rule) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); }
+      if (!touches(mine, [{ do: 'url', url: shop.url, name: '' }])) {
+        if (await this.openBest(words, shop)) return;
+        if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+        note += `\n\n(${shopName[shop.shop]} may already show the results for "${shop.what}". Compare them by ${shop.by}, scroll if you need to, leave out ads and accessories, and open the page of the one that wins. Only open it: never buy, add to a cart or sign in.)`;
+      }
+    }
+    if (quick && !shop && !touches(mine, quick) && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words), nth = quick || route ? null : pick(words, site);
     if (nth !== null) {
       if (!touches(mine, [{ do: 'url', url: site === 'youtube' ? 'https://www.youtube.com' : 'https://www.google.com', name: '' }]) && await this.choose(words, site!, nth)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += `\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
     }
-    const top = quick || route ? null : mostViewed(words, site);
+    const top = quick || route || shop ? null : mostViewed(words, site);
     if (top !== null) {
       if (against(mine, 'youtube')) return this.tell('**I left that alone.** Your instructions say not to use YouTube.');
       if (await this.playTop(words, top)) return;
