@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { after, test } from 'node:test';
-import { another, apart, at, begins, chosen, clock, closer, lines, moment, played, player, route, stops, woven, written } from '../../src/core/moments.ts';
+import { whereabouts, another, apart, at, begins, chosen, clock, closer, lines, moment, played, player, route, stops, woven, written } from '../../src/core/moments.ts';
 import { parts } from '../../src/core/parts.ts';
 
 const yes: [string, string][] = [
@@ -121,4 +121,10 @@ test('a video that does not move, and a page without one', async () => {
 test('a logo, the credits or a battle can be the part itself', () => {
   for (const [said, what] of [['go to the Marvel Studios logo', 'Marvel Studios logo'], ['skip to the credits', 'credits'], ['go to the big battle', 'big battle']]) assert.equal(moment(said!)?.what, what);
   for (const said of ['go to my account', 'go to the settings', 'go to the next video']) assert.equal(moment(said), null);
+});
+
+test('where to look again, in their own words', () => {
+  assert.deepEqual(whereabouts('I think it’s in the beginning itself'), [0, 0.3]); assert.deepEqual(whereabouts('no, it is near the end of the trailer'), [0.7, 1]); assert.deepEqual(whereabouts('somewhere in the middle'), [0.3, 0.7]); assert.equal(whereabouts('it was before that'), 'before'); assert.equal(whereabouts('a bit later'), 'after');
+  for (const t of ['go to the end', 'start', 'the end of the document needs a title', 'I think it is too expensive', 'put it in the beginning of the email']) assert.equal(whereabouts(t), null, t);
+  assert.equal(moment('Show me the part of trailer with iron Man heart')?.what, 'iron Man heart');
 });

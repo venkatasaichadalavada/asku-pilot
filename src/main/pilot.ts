@@ -13,7 +13,7 @@ import { alike, best, checkoutButton, inCart, known, mainAdd, offers, onBadge, p
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
 import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
 import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
-import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, written, type Moment, type Player } from '../core/moments.ts';
+import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, whereabouts, written, type Moment, type Player } from '../core/moments.ts';
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
 import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
@@ -1264,7 +1264,7 @@ export class Pilot {
     // A place in the video in front. Without a player there, the words mean something else.
     if (!seen && !findRoute(this.store.settings.routes, words)) {
       const m = moment(words), time = m ? null : at(words);
-      if ((m || time !== null || this.found && another(words)) && await this.findMoment(words, m, time)) return;
+      if ((m || time !== null || this.found && (another(words) || whereabouts(words))) && await this.findMoment(words, m, time)) return;
       if (m && !m.spoken && !this.starting?.stopped && await this.sceneOnTube(words, m)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     }
@@ -1470,7 +1470,7 @@ export class Pilot {
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the video' });
     const now = this.looking = { since: Date.now(), hands: false, quit: new AbortController() }; if (this.starting) this.starting.quit = now.quit;
     const over = () => now.hands || stopped(), check = () => { if (over()) throw new Error('over'); }, status = (text: string) => { if (!over()) this.set({ status: text }); };
-    let skip: number[] = []; const steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
+    let skip: number[] = [], range: [number, number] | null = null; const steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
     let who = this.pick(words), input = 0, output = 0, asked = false;
     const finish = (reply: string, outcome: LogEntry['outcome'] = 'done'): true => {
       const ms = Date.now() - started, cost = !asked || who.provider === 'local' ? 0 : costOf(who.model, input, output);
@@ -1510,13 +1510,13 @@ export class Pilot {
       const goTo = async (to: number) => { await seek(to, of, 0.6, 8); step(`Went to ${clock(to)}`); await play(true); };
       if (time !== null) { if (time > of) return finish(`**The video is only ${clock(of)} long.**`, 'failed'); paused = true; await goTo(time); return finish(`**At ${clock(here)}.**`); }
       if (more) {
-        const f = this.found!, next = f.places.shift();
+        const f = this.found!, near = whereabouts(words), last = f.said.at(-1) ?? 0, next = near ? undefined : f.places.shift(); if (near) range = near === 'before' ? [0, Math.max(3, last - 2)] : near === 'after' ? [last + 2, Infinity] : near;
         // No more places from that search: once more through the video, leaving out what they said no to.
         if (next === undefined) { m = f.m; skip = f.said; } else {
         paused = true; f.at = Date.now(); await goTo(Math.max(0, next - 3)); f.said.push(next); return finish(`**This may be ${f.m.say}, at ${clock(next)}.**`);
         }
       }
-      const fresh = (l: number[]) => l.filter((t) => !skip.some((x) => Math.abs(x - t) < 7)), it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); await goTo(Math.max(0, best - 3)); this.found = { title, m: it, places: rest, said: [...skip, best], at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
+      const inside = (t: number) => !range || t >= range[0] && t <= range[1], fresh = (l: number[]) => l.filter((t) => inside(t) && !skip.some((x) => Math.abs(x - t) < (range ? 3 : 7))), it = m!, arrive = async (best: number, rest: number[]) => { status('Going there'); await pointerBack(); await goTo(Math.max(0, best - 3)); this.found = { title, m: it, places: rest, said: [...skip, best], at: Date.now() }; return finish(`**This looks like ${it.say}, at ${clock(best)}.**`); };
       if (ran) { await toggle(p.button); } paused = true;
       const told = fresh(written(it, lines(shot.elements, of))); if (told.length) { step('Read the captions'); return await arrive(told[0]!, apart(told, 5).slice(1)); }
 
@@ -1592,7 +1592,9 @@ export class Pilot {
         return [...final, ...some.filter((t) => !final.includes(t))];
       };
       const ordered = (l: number[]) => (it.order === 'best' ? l : [...l].sort((a, b) => (it.order === 'first' ? a - b : b - a)));
-      let peek = quickly ? null : await previews(), plan = stops(of, !!peek), gap = plan.gap, hits = await through(fresh(plan.times), peek ?? see, skip.length ? 'Looking for another one' : 'Looking through the video');
+      // They said where it is, so that stretch gets a much closer look.
+      if (range && range[1] <= 1) range = [range[0] * of, range[1] * of];
+      let peek = quickly ? null : await previews(), plan = range ? { times: Array.from({ length: Math.min(30, Math.max(3, Math.floor((Math.min(of, range[1]) - range[0]) / 2))) }, (_, i) => range![0] + 1 + i * Math.max(2, (Math.min(of, range![1]) - range![0]) / 30)), gap: Math.max(2, (Math.min(of, range[1]) - range[0]) / 30) } : stops(of, !!peek), gap = plan.gap, hits = await through(fresh(plan.times), peek ?? see, skip.length ? 'Looking for another one' : 'Looking through the video');
       step(`Looked at ${shown} pictures${peek ? ' above the seek bar' : ''}`);
       if (!hits.length) {
         // Once more in between, and with real pictures when the first ones were only the small ones.

@@ -32,7 +32,8 @@ const heard = (s: string) => s.replace(/\b(go|skip|jump|move) ?(?:to the to|too|
 /** The part of a video somebody asks for, or null when it is something else. The caller checks that a video is in front. */
 export function moment(words: string): Moment | null {
   if (words.length > 200 || /[\n]/.test(words)) return null;
-  let s = heard(core(words)); if (/^(?:how|why|what|who|don't|do not|never|skip the|is|are|does|did)\b/.test(s) || elsewhere.test(s) || command.test(s)) return null;
+  // "The part of the trailer with Iron Man": which film it is says nothing about the part.
+  let s = heard(core(words)).replace(new RegExp(`\\b(${spot}|bit) (?:of|in|from) (?:the |this |that )?(?:\\w+ )?${film} (?=(?:with|where|when|in which|that)\\b)`), '$1 '); if (/^(?:how|why|what|who|don't|do not|never|skip the|is|are|does|did)\b/.test(s) || elsewhere.test(s) || command.test(s)) return null;
   const inFilm = new RegExp(` (?:in|of|on|from|inside|during) (?:the |this |that )?(?:\\w+ )?${film}$`), told = inFilm.test(s) || new RegExp(`^(?:in|on) (?:the|this|that) ${film} `).test(s);
   s = s.replace(new RegExp(`^(?:in|on) (?:the|this|that) ${film} `), '').replace(inFilm, '').replace(new RegExp(`\\b(${spot}|time|point|place) (?:in|of) (?:the|this|that) ${film}\\b`), '$1').replace(/ (?:on|in) you ?tube$/, '').trim();
   let m: RegExpExecArray | null, order = '', link = '', what = '', place = 'part';
@@ -79,6 +80,12 @@ export function at(words: string): number | null {
   const v = count(said[1] ?? '0') * 3600 + count(said[2] ?? '0') * 60 + count(said[3] ?? '0'); return Number.isFinite(v) ? v : null;
 }
 /** "The next one", "not that one": the next best place of the same search. */
+/** "It's in the beginning", "near the end", "it was before that": where to look again for the same thing. Shares of the video, or a side of the last place. */
+export function whereabouts(words: string): [number, number] | 'before' | 'after' | null {
+  const s = words.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/[.!?…]+$/, ''); if (s.length > 90 || !/ /.test(s) || /^(?:go|skip|jump|play|pause|open|move)\b/.test(s)) return null;
+  const m = /^(?:(?:no|nope|not that|wrong|actually|well)[, ]+)*(?:(?:i think|i guess|maybe|probably|i believe|perhaps)[, ]+)*(?:(?:it|that|this|the (?:scene|part)|he|she)(?:'s| is| was| comes| should be| must be| happens| might be)? )?(?:(?:in|at|on|near|around|close to|towards?|right|somewhere|more|very|just|only|a bit|a little|much) )*(?:the )?(?:very )?(beginning|start|starting|opening|first (?:half|part|few seconds|minute)|middle|cent(?:er|re)|end|ending|last (?:half|part|few seconds|minute)|second half|before(?: that| this)?|earlier|after(?: that| this)?|later)(?: (?:itself|only|of (?:the |this )?(?:\w+ )?(?:video|trailer|movie|clip|film)|part|than that))*$/.exec(s); if (!m) return null;
+  const w = m[1]!; return /^(?:before|earlier)/.test(w) ? 'before' : /^(?:after|later)/.test(w) ? 'after' : /^first half/.test(w) ? [0, 0.5] : /^(?:second|last) half/.test(w) ? [0.5, 1] : /^(?:begin|start|open|first)/.test(w) ? [0, 0.3] : /^(?:mid|cent)/.test(w) ? [0.3, 0.7] : [0.7, 1];
+}
 export const another = (words: string): boolean => /^(?:(?:no|nope|not?|wrong)[, ]+)?(?:not (?:that|this)(?: (?:one|part|scene|moment|fight))?|(?:that's|that is|it's|this is) (?:not (?:it|that|the one|the (?:right )?(?:part|scene|one))|(?:the )?wrong(?: (?:one|part|scene))?)|wrong (?:one|part|scene|moment)|(?:(?:go to|show(?: me)?|try|play|find|skip to|jump to) )?(?:the )?(?:next|other|another)(?: (?:one|part|scene|moment|place|match|time))|(?:keep|continue) looking|look (?:further|again)|find (?:it )?another(?: one)?)$/.test(core(words).replace(/^no /, 'no ').trim());
 
 // The player
