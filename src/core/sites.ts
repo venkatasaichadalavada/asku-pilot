@@ -49,7 +49,7 @@ const tidy = (s: string) => s.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:h
 export function searchHere(words: string, site: Site | null): string | null {
   if (!site || site === 'new tab') return null;
   const m = /^(?:search for|search|look up|look for) (.+)$/i.exec(tidy(words)), what = m && query(m[1]!);
-  return what && !twoThings(what) && !pointing.test(what) && !more.test(what) && !/ (?:on|in|from|inside) \S+(?: \S+)?$/i.test(what) ? what : null;
+  return what && !twoThings(what) && !pointing.test(what) && !more.test(what) && !(site === 'web' ? / (?:on|from|inside) \S+(?: \S+)?$| in (?:my |the |this )?(?:youtube|amazon|flipkart|e?bay|walmart|wikipedia|gmail|mail|inbox|notes?|finder|files?|folders?|documents?|downloads|page|app|excel|word|sheet|chat|messages?|settings|spotify|netflix|maps)\b/i : / (?:on|in|from|inside) \S+(?: \S+)?$/i).test(what) ? what : null;
 }
 
 export interface Lead { url: string; what: string; note: string; say: string; /** Set when it is a name, and what to try when nothing by that name is there. */ shorter?: Lead[] }

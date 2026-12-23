@@ -370,7 +370,7 @@ show my downloads in the browser => cmd+shift+j
 open incognito => cmd+shift+n
 print this page => cmd+p
 close this window => cmd+shift+w
-search for easy pasta recipes => null
+search for easy pasta recipes => https://www.google.com/search?q=easy pasta recipes
 read this page to me => null
 summarize this => null
 whats on my screen => null

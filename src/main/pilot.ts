@@ -718,9 +718,9 @@ export class Pilot {
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
       for (let k = 0; k < 4 && last && list.length < 24 && !stopped(); k++) {
-        const [x, y, wide, high] = list[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 14 }); deep++; await sleep(150);
+        const [x, y, wide, high] = list[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: 32 }); deep++; await sleep(230);
         last = await look(); if (!last) return false;
-        const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); if (!more.length && k > 1) break;
+        const more = offers(last.elements, w.shop).filter((o) => o[w.by] !== null && !on.has(key(o))); if (!more.length && k > 2) break;
         for (const o of more) { on.set(key(o), deep); list.push(o); }
       }
       if (stopped()) return false;
@@ -736,7 +736,7 @@ export class Pilot {
       let shot = await look(), it: Offer['it'] | undefined, up = deep - (on.get(key(top.offer)) ?? deep);
       for (let i = 0; i < 7 && shot && !stopped(); i++) {
         const shown = offers(shot.elements, w.shop); it = shown.find((o) => key(o) === key(top.offer))?.it; if (it || !shown.length) break;
-        const [x, y, wide, high] = shown[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: up > 0 ? -14 * up : -7 }); up = 0; await sleep(130); shot = await look();
+        const [x, y, wide, high] = shown[0]!.it.rect; await this.helper.call('scroll', { x: x + wide / 2, y: y + Math.min(high, 60) / 2, dx: 0, dy: up > 0 ? -32 * up : -12 }); up = 0; await sleep(130); shot = await look();
       }
       if (!shot || !it || stopped()) return false;
       const title = top.offer.title.slice(0, 80); this.set({ status: `Opening ${title.slice(0, 40)}` });
