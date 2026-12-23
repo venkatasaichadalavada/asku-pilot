@@ -964,6 +964,12 @@ final class Ears {
         turn += 1; let mine = turn
         if rest == 0 { listen(r) } else { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in if let self, self.turn == mine, self.listening { self.listen(r) } } }
     }
+    /// Names that are on the screen now. While nobody is speaking, listening goes on with them at once.
+    func expect(_ list: [String]) {
+        let new = Array(list.prefix(100)); guard new != hints else { return }; hints = new
+        guard listening, said.isEmpty, let r = recognizer else { return }
+        request?.endAudio(); task?.cancel(); listen(r)
+    }
     /// The sentence is over: the next one starts clean.
     func next(tell: Bool) {
         quiet?.invalidate(); quiet = nil
@@ -1021,6 +1027,7 @@ final class Server {
         case "ping": Out.line(["id": id, "result": ["version": helperVersion, "platform": "mac"]])
         case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], file: p["file"] as? String) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_next": DispatchQueue.main.async { self.ears.next(tell: false) }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_hints": let list = p["hints"] as? [String] ?? []; DispatchQueue.main.async { self.ears.expect(list) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
         default: work.async { self.answer(id, method, p) }
         }

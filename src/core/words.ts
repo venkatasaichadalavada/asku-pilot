@@ -7,7 +7,7 @@ export interface Word { /** What was heard instead. Empty for a name that is onl
 const place = '(?:to|with|for|named|called|call|email|mail|message|text|tell|ask|remind|invite|from|cc|ping|whatsapp|add|meet|contact|dear|hi|hello)';
 const common = new Set('me my you your him her them it this that everyone everybody someone the a an all us now today tomorrow monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december google gmail youtube whatsapp facebook amazon photoshop chrome safari brave english india usa asku'.split(' '));
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-const low = (s: string) => s.toLowerCase().trim();
+export const low = (s: string) => s.toLowerCase().trim();
 const address = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 
 export function distance(a: string, b: string): number {

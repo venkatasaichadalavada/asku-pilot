@@ -550,6 +550,7 @@ namespace AskuPilot
                 case "arrange": Arrange.Window(p); return nothing;
                 case "close_window": Apps.Close(p.Handle("id")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
+                case "speech_hints": return nothing;
                 case "speech_next": return nothing;   // Windows ends each phrase by itself
                 case "speech_stop": Speech.End(); return nothing;
             }

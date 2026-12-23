@@ -36,7 +36,8 @@ const elsewhere = / (?:on|in|from) (?:spotify|netflix|apple music|music|amazon m
 const more = /\b(?:and|then) (?:then |also )?(?:like|subscribe|pause|stop|play|open|send|share|add|download|write|save|comment|tell|click|press|turn|make)\b/i;
 /** What to search for, without the words people only say around it: "latest songs right now which is trending". */
 export function query(s: string): string {
-  const asked = s.trim().replace(/[.!?…]+$/, '').replace(/ (?:which|that) (?:is|are) (?=(?:now |currently )?(?:trending|popular|latest|new|hot|viral|famous|best|good|recent)\b)/gi, ' ').replace(/[, ]+(?:please|for me)$/i, '').trim();
+  // "... and keep" is a sentence that was cut off, not a part of the name.
+  const asked = s.trim().replace(/[.!?…]+$/, '').replace(/(\S+ \S+) (?:and then|and|then)(?: (?:keep|put|open|show|make|set|start|click|the|it|that|also|please))*(?: (?:it|on|the))?$/i, '$1').replace(/ (?:which|that) (?:is|are) (?=(?:now |currently )?(?:trending|popular|latest|new|hot|viral|famous|best|good|recent)\b)/gi, ' ').replace(/[, ]+(?:please|for me)$/i, '').trim();
   // "Restaurants open right now" needs its "right now". "Latest songs right now" says it twice.
   return /\b(?:latest|newest|new|trending|popular|viral|recent)\b/i.test(asked) ? asked.replace(/ (?:right now|currently|at the moment|these days)\b/gi, '') : asked;
 }

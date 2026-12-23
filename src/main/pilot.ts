@@ -23,6 +23,7 @@ import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect } from '../core/providers/index.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
+import { asOnScreen, namesOn } from '../core/nearby.ts';
 import { windowSays, type How } from '../core/windows.ts';
 import type { LogStep, Provider, Snapshot } from '../core/types.ts';
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
@@ -112,7 +113,7 @@ export class Pilot {
     void scriptable().then((a) => { this.apps = a; });
     let lastEscape = 0;
     helper.on('escape', () => { if (this.settleSoon) { lastEscape = 0; return this.answerSoon(false); } const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
-    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { if (Number(e.pid) !== this.front) this.answerSoon(false); this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); } });
+    helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { if (Number(e.pid) !== this.front) this.answerSoon(false); this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); this.lookAround(); } });
     helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
     helper.on('watch_ended', () => this.stop());
     helper.on('user_input', (e) => this.touched(e));
@@ -306,7 +307,7 @@ export class Pilot {
     if (on === this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; } this.unfinished = '';
     this.set({ listening: on, heard: '' });
-    if (on) this.prepare();
+    if (on) { this.prepare(); this.lookAround(); }
     void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
   }
   setTyping(on: boolean): void { this.typing = on; if (on) this.answerSoon(false); }
@@ -353,13 +354,25 @@ export class Pilot {
       this.spoken = { words: whole, at: Date.now() }; this.rejoined = whole; this.set({ status: 'Listening' }); return this.agent.stop();
     }
     this.byVoice = true;
-    const before = this.spoken.words, soon = !!before && this.began - this.handed < 7000, spelt = respell(said), words = this.learnWords(spokenAddress(spelt.text), spelt.learned);
+    const before = this.spoken.words, soon = !!before && this.began - this.handed < 7000, spelt = respell(said), words = asOnScreen(this.learnWords(spokenAddress(spelt.text), spelt.learned), this.titles);
     // They stopped to think and then went on. It is one sentence, so what came before belongs to it.
     if (soon && goesOn(said) && !this.agent.running && !this.starting && !this.settleApproval && !this.settleQuestion && !this.state.soon && !this.camera.open) {
       const whole = `${understand(before, this.store.settings.words)} ${words}`; this.spoken = { words: whole, at: Date.now() };
       return void this.run(whole, this.quick(before) || this.quick(whole) ? '' : pausedNote);
     }
     this.submit(words);
+  }
+  /** Titles on the public page in front, such as videos. They are the likeliest names to hear next, and never leave this computer. */
+  private titles: string[] = []; private around: NodeJS.Timeout | null = null;
+  private lookAround(wait = 700): void {
+    if (this.around) clearTimeout(this.around);
+    this.around = setTimeout(async () => {
+      this.around = null; if (!this.state.listening || this.busy) return;
+      const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 200, excludePids: [process.pid] }).catch(() => null), s = this.store.settings;
+      const site = shot && !isBlockedApp(shot.app, s.blockedApps) ? siteInFront(shot) : null; if (!shot || !site || site === 'new tab' || site === 'web' || site === 'linkedin') return;
+      this.titles = [shot.window, ...shot.elements.filter((e) => e.role === 'tab' || (e.role === 'link' && e.name.length > 12)).map((e) => e.name)].slice(0, 80);
+      void this.helper.call('speech_hints', { hints: [...namesOn(this.titles), ...hintsFor(s.words, s.memory, this.installed.names, s.language)].slice(0, 100) }).catch(() => {});
+    }, wait);
   }
   /** Learns a name from a correction or from saying it again, then reads the words the way this person means them. */
   private learnWords(said: string, spelt: Word[] = []): string {
@@ -765,7 +778,7 @@ export class Pilot {
     if (this.starting) return;
     const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words;
     const aloud = this.byVoice;
-    try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
+    try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); this.lookAround(1500); }
     const again = this.rejoined; this.rejoined = '';
     if (again) { this.byVoice = true; return this.run(again, this.quick(again) ? '' : pausedNote); }
     // Said while the first part was being done, too quickly for a model to hear it: that part is still to do.

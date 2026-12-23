@@ -23,6 +23,7 @@ export function windowWish(words: string, app: (name: string) => string | null):
   // "Put Safari on the left and Word on the right"
   const two = /^(?:put|keep|place|move|set|open|show) (.+?) (?:on|to|in|at) (?:the |my )?(left|right)(?: half| side)?(?: side)?(?: of (?:the |my )?screen)? and (?:put |keep |place |move )?(.+?) (?:on|to|in|at) (?:the |my )?(left|right)(?: half| side)?(?: side)?(?: of (?:the |my )?screen)?$/.exec(s);
   if (two) { const a = app(two[1]!), b = app(two[3]!); return a && b && two[2] !== two[4] ? [{ how: side[two[2]!]!, app: a, video: false }, { how: side[two[4]!]!, app: b, video: false }] : null; }
+  s = s.replace(/^(?:press|click|hit|tap|select|choose|push)(?: on)? (?:the |on )?(?=(?:full|fool|mini|maxi|exit))/, '').replace(/^(?:full|fool)[ -]?(?:screen|scream) (?:button|icon|option|mode|on)$/, 'full screen').replace(new RegExp(`^(?:open|show|play|do|get) (?:the )?((?:full)[ -]?screen) (?:of|for|on|with) (${film})$`), '$1 $2').replace(/^(?:minimi[sz]e|maximi[sz]e) (?:button|icon)$/, (x) => x.split(' ')[0]!);
   // Leaving full screen comes before entering it: "exit full screen" has both words in it.
   if (only(s, `(?:exit|leave|close|stop|quit|get out of|come out of|go out of|turn off|remove|undo|cancel|end)(?: from)? (?:${full})(?: mode)?|(?:make|bring|put|take)${thing} out of (?:${full})(?: mode)?|(?:exit|come out)${thing} from (?:${full})(?: mode)?|not (?:${full})`)) return one('leave');
   // Both halves of "minimise and keep it to half of the screen" mean one thing: half of the screen.
