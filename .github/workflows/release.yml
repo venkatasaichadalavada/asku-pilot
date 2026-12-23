@@ -67,6 +67,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
       - run: cd files && sha256sum Asku-Pilot-* > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Asku Pilot ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
+      # A version that is already out is left alone: its files are only replaced by hand.
+      - run: gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" || gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Asku Pilot ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
