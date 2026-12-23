@@ -51,6 +51,14 @@ test('Anthropic: a model that chooses its own thinking', async () => {
   ready({ status: 400, body: 'thinking: disabled is not supported' }, sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }));
   assert.equal((await messages(o()).complete(request())).text, 'ok'); assert.deepEqual(bodies[1].thinking, { type: 'between_tools' });
 });
+test('Anthropic: models that always think get low effort, and lose thoughts that no longer fit', async () => {
+  const thinks = { ...o(), model: 'claude-sonnet-5-6' }, ok = () => sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } });
+  ready(ok()); await messages(thinks).complete(request());
+  assert.deepEqual(bodies[0].thinking, { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }); assert.deepEqual(bodies[0].output_config, { effort: 'low' });
+  const r = request(), said = r.turns.find((t) => t.role === 'assistant') as any; said.raw = [{ type: 'thinking', thinking: '', signature: 's' }, ...said.calls.map((c: any) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args }))];
+  ready({ status: 400, body: 'messages.1.content.0: Invalid `signature` in `thinking` block.' }, ok());
+  assert.equal((await messages(thinks).complete(r)).text, 'ok'); assert.ok(JSON.stringify(bodies[0]).includes('"signature"')); assert.ok(!JSON.stringify(bodies[1]).includes('"signature"')); assert.equal(bodies[1].messages[1].content[0].type, 'tool_use');
+});
 test('problems are said plainly', async () => {
   const kind = async (status: number, body = '') => { ready({ status, body }); return responses(o()).complete(request()).then(() => '', (e: ProviderProblem) => e.kind); };
   assert.equal(await kind(401), 'key'); assert.equal(await kind(404), 'missing'); assert.equal(await kind(429, 'insufficient_quota'), 'credit'); assert.equal(await kind(500), 'failed');

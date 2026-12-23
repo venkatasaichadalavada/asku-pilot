@@ -7,7 +7,7 @@ import { Agent, type Computer, type Outcome, type Person, type Rules } from '../
 import { instant, type Quick } from '../core/instant.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { abandoned, pauseAfter } from '../core/speech.ts';
+import { abandoned, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
@@ -203,7 +203,7 @@ export class Pilot {
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera)) return;
-    this.submit(said);
+    this.submit(spokenAddress(said));
   }
 
   /** The person's own mouse and keys always win. Anything over Asku's own bar is not a takeover. */
@@ -264,6 +264,8 @@ export class Pilot {
     const front = this.releaseKeyboard();
     const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
     let who = this.pick(this.task), result = await this.ask(task, who, front);
+    // The provider would not take the conversation as it stands. The task alone often goes through, so try once from a clean start.
+    if (result.outcome === 'failed' && !result.steps.length && result.problem?.kind === 'refused' && result.problem.detail !== 'declined') { this.agent.forget(); result = await this.ask(task, who, front); }
     // No internet, no credit or a crowded provider is no reason to stop when there is a model right here.
     const spare = this.spare();
     if (result.outcome === 'failed' && !result.steps.length && who.provider !== 'local' && spare && ['offline', 'credit', 'busy'].includes(result.problem?.kind ?? '')) {
@@ -422,7 +424,8 @@ function advice(p: ProviderProblem | undefined, provider: string): { text: strin
     case 'missing': return { text: provider === 'local' ? 'Download it in Settings, or choose another.' : 'Choose another model in Settings.', page: 'Model' };
     case 'busy': return { text: 'Try again in a moment, or use another model.', page: 'Model' };
     case 'credit': return { text: 'Add credit with your provider, or use a model on this computer.', page: 'Model' };
-    case 'refused': return { text: 'This model may not work with pictures or tools. Try one of the suggested ones.', page: 'Model' };
+    case 'refused': if (p?.detail === 'declined') return { text: 'Try saying it another way, or choose another model.', page: 'Model' };
+      return { text: 'This model may not work with pictures or tools. Try one of the suggested ones.', page: 'Model' };
     default: return { text: 'Try again. The details are in the logbook.', page: 'Logbook' };
   }
 }

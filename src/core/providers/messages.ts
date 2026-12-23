@@ -3,8 +3,15 @@ import { ProviderProblem, events, parseArgs, post } from './http.ts';
 
 /** Anthropic's Messages API. */
 export function messages(o: { base: string; key: string; model: string; who: string }): Provider {
-  // Models differ in how they let thinking be kept short: off, only between tools, or their own choice.
-  const ways = [{ thinking: { type: 'disabled' } }, { thinking: { type: 'between_tools' } }, {}]; let way = 0;
+  // Models differ in how they let thinking be kept short: off, only between tools, or a little at low effort. The ones that
+  // always think also check that nothing before a thought was changed. Asku lets old pictures go, so thoughts that no longer
+  // fit are dropped, which needs a beta header. The last way sends no thoughts back at all, and every model takes that.
+  const ways: { extra: object; beta?: string; bare?: boolean }[] = [
+    { extra: { thinking: { type: 'disabled' } } }, { extra: { thinking: { type: 'between_tools' } } },
+    { extra: { thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, output_config: { effort: 'low' } }, beta: 'thinking-binding-controls-2026-08-01' },
+    { extra: { output_config: { effort: 'low' } }, bare: true }, { extra: {}, bare: true },
+  ];
+  let way = /(opus|sonnet)-5-6|opus-5-5|fable|mythos/.test(o.model) ? 2 : 0;
   return {
     async complete(r: Request): Promise<Reply> {
       const picture = (i: { jpeg: string }) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: i.jpeg } });
@@ -18,16 +25,18 @@ export function messages(o: { base: string; key: string; model: string; who: str
       // The instructions, the tools and the conversation so far are read from cache on the next step.
       const tail = list.at(-1)?.content.at(-1);
       if (tail) list.at(-1)!.content[list.at(-1)!.content.length - 1] = { ...tail, cache_control: { type: 'ephemeral' } };
+      const thought = (b: any) => b.type === 'thinking' || b.type === 'redacted_thinking';
+      const bare = () => list.map((m) => ({ ...m, content: m.content.filter((b) => !thought(b)) })).filter((m) => m.content.length);
       const send = () => post(`${o.base}/messages`, {
-        model: o.model, max_tokens: 9000, stream: true, messages: list,
+        model: o.model, max_tokens: 9000, stream: true, messages: ways[way]!.bare ? bare() : list,
         system: [{ type: 'text', text: r.system, cache_control: { type: 'ephemeral' } }],
         tools: r.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })),
-        ...ways[way],
-      }, { 'x-api-key': o.key, 'anthropic-version': '2023-06-01' }, o.who, r.signal);
+        ...ways[way]!.extra,
+      }, { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', ...(ways[way]!.beta ? { 'anthropic-beta': ways[way]!.beta! } : {}) }, o.who, r.signal);
       let answer: Response | undefined;
       while (!answer) {
         try { answer = await send(); } catch (e) {
-          if (way >= ways.length - 1 || !(e instanceof ProviderProblem) || e.status !== 400 || !/thinking/i.test(e.detail)) throw e;
+          if (way >= ways.length - 1 || !(e instanceof ProviderProblem) || e.status !== 400 || !/thinking|signature|effort|output_config|anthropic-beta/i.test(e.detail)) throw e;
           way++;
         }
       }
@@ -45,7 +54,7 @@ export function messages(o: { base: string; key: string; model: string; who: str
           else if (d.type === 'input_json_delta') b._json += d.partial_json;
           else if (d.type === 'thinking_delta') b.thinking = (b.thinking ?? '') + d.thinking;
           else if (d.type === 'signature_delta') b.signature = (b.signature ?? '') + d.signature;
-        } else if (e.type === 'message_delta') usage.output = e.usage?.output_tokens ?? usage.output;
+        } else if (e.type === 'message_delta') { usage.output = e.usage?.output_tokens ?? usage.output; if (e.delta?.stop_reason === 'refusal') throw new ProviderProblem('refused', `${o.who} declined this request.`, 0, 'declined'); }
         else if (e.type === 'error') throw new ProviderProblem(e.error?.type === 'overloaded_error' ? 'busy' : 'failed', `${o.who} had a problem.`, 0, JSON.stringify(e.error));
       }
       const calls: ToolCall[] = [];

@@ -559,6 +559,8 @@ final class Hands {
         if focus?.string(kAXSubroleAttribute) == "AXSecureTextField" || IsSecureEventInputEnabled() { throw Failure(code: "blocked", message: "A password field has the keyboard.") }
         // One letter to a keystroke, with its real key where there is one: Calculator, games and terminals read only that much.
         // New lines go as Return so editors and forms react.
+        // Web editors such as Gmail lose letters when a long text comes too quickly.
+        let pause: UInt32 = text.count > 30 ? 4_000 : 1_300
         for (i, line) in text.components(separatedBy: "\n").enumerated() {
             if i > 0 { press(36, []) ; usleep(12_000) }
             for letter in line {
@@ -567,7 +569,7 @@ final class Hands {
                     let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
                     e?.flags = letter.isUppercase ? .maskShift : []; e?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units); post(e)
                 }
-                usleep(1_300)
+                usleep(pause)
             }
         }
         // Keys travel through the window server, a press through accessibility: without this the press could overtake them.
