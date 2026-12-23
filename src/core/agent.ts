@@ -113,8 +113,12 @@ export class Agent {
     } catch { /* only a head start */ }
   }
   private opening(shot: Snapshot, space: Space, task: string): string {
-    const before = this.last ? `Just before this they asked: "${this.last.task.slice(0, 160)}". You answered: "${this.last.reply.slice(0, 200)}"\n\n` : '';
-    return `[The screen now]\n${describe(shot, space, 80, false)}\n\n${inSheet(shot.app, shot.window) ? `${sheetHelp}${newEntry(shot.elements)}\n\n` : ''}${before}${task}`;
+    // A small model believes what it said last. So a correction or an "and also" is told as one whole request.
+    const last = this.last, fix = last && corrects(task), on = last && !fix && /^(?:and|also|plus)\b/i.test(task.trim());
+    const before = last && !fix && !on ? `Just before this they asked: "${last.task.slice(0, 160)}". You answered: "${last.reply.slice(0, 200)}"\n\n` : '';
+    if (fix) task = `They asked: "${last.task.slice(0, 300)}". You did it, but one thing was wrong. They say now: "${task}". Find what you wrote for it on the screen and replace it with the corrected version, in the same field. Do that one step now with act.`;
+    if (on) task = `The first part is done: "${last.task.slice(0, 200)}". Do only this next one, ${inSheet(shot.app, shot.window) ? 'the same way, in the next free row' : 'in what is already open. Don\'t make a new one, add to it'}: ${task.trim().replace(/^(?:and|also|plus)[, ]+(?:also )?/i, '')}`;
+    return `[The screen now]\n${describe(shot, space, 80, false)}\n\n${inSheet(shot.app, shot.window) ? `${sheetHelp}${!/\b(?:delete|clear|remove|change|what|who|how|which)\b/i.test(task) ? newEntry(shot.elements) : ''}\n\n` : ''}${before}${task}`;
   }
 
   async run(task: string, provider: Provider, model: string, system: string, rules: Rules): Promise<Outcome> {
@@ -150,7 +154,7 @@ export class Agent {
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         this.keepLastPictures(rules.small ? 1 : 2);
         if (rules.small) this.shorten();
-        const ask = () => provider.complete({ system, turns: this.turns, tools: [...(rules.small ? smallTools : tools), ...(rules.extra ?? []).filter((x) => !rules.small || (x.name === 'one_time_code' ? wantsCode(task, shot.elements) : x.name !== 'video'))], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
+        const ask = () => provider.complete({ system: rules.small && onlyWords(task) ? justTalk : system, turns: rules.small && onlyWords(task) ? [{ role: 'user', text: task }] : this.turns, tools: rules.small && onlyWords(task) ? [] : [...(rules.small ? smallTools : tools), ...(rules.extra ?? []).filter((x) => !rules.small || (x.name === 'one_time_code' ? wantsCode(task, shot.elements) : x.name !== 'video'))], signal, think: puzzled, onText: (t) => this.person.saying(plainAnswer(t) ?? '') });
         const reply = await ask().catch(async (e: unknown) => { if (signal.aborted || !(e instanceof ProviderProblem) || e.detail !== 'cut off') throw e; await sleep(500, signal); return ask(); });
         input += reply.usage.input; output += reply.usage.output;
         billed += reply.usage.input - reply.usage.cached * 0.9;   // read from cache at about a tenth of the price
@@ -164,6 +168,8 @@ export class Agent {
           if (!reply.text.trim() && !nudged) { nudged = true; this.turns.push({ role: 'user', text: 'Go on: use a tool, or say in one sentence that it is finished.' }); continue; }
           // Asked to do something, answered with advice: he is here to do it.
           if (!steps.length && !told && !isQuestion(task)) { told = true; this.turns.push({ role: 'user', text: 'Don\'t explain it: do it now on the computer with the act tool. Answer in words only if it was a question or it truly cannot be done.' }); continue; }
+          // "I cannot perform this action" to a plain question: it only had to be answered.
+          if (rules.small && !steps.length && !doubted && /\b(?:cannot|can['’]t|unable to)\b.*\b(?:perform|action|tool|assist|do that|available)\b/i.test(reply.text) && !/\brules?\b|instruction/i.test(reply.text)) { doubted = true; this.turns.push({ role: 'user', text: 'No tool is needed for this. If it is a question, in any language, answer it from what you know in one or two English sentences. If it is a task, do it now with act.' }); continue; }
           // Small models sometimes answer from memory. A figure that is nowhere on the screen or in the request gets a second look.
           if (rules.small && steps.length) {
             const known = this.turns.map((t) => (t.role === 'results' ? t.results.map((r) => r.text).join(' ') : t.role === 'user' && !t.text.includes(' is not on the screen. Look') ? t.text : '')).join(' ').replace(/[,\u00a0\u202f]/g, '');
@@ -397,6 +403,7 @@ export class Agent {
         if (step.do === 'type' && target && ['button', 'menu', 'menuitem', 'checkbox', 'radio', 'tab', 'link', 'row'].includes(target.role)) target = undefined;
         if (step.do === 'type') {
           if (c.rules.small && target) { const no = misfit(target.name, step.text ?? '', this.task) ?? invented(target.name, step.text ?? '', this.known); if (no) throw new StepProblem(no); }
+          if (c.rules.small && onlyTitle(this.task, step.text ?? '')) throw new StepProblem(`“${step.text}” is only the title. Write the whole thing: the title and at least five more lines, with \\n between them.`);
           if (hasCardNumber(step.text ?? '')) throw new StepProblem('that looks like a card number. The person types those.');
           if (target?.role === 'password') throw new StepProblem('that is a password field. The person types those.');
           // A new search takes the place of the last one.
@@ -634,6 +641,7 @@ export function untangle(steps: Step[], elements: ScreenElement[], task: string)
 }
 const alike = (a: string, b: string) => { const w = (t: string) => new Set(t.toLowerCase().match(/[a-z]{3,}/g) ?? []), x = w(a), y = w(b); let n = 0; for (const t of x) if (y.has(t)) n++; return x.size > 0 && n / Math.min(x.size, y.size || 1) >= 0.6; };
 function isQuestion(task: string): boolean {
+  if (corrects(task)) return false;
   task = task.trim().replace(/^(?:(?:and|so|then|but|also|ok(?:ay)?|uh|um|asku|hey)[, ]+)+/i, '') || task;
   return /\?\s*$/.test(task) || /^(what|which|who|whose|where|when|why|how|is|are|was|were|does|did|do i|has|have|can i|should|tell me|explain|describe|read|summari[sz]e|translate|hi|hello|hey|thanks|thank you|good (morning|evening|night)|no|yes|ok(ay)?|never ?mind)\b/i.test(task.trim());
 }
@@ -685,3 +693,11 @@ export function lost(task: string, elements: Pick<ScreenElement, 'role' | 'name'
 
 /** A small model gets the tool for codes only when there is a code to fill in: every tool more makes it choose worse. */
 const wantsCode = (task: string, elements: ScreenElement[]) => /\b(?:otp|passcode|(?:verification|one[- ]?time|security|login|texted|sms) (?:code|password)|code)\b/i.test(task) || elements.some((e) => e.role === 'textfield' && /\b(?:otp|one[- ]?time|verification code|security code|passcode|enter (?:the )?code)\b/i.test(e.name) && !/cvv|card/i.test(e.name));
+
+/** Asked for a list or a letter, and only its heading was written. */
+export const onlyTitle = (task: string, text: string) => /\b(?:list|tips|ideas|plan|letter|essay|story|poem|recipe|steps|agenda|itinerary|paragraph|speech|blog|caption)s?\b/i.test(task) && !/\b(?:says?|saying|called|named|title|search|find|open)\b/i.test(task) && /\p{L}/u.test(text) && !/\n/.test(text.trim()) && text.trim().split(/\s+/).length <= 10 && /\b(?:list|tips|ideas|plan|letter|essay|story|poem|recipe|steps|agenda|itinerary|speech|for|to|of|trip)\b/i.test(text);
+
+/** Ideas and advice are words, and a small model with tools at hand opens a browser for them. */
+export const onlyWords = (task: string) => /^(?:please |can you |could you |asku )*(?:give|suggest|recommend|tell|share)(?: me| us)?\b.*\b(?:ideas?|tips|suggestions?|advice|examples?|options|jokes?|facts?|reasons?|recipes?|quotes?)\b/i.test(task.trim()) && !/\b(?:note|notes|write|sheet|excel|email|message|open|search|send|page|screen|here|this)\b/i.test(task);
+export const corrects = (task: string) => /^(?:no|nope|sorry|wait|not that|wrong|actually)\b[, ]|\bi (?:said|meant|told you)\b|^(?:make|change) (?:it|that) (?:to )?\S+$/i.test(task.trim());
+const justTalk = 'You are Asku, a friendly helper. Answer in plain English, in at most four short sentences. No lists, no markdown, no code.';

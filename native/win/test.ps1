@@ -237,8 +237,13 @@ try {
     elseif (-not $page) { Write-Host "skip  typing in Notepad (no text area in '$($s.window)': $(Summary $s))" }
     else {
         $r = Call 'type' @{ element = $page.id; text = "first line`nsecond line" }
-        $s = Look
-        $value = "$((Find $s 'textarea').value)" -replace "`r`n?", "`n"
+        # A slow computer is still taking the letters in.
+        foreach ($i in 1..12) {
+            $s = Look
+            $value = "$((Find $s 'textarea').value)" -replace "`r`n?", "`n"
+            if ($value.TrimEnd() -ceq "first line`nsecond line") { break }
+            Start-Sleep -Milliseconds 250
+        }
         Check 'type two lines in Notepad' ($value.TrimEnd() -ceq "first line`nsecond line") "$(Failure $r) got '$value'"
     }
     Get-Process -Name notepad -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force

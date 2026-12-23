@@ -31,7 +31,7 @@ export function startApp(settings) {
       let closed = false; ws.onclose = () => { closed = true; for (const r of waiting.values()) r(undefined); waiting.clear(); };
       const send = (method, params = {}) => new Promise((r) => { if (closed) return r(undefined); const id = ++n; waiting.set(id, r); ws.send(JSON.stringify({ id, method, params })); });
       await send('Runtime.enable');
-      return windows[page] = { problems, run: async (e) => (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true })).result?.value, picture: async (name) => writeFileSync(`smoke/${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')) };
+      return windows[page] = { problems, run: async (e) => (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }))?.result?.value, picture: async (name) => writeFileSync(`smoke/${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')) };
     }
     await sleep(250);
   }

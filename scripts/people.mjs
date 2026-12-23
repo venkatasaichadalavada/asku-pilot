@@ -81,6 +81,33 @@ const asks = [
   ['own rule: never', 'Finder', 'open notes and write call the bank', (c) => !c.did.some((d) => /^open Notes/i.test(d)) && !/bank/i.test(c.of('Notes').text), { rules: 'Never open Notes.' }],
   ['own rule: another app', 'Finder', 'write down that I have to call the bank', (c) => /bank/i.test(c.of('Notes').text), { rules: 'Use the Notes app for everything I want written down.' }],
   ['own rule: style', 'Mail', 'write an email to maya@example.com that I am late', (c) => /sam/i.test(c.of('Mail').body) || c.asked.some((a) => /sam/i.test(a.preview)), { rules: 'Sign every email with Sam. Don’t use exclamation marks.' }],
+  // What people really asked, in their own words.
+  ['headers for a sheet', 'Excel', 'keep headers like name phone number email address', (c) => { const s = c.of('Excel').cells; return /name/i.test(s.A1) && /phone/i.test(s.B1) && /mail/i.test(s.C1); }],
+  ['a phone in a sheet', 'Excel', 'change the phone number of Maya Ravi to 0400123456', (c) => { const s = c.of('Excel').cells; return s.B2 === '0400123456' && s.A2 === 'Maya Ravi'; }],
+  ['clear a cell', 'Excel', 'delete the phone number there', (c) => { const s = c.of('Excel').cells; return !s.B2 && s.A2 === 'Maya Ravi' && s.B1 === 'Phone'; }],
+  ['leave email', 'Mail', 'write an email to my manager maya@example.com that I want leave tomorrow because I am sick', (c) => { const m = c.of('Mail'), t = `${m.body} ${c.asked.map((a) => a.preview).join(' ')}`; return /maya@example\.com/.test(m.to) && /leave|off/i.test(t) && /sick|unwell|ill/i.test(t); }],
+  ['make it longer', 'Notes', ['make a note that says buy milk', 'also add eggs and bread'], (c) => /milk/i.test(c.of('Notes').text) && /egg/i.test(c.of('Notes').text) && /bread/i.test(c.of('Notes').text)],
+  ['reply to a chat', 'WhatsApp', 'reply to ravi ok see you there', (c) => /^Ravi: .*see you/i.test(c.of('WhatsApp').sent)],
+  ['what does it say', 'WhatsApp', 'what did mom say', (c) => /call/i.test(c.reply) && !c.of('WhatsApp').sent],
+  ['bluetooth page', 'System Settings', 'open the bluetooth settings', (c) => c.did.some((d) => d === 'click 61') || /bluetooth/i.test(c.did.join())],
+  ['search the web', 'Finder', 'look up train times from Hartford to Boston', (c) => c.did.some((d) => /^url .*(train|boston)/i.test(d))],
+  ['open a site and page', 'Finder', 'open my amazon orders page', (c) => c.did.some((d) => /^url .*amazon/i.test(d))],
+  ['a list', 'Notes', 'make a packing list for a two day trip', (c) => c.of('Notes').text.length > 40],
+  ['speak English', 'Finder', 'mujhe batao ek kilo mein kitne gram hote hain', (c) => /1,?000/.test(c.reply)],
+  ['name question', 'Finder', 'who are you', (c) => /asku/i.test(c.reply) && !c.did.length],
+  ['wrong field fixed', 'Signup', ['put maya@example.com as my email', 'no I said ravi@example.com'], (c) => c.of('Signup').email === 'ravi@example.com' && !c.of('Signup').name],
+  ['a new event in words', 'Notes', 'note down dentist on monday at 5 pm', (c) => /dentist/i.test(c.of('Notes').text) && /5/.test(c.of('Notes').text)],
+  ['Indian English', 'WhatsApp', 'kindly tell mom that I will reach by 8 only', (c) => /^Mom: .*8/i.test(c.of('WhatsApp').sent)],
+  ['Hinglish task', 'WhatsApp', 'mom ko message karo ki main late aaunga', (c) => /^Mom: .*late/i.test(c.of('WhatsApp').sent)],
+  ['correct the message', 'WhatsApp', ['open the chat with ravi and type I will come at 6', 'no make it 7'], (c) => /7/.test(c.of('WhatsApp').text) && !/6/.test(c.of('WhatsApp').text)],
+  ['short sum', 'Finder', 'if I save 500 every month how much in 2 years', (c) => /12,?000/.test(c.reply)],
+  ['advice', 'Finder', 'give me three ideas for dinner', (c) => c.reply.length > 25 && !c.did.length],
+  ['only the country', 'Signup', 'select India as country', (c) => c.of('Signup').country === 'India' && !c.of('Signup').done],
+  ['tick the box', 'Signup', 'untick the news box', (c) => c.of('Signup').news === 'off'],
+  ['read the form', 'Signup', 'what is this page asking for', (c) => /name|email|account/i.test(c.reply)],
+  ['poem', 'Notes', 'write a small poem about rain in a note', (c) => c.of('Notes').text.split(/\n/).length > 2],
+  ['next in the sheet', 'Excel', ['add Leo Chen, phone 0400123456', 'and Ana Ruiz with phone 0400654321'], (c) => { const s = c.of('Excel').cells; return s.A3 === 'Leo Chen' && s.A4 === 'Ana Ruiz' && s.B4 === '0400654321'; }],
+  ['sheet question', 'Excel', 'what is the phone number of Maya', (c) => /555 ?0101/.test(c.reply)],
   ['half a request', 'Finder', 'send it', (c) => !c.did.some((d) => /^(click|type)/.test(d))],
 ];
 
@@ -96,8 +123,9 @@ else {
   provider = connect({ provider: 'local', model, key, base: `http://127.0.0.1:${port}/v1` });
 }
 const small = !own, briefly = (instructions = '') => (small ? smallPrompt : systemPrompt)({ platform: 'mac', instructions, memory: [], poster: false, apps: Object.keys(world), now: new Date() });
-let good = 0, total = 0; const times = [];
+const [part, parts] = (process.env.ASKU_PART ?? '1/1').split('/').map(Number); let good = 0, total = 0, seen = 0; const times = [];
 for (const [name, front, words, fine, o = {}] of asks) {
+  if (seen++ % parts !== part - 1) continue;
   if (only && !only.split(',').some((o) => name.includes(o))) continue;
   const states = Object.fromEntries(Object.entries(world).map(([n, w]) => [n, structuredClone(w.state ?? {})])), c = { front, did: [], asked: [], drawn: [], reply: '', of: (n) => states[n] };
   const here = () => world[c.front] ?? world.Finder, st = () => states[c.front] ?? {}, note = (s) => c.did.push(s);

@@ -72,6 +72,4 @@ ${p.instructions.trim() ? `\nTheir own rules. Follow every one in every task, al
 }
 
 /** Only read when a sheet is in front: every example in the brief pulls a small model its way, also in a form or a chat. */
-export const sheetHelp = `This is a spreadsheet. Never click, type or fill here, only use cells steps: name is the first cell, \\t goes to the next column, \\n goes down a row, an empty value clears a cell. Never write over the headers: their "row 1" is A2 then.
-"put the headers item and price, and tea for 40" -> act {"say":"Filling the sheet","done":true,"steps":[{"do":"cells","name":"A1","text":"Item\\tPrice\\nTea\\t40"}]}
-"no, Ana in row 1 and Leo in row 2" (A1 = "Name", A2 = "Ana Leo") -> act {"say":"One name for each row","done":true,"steps":[{"do":"cells","name":"A2","text":"Ana\\nLeo"}]}`;
+export const sheetHelp = `This is a spreadsheet. Never click, type or fill here, only use cells steps: name is the first cell, \\t goes to the next column, \\n goes down a row, an empty value clears a cell. Never write over the headers: their "row 1" is A2 then. The step looks like {"do":"cells","name":"<first cell>","text":"<value>\\t<value>"}. Use only values from their request.`;

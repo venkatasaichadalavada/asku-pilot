@@ -96,6 +96,7 @@ function one(raw: string, k: Known): Quick[] | null {
   }
   const answer = talk(s.replace(/['’?]/g, '')); if (answer) return [{ do: 'say', text: answer }];
   if ((m = /^(?:find|search|search for|look for|show|show me|where is|where are|any)?\s*(?:the |a |some )?(?:best |nearest |closest |good )*(.+?) (?:near|around|close to) (?:me|here|my place)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/search/${q(m[1]!)}`, name: 'Maps' }];
+  if (/^(?:what(?:s| is|'s|’s) |hows |how is |how's |find me |find |show me |show |check |tell me |get me )?(?:the )?(?:weather|temperature|forecast)(?: (?:in|for|at|today|tomorrow|now|this|on|like)\b.*)?\??$/.test(s)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(said.replace(/^(?:what(?:s| is|'s|’s)|hows|how is|how's|find me|find|show me|show|check|tell me|get me) (?:the )?/i, '').replace(/\?$/, ''))}`, name: 'the weather' }];
   if ((m = /^(?:get |show |show me |give me |find )?(?:the )?(?:directions|route|way) to (.+)$/.exec(s)) || (m = /^(?:navigate|take me) to (.+)$/.exec(s))) return [{ do: 'url', url: `https://www.google.com/maps/dir/?api=1&destination=${q(at(1))}`, name: 'Maps' }];
   if (k.mac && (m = /^(?:close|quit|exit|kill)(?: the| my)? (.+?)(?: app| application| browser)?$/.exec(s))) { const app = appNamed(m[1]!, k.apps); if (app) return [{ do: 'quit', name: app }]; }
   if ((m = /^scroll (up|down)(?: (a bit|a little|a lot|more|again))?$/.exec(s))) return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/bit|little/.test(m[2] ?? '') ? 5 : /lot/.test(m[2] ?? '') ? 30 : 12) }];

@@ -38,3 +38,6 @@ test('an app name that was cut off or heard slightly wrong', () => {
   assert.equal(of('open bra'), 'Brave Browser'); assert.equal(of('open safarri'), 'Safari'); assert.equal(of('open photoshp'), 'Adobe Photoshop 2027'); assert.equal(of('open chrom'), 'Google Chrome'); assert.equal(of('open no'), undefined); assert.equal(of('open word'), undefined);
   assert.deepEqual(instant('Can you open bra and open YouTube', at)?.map((x: any) => x.name), ['Brave Browser', 'YouTube']);
 });
+test('the weather is one search', () => {
+  assert.equal(does('find me the weather in Hartford tomorrow'), 'url https://www.google.com/search?q=weather%20in%20Hartford%20tomorrow the weather'); assert.equal(does("What's the weather?"), 'url https://www.google.com/search?q=weather the weather'); assert.equal(does('weather widget on my desktop'), null);
+});

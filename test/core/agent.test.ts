@@ -3,7 +3,7 @@ import { readSteps } from '../../src/core/tools.ts';
 import { ProviderProblem } from '../../src/core/providers/http.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Agent, asWritten, lost, needsThought, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
+import { Agent, asWritten, lost, needsThought, onlyTitle, onlyWords, corrects, type Computer, type Person, type Rules } from '../../src/core/agent.ts';
 import type { Approval, Mark, Provider, Reply, Request, ScreenElement, Snapshot } from '../../src/core/types.ts';
 
 const el = (id: number, role: string, name: string, more: Partial<ScreenElement> = {}): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true, ...more });
@@ -232,4 +232,11 @@ test('a name that was written over in a sheet is noticed', () => {
   const at = [{ role: 'cell' as const, name: 'A2', value: 'Maya Ravi' }], put = (text: string) => [{ steps: [{ do: 'cells', name: 'A2', text }] }];
   assert.equal(lost('keep Maya in row 1 and Ravi in row 2', at, put('Maya')), 'Ravi'); assert.equal(lost('keep Maya in row 1 and Ravi in row 2', at, put('Maya\nRavi')), null); assert.equal(lost('delete Ravi', at, put('Maya')), null); assert.equal(lost('add Leo in row 3', at, put('Leo')), null);
   for (const t of ['No, remove Ravi from there', 'I told you Maya in row 1', 'keep Maya in row 1 and Ravi in row 2']) assert.ok(needsThought(t), t); for (const t of ['open youtube', 'search for lamps']) assert.ok(!needsThought(t), t);
+});
+test('a heading alone is not the list they asked for', () => {
+  assert.ok(onlyTitle('make a packing list for a two day trip', 'Packing list for a two day trip')); assert.ok(!onlyTitle('make a packing list for a two day trip', 'Packing list\n- shirts\n- socks')); assert.ok(!onlyTitle('add milk to my shopping list', 'milk')); assert.ok(!onlyTitle('make a note that says to do list', 'to do list'));
+});
+test('words are answered in words, and a correction is one', () => {
+  for (const t of ['give me three ideas for dinner', 'suggest some names and tips for my cafe', 'tell me a joke']) assert.ok(onlyWords(t), t); for (const t of ['give me the ideas in a note', 'tell mom I am late', 'give me directions to Dallas', 'suggest a reply to this message']) assert.ok(!onlyWords(t), t);
+  for (const t of ['no make it 7', 'No, I said Ravi', 'make it 7', 'I told you row 2']) assert.ok(corrects(t), t); for (const t of ['note down milk', 'make it dark and save the file', 'nothing is on the screen']) assert.ok(!corrects(t), t);
 });

@@ -41,7 +41,7 @@ jobs:
             [W.U]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [W.U]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
             (New-Object -ComObject Shell.Application).MinimizeAll()
             Start-Sleep 1
-            [W.U]::SetCursorPos(500, 60) | Out-Null; [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            [W.U]::SetCursorPos(860, 640) | Out-Null; [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
           }
           Start-Sleep 1
           Get-Process | Where-Object MainWindowTitle | Format-Table Name, MainWindowTitle
