@@ -102,7 +102,7 @@ function one(raw: string, k: Known): Quick[] | null {
   }
   if (k.mac && (m = /^(?:(?:open|go to|use) (?:the )?maps and (?:then )?(?:search for|search|look for|look up|find|show me|show)|(?:search|look in|look on) maps for) (.+)$/.exec(s)) && !twoThings(m[1]!) && appNamed('maps', k.apps)) return [{ do: 'url', url: `maps://?q=${qs(at(1))}`, name: 'Maps' }];
   if (k.mac && (m = /^(?:open|go to) (?:the |my )?calendar and (?:then )?(?:go to|show me|show|open|move to) (?:the )?(next|previous|last) (day|week|month|year)$/.exec(s))) {
-    const app = appNamed('calendar', k.apps), kind = m[2]!; if (app) return [{ do: 'app', name: app }, { do: 'keys', keys: `cmd+${['day', 'week', 'month', 'year'].indexOf(kind) + 1}`, say: '' }, { do: 'keys', keys: m[1] === 'next' ? 'cmd+right' : 'cmd+left', say: `Calendar shows the ${m[1]} ${kind}.` }];
+    const app = appNamed('calendar', k.apps), kind = m[2]!; if (app) return [{ do: 'app', name: app }, { do: 'keys', keys: 'cmd+t', say: '' }, { do: 'keys', keys: `cmd+${['day', 'week', 'month', 'year'].indexOf(kind) + 1}`, say: '' }, { do: 'keys', keys: m[1] === 'next' ? 'cmd+right' : 'cmd+left', say: `Calendar shows the ${m[1]} ${kind}.` }];
   }
   // Two requests in one: instant() takes them apart, and what it cannot take apart is for the model.
   if (twoThings(s.replace(/^(?:open|go to) (?:the )?[\w. ]+? and (?:then )?(?=(?:search|look|find)\b)/, ''))) return null;
