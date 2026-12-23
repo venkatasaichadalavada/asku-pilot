@@ -34,7 +34,9 @@ import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts'
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
 import { HelperProblem, type Helper } from './helper.ts';
-import { habits, keepFact, readFact } from '../core/personal.ts';
+import { detailNames, detailsWith, habits, keepFact, readAddress, readDetail, readFact, type Detail, type Details } from '../core/personal.ts';
+import { askFor, choiceFor, fieldAnswer, fieldQuestion, goesOnSigning, hide, kindName, lacks, listed as named, puzzling, readAnswer, readPage, signup, stepOf, took, valueFor, type Field, type Page, type SignUp } from '../core/signup.ts';
+import { newestCode } from '../core/codes.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
@@ -65,6 +67,10 @@ export class Pilot {
   private provider: { key: string; it: Provider } | null = null;
   /** Set while he types a text that is still being thought of. */
   private writing: AbortController | null = null;
+  /** A sign-up that waits for the person: for their password, a box to tick or a code. */
+  private signing: { at: number; pid: number; window: string; /** The step whose password was left to them. */ step: string; w: SignUp } | null = null;
+  /** While he asks for a detail, the answer is for a form and nothing else learns from it. */
+  private asksDetail = false;
   /** The last text he put on a page of its own. */
   private page: { app: string; text: string } | null = null;
   /** Set while he looks through a video, and whether the person took the mouse or the keys. */
@@ -187,6 +193,10 @@ export class Pilot {
     if (/automations?\b/i.test(text) && /^(?:delete|cancel|stop|remove|turn off|change|edit)\b/i.test(text)) return this.onSettings('Automations');
     if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
     if (/^(?:show|open|see|list) (?:me )?(?:my |the )?automations[.!?]?$/i.test(text)) { this.set({ mode: 'rest' }); return this.onSettings('Automations'); }
+    const mine = findRoute(this.store.settings.routes, text) ? null : readDetail(text);
+    if (mine) {
+      const fact = mine.also ? readFact(text) : null, s = this.store.settings; this.store.set({ details: { ...s.details, ...mine.set }, ...(fact ? { memory: keepFact(s.memory, fact.fact) } : {}) }); this.onDone(); return this.tell(fact?.reply ?? mine.reply);
+    }
     const again = findRoute(this.store.settings.routes, text) ? null : this.watcher.read(text); if (again) return void this.keepWatch(again);
     const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
     if (later === 'time?') return this.tell('What time? Say it like “every day at 9 AM, open my email”.');
@@ -396,7 +406,8 @@ export class Pilot {
   /** What they type is spelled the way they want it. */
   typed(text: string): void {
     this.byVoice = false;
-    const s = this.store.settings, learned = [...readCorrection(text, this.spoken.words), ...(s.learn ? namesIn(text) : [])];
+    // Their own phone number or email is for forms. The names and addresses learned here go to the model.
+    const s = this.store.settings, learned = this.asksDetail || readDetail(text) || signup(text)?.email ? [] : [...readCorrection(text, this.spoken.words), ...(s.learn ? namesIn(text) : [])];
     if (learned.length) { this.store.set({ words: keepWords(s.words, learned) }); this.onDone(); }
     this.submit(text);
   }
@@ -819,6 +830,204 @@ export class Pilot {
     if (signIn.test(shot.window) || shot.elements.some((e) => e.role === 'button' && /^(?:sign|log)[- ]?in$/i.test(e.name.trim()))) return `**“${title}”${cost} is in your ${name} cart.** ${name} wants you to sign in before the checkout. Do that part yourself.`;
     return on ? `**“${title}”${cost} is at the ${name} checkout.** Look over the address and the payment. I haven’t ordered it: say “place the order” and I ask you once more.` : `**“${title}”${cost} is in your ${name} cart.** Say “check out” to go on.`;
   }
+  /**
+   * "Sign me up here" and "fill this in with my details": the code reads the form, types what it knows and looks whether it
+   * is really there. Their password, the terms and a captcha are theirs, and the last button waits for a yes. False, with
+   * nothing typed, when there is no form to be found.
+   */
+  private async signUp(words: string, w: SignUp, on: Pilot['signing'] = null): Promise<boolean> {
+    const s = this.store.settings, mine = s.instructions, started = Date.now(), quit = new AbortController(), stopped = () => !!this.starting?.stopped, over = () => quit.signal.aborted || stopped();
+    // What they want about accounts and their details in general takes someone to read it.
+    if (/\b(?:sign(?:ing)?[ -]?(?:me )?up|accounts?|register(?:ing)?|forms?|(?:my|personal) (?:details|info\w*|data|address|phone|email))\b/i.test(mine)) return false;
+    const see = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }).catch(() => null), off = (l: Snapshot) => isBlockedApp(l.app, s.blockedApps);
+    const front = await see(); if (!front || off(front) || on && (front.pid !== on.pid || front.window !== on.window)) return false;
+    const ruled = against(mine, w.url && !on ? siteName(w.url) : (on ? null : w.site) ?? siteInFront(front) ?? front.app); if (ruled) { this.clear(); this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); return true; }
+    let url = on ? undefined : w.url; if (!on && w.site && !front.window.toLowerCase().includes(w.site.toLowerCase())) { const q = this.quick(`open ${w.site}`) ?? this.quick(`open the ${w.site} website`); if (q?.length !== 1 || q[0]!.do !== 'url') return false; url = q[0]!.url; }
+    if (url ? touches(mine, [{ do: 'url', url, name: '' }]) : w.goal === 'account' && !browsers.test(front.app.trim())) return false;
+    if (this.starting) this.starting.quit = quit;
+    this.signing = null; this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: url ? `Opening ${siteName(url)}`.slice(0, 48) : 'Reading the form' });
+    void this.helper.call('watch', { on: true }).catch(() => {});
+
+    const kept = () => detailsWith(this.store.settings.details, this.store.settings.memory), d: Details = { ...kept(), ...(w.email ? { email: w.email } : {}) };
+    const steps: LogStep[] = [], filled = new Map<string, string>(), skipped = new Set<Detail>(), saved: string[] = [], given = new Map<string, string>(), guessed = new Map<string, Detail>(); let mark = started, input = 0, output = 0, who: Who | null = null, asked = false, touched = false;
+    const step = (text: string) => { steps.push({ text: hide(text, d), ms: Date.now() - mark }); mark = Date.now(); };
+    const done = (reply: string, outcome: LogEntry['outcome'] = 'done'): true => {
+      this.writing = null; this.asksDetail = false; const ms = Date.now() - started, cost = who && input ? costOf(who.model, input, output) : 0, more = saved.length ? ` I’ll remember your ${named(saved)} for next time. You find it in Settings, under Instructions.` : '', text = hide(reply, d) + more, task = hide(words, d);
+      this.store.record({ id: randomUUID(), at: started, task, outcome, reply: text, steps, ms, model: input && who ? who.model : 'no model needed', input, output, cost }); this.agent.told(task, text); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply: text, approval: null, question: '', choices: [], steps: [], ms, cost, canSave: false }); return true;
+    };
+    const what = () => named([...filled.keys()]), had = () => (filled.size ? ` Your ${what()} ${filled.size > 1 ? 'are' : 'is'} filled in.` : '');
+    const ended = (): true => { if (!stopped()) return done(`**You took over, so I stopped.**${had()}`, 'stopped'); if (filled.size) done(`Stopped.${had()} Nothing was sent.`, 'stopped'); else this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; };
+    // Their own mouse and keys end it, but not in the moment they pressed Return in the bar.
+    const hands = (yes: boolean) => { this.writing = yes ? quit : null; this.startedAt = Date.now(); };
+    const press = async (e: Snapshot['elements'][number]) => { touched = true; await this.helper.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }); };
+    const read = (l: Snapshot, pressed = false): Page => {
+      const p = readPage(l.elements, l.window, w, pressed); for (const f of p.fields) if (f.kind === null && guessed.has(f.label)) f.kind = guessed.get(f.label)!; return p;
+    };
+
+    // The form, or the button that leads to it, once the page stands still.
+    let shot: Snapshot = front, page = read(front, !!on), opened = !!on;
+    const find = async (ms: number, from = '', pressed = false): Promise<boolean> => {
+      let had = -1; const begun = Date.now();
+      for (let first = true; Date.now() - begun < ms && !over(); first = false) {
+        if (!first || from) await sleep(160); const now = await see(); if (!now || off(now) || from && now.window === from && Date.now() - begun < 2500 && !(pressed && read(now, true).open)) continue;
+        shot = now; page = read(now, pressed); const n = now.elements.length; if ((page.open || page.opener && !pressed || pressed && page.byMail) && n === had) return true; had = n;
+      }
+      return page.open || !!page.opener;
+    };
+    try {
+      if (url) await this.openPage(url);
+      const there = on ? page.open || page.fields.length + page.passwords.length + page.consents.length > 0 || !!page.go || !!page.code : await find(url ? 9000 : 1500, url ? front.window : ''); if (over()) return ended(); if (!there) return false;
+      this.place = shot.pid; const at = shot.pid;
+      if (!page.open && !on) {
+        if (w.goal !== 'account' || !page.opener) return false;
+        const door = page.opener; this.set({ status: 'Opening the sign-up' }); const was = shot.window; await press(door); opened = true; await find(7000, was, true); if (over()) return ended(); step(`Pressed “${door.name.trim()}”`);
+        // Some sites ask first how: the email way needs nobody else's account.
+        if (!page.open && page.byMail) { const by = page.byMail; await press(by); await find(5000, shot.window, true); if (over()) return ended(); step(`Pressed “${by.name.trim()}”`); }
+        if (!page.open) return done(page.human ? '**The site wants to check that you’re human.** That part is yours. Then say “sign me up here”.' : `**I pressed “${door.name.trim()}”, but I don’t see a form I can fill in.** It may only take a sign-in with Google or Apple, which is yours to choose.`, 'failed');
+      }
+      await this.releaseKeyboard();
+
+      for (let go = 0; go < 6; go++) {
+        // One step of the form: what is on the screen first, then further down until its button shows.
+        if (go && !page.fields.length && !page.passwords.length && !page.consents.length && !page.code && !page.go && !page.human) return done('**The sign-up went on, and there is nothing left to fill in here.** Look at the page to see whether your account is ready.');
+        this.set({ mode: 'work', status: 'Filling in your details' });
+        const lost = (): true => done(`**Another window came to the front, so I stopped.**${had()} Nothing was sent.`, 'stopped');
+        let deep = 0; const got: { pass: Snapshot['elements'][number] | null; code: { e: Snapshot['elements'][number]; mailed: boolean } | null; button: Page['go']; human: boolean; agrees: boolean } = { pass: null, code: null, button: null, human: false, agrees: false }, failed = new Map<string, string>(), short = new Map<string, Field>(), theirs = new Set<string>(), agree = new Set<string>();
+        const fill = async (): Promise<'ok' | 'lost'> => {
+          const tries = new Map<string, number>(), put = new Map<string, { f: Field; values: string[] }>(); let lay = '', still = 0;
+          for (let k = 0; k < 40 && !over(); k++) {
+            const now = await see(); if (over()) return 'ok'; if (!now || now.pid !== at || off(now)) return 'lost'; shot = now; page = read(now, opened);
+            const wants = (f: Field) => (given.has(f.key) ? [given.get(f.key)!] : valueFor(f, d, now.elements)), todo: { f: Field; values: string[]; again: boolean }[] = [];
+            for (const f of page.fields) {
+              const p = put.get(f.key), values = p?.values ?? wants(f), n = tries.get(f.key) ?? 0;
+              if (p && took(f, f.e.value ?? '', p.values)) { put.delete(f.key); failed.delete(f.key); short.delete(f.key); const v = f.e.role === 'popup' ? f.e.value : p.values[0]!; filled.set(kindName(f), v); continue; }
+              if (values && (f.empty || p) && n < 2) { todo.push({ f, values, again: !!p }); continue; }
+              if (values && (f.empty || p)) { failed.set(f.key, kindName(f)); put.delete(f.key); continue; }
+              if (f.empty && !values) short.set(f.key, f); else short.delete(f.key);
+            }
+            // The page may need a moment to say what it holds.
+            if (todo.length && todo.every((t) => t.again) && [...put.keys()].length && still++ < 2) { await sleep(120); continue; } still = 0;
+            for (const t of todo) { if (over()) return 'ok'; tries.set(t.f.key, (tries.get(t.f.key) ?? 0) + 1); put.set(t.f.key, t); if (!await this.putIn(t.f, t.values, t.again)) return 'lost'; touched = true; }
+            if (todo.length) { await sleep(40); continue; }
+            got.pass ??= page.passwords[0] ?? null; if (page.code) got.code = { e: page.code, mailed: page.mailed }; got.human = page.human; got.agrees ||= page.agrees; for (const t of page.theirs) theirs.add(t); for (const c of page.consents) agree.add(c);
+            if (page.go) { got.button = page.go; return 'ok'; }
+            const here = now.elements.slice(0, 400).map((e) => e.rect[1]).join(); if (here === lay || deep >= 10) return 'ok'; lay = here;
+            const r = page.fields.at(-1)?.e.rect ?? now.elements.find((e) => e.role === 'text' && e.rect[1] > now.display[1] + 200)?.rect ?? now.display;
+            await this.helper.call('scroll', { x: r[0] + Math.min(r[2] / 2, 200), y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy: 12 }); deep++; await sleep(160);
+          }
+          return 'ok';
+        };
+        const back = async () => { if (!deep) return; const r = page.fields[0]?.e.rect ?? shot.display; await this.helper.call('scroll', { x: r[0] + Math.min(r[2] / 2, 200), y: r[1] + Math.min(r[3], 60) / 2, dx: 0, dy: -12 * (deep + 1) }); deep = 0; await sleep(200); };
+        hands(true); let how = await fill(); if (over()) return ended(); if (how === 'lost') return lost();
+
+        // Labels nobody here knows: one short question to the model, about the labels only.
+        const odd = [...short.values()].filter(puzzling).map((f) => f.label);
+        if (odd.length && !asked) {
+          asked = true; hands(false);
+          try {
+            who = this.pick(words); const by = who, signal = AbortSignal.any([quit.signal, AbortSignal.timeout(by.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+            const r = await Promise.race([late, this.connect(by).then((it) => it.complete({ system: 'You read the labels of a form. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: fieldQuestion(odd) }], signal, max: 400 }))]);
+            input += r.usage.input; output += r.usage.output; for (const [l, k] of fieldAnswer(r.text, odd)) guessed.set(l, k);
+          } catch { /* they are asked for instead */ }
+          if (over()) return ended(); if (guessed.size) { await back(); hands(true); how = await fill(); if (over()) return ended(); if (how === 'lost') return lost(); }
+        }
+        // What is missing is asked for by name, and nothing else.
+        const needed = [...short.values()].filter((f) => f.needed), lack = [...new Set(needed.flatMap((f) => lacks(f, d)))].filter((k) => !skipped.has(k)).slice(0, 8), other = needed.filter((f) => f.kind === null && f.e.role === 'textfield' && !given.has(f.key)).slice(0, 3); let news = false;
+        if (lack.length || other.length) {
+          hands(false); this.asksDetail = true;
+          const ask = async (question: string): Promise<string> => { const mineIt = this.person().ask(question, [], quit.signal), settle = this.settleQuestion, a = await mineIt; if (this.settleQuestion === settle) this.settleQuestion = null; return a; };
+          for (const k of lack) {
+            if (d[k]) continue;
+            let a = readAnswer(k, await ask(askFor(k))); if (over()) return ended(); if (a === null) { a = readAnswer(k, await ask(`That doesn’t look like ${/^[aeiou]/.test(detailNames[k]) ? 'an' : 'a'} ${detailNames[k]}. ${askFor(k)}`)); if (over()) return ended(); }
+            if (!a || a === 'skip') { skipped.add(k); continue; } d[k] = a; news = true; saved.push(detailNames[k]); 
+            // A whole address in one answer saves them the next questions.
+            const more = k === 'street' ? readAddress(a) : null; if (more) Object.assign(d, more); this.store.set({ details: { ...this.store.settings.details, [k]: a, ...more } });
+          }
+          for (const f of other) { const a = (await ask(`What should I put in “${f.label.slice(0, 60)}”? Say “skip” to leave it empty.`)).trim(); if (over()) return ended(); if (a && !/^(?:skip|none|no|nothing)\b/i.test(a) && !hasCardNumber(a)) { given.set(f.key, a); news = true; } }
+          this.asksDetail = false; this.onDone();
+          if (news) { this.set({ mode: 'work', question: '', status: 'Filling in your details' }); await this.releaseKeyboard(); await back(); hands(true); how = await fill(); if (over()) return ended(); if (how === 'lost') return lost(); }
+        }
+        hands(false); if (filled.size) step(`Filled in ${what()}`);
+
+        // What is theirs, all of it at once, so they have to come back only one time.
+        const { pass, code, human, agrees } = got; let button = got.button; const now = stepOf(page, shot.window), typed = on?.step === now && !!on.step, left: string[] = [];
+        const empty = [...short.values()].filter((f) => f.needed).map(kindName), wait = (reply: string): true => { if (w.goal === 'account' || w.send) this.signing = { at: Date.now(), pid: at, window: shot.window, step: pass || code ? now : '', w }; return done(reply); };
+        if (theirs.size) left.push(`I never type ${named([...theirs].map((t) => `“${t.slice(0, 40)}”`))}: that is yours.`);
+        if (failed.size) left.push(`I couldn’t fill in your ${named([...failed.values()])}.`); if (empty.length) left.push(`Still empty: ${named(empty)}.`);
+        if (agree.size) left.push(`Tick ${named([...agree].map((c) => `“${c}”`))} yourself if you agree.`);
+        if (human) left.push('The check that you’re human is yours too.');
+        if (w.goal !== 'account' && !w.send && (!button || button.what !== 'next' || !/^next\b/i.test(button.e.name.trim()) || w.goal === 'address' || left.length || pass)) {
+          if (!filled.size && !left.length) return touched ? done('**There was nothing left for me to fill in.**') : done('**These fields are filled in already.** I changed nothing.');
+          const lines = [filled.size ? `**Filled in your ${what()}.**` : '**I couldn’t fill in anything here.**', ...left, ...(pass ? ['The password is yours to type.'] : []), ...(button ? [`I haven’t pressed “${button.e.name.trim().slice(0, 40)}”.`] : [])]; return done(lines.join(' '), filled.size ? 'done' : 'failed');
+        }
+        if (code && !typed) {
+          const why = await this.codeIn(code.e, code.mailed, at, quit.signal); if (over()) return ended(); if (why) return wait(`**${why}** Then say “go on”.`); step('Typed the code from Messages');
+          const was = stepOf(page, shot.window); let went = false; for (const until = Date.now() + 1500; !went && Date.now() < until && !over(); await sleep(200)) { const l = await see(); if (l && l.pid === at) { shot = l; page = read(l, true); went = stepOf(page, l.window) !== was; } }
+          if (went) continue; button = page.go; if (!button || button.what !== 'next') return wait('**The code is in.** Look it over and press the button yourself.');
+        }
+        if (pass && !typed) {
+          // Last, so the keyboard is there when they, or their browser, fill it in.
+          let there = false; try { await this.releaseKeyboard(); await press(pass); const l = await see(); there = !!l?.elements.some((e) => e.role === 'password' && e.focused); } catch { /* said below */ }
+          return wait([`**${filled.size ? `Your ${what()} ${filled.size > 1 ? 'are' : 'is'} filled in. ` : ''}The password is yours.**`, there ? 'The cursor is in its field: type one, or let your browser fill it in.' : 'Click its field and type one, or let your browser fill it in.', ...left, 'Then say “go on”.'].join(' '));
+        }
+        if (left.length) return wait([`**${filled.size ? `Your ${what()} ${filled.size > 1 ? 'are' : 'is'} filled in, but` : 'This'} ${filled.size ? 'the form isn’t finished' : 'needs you first'}.**`, ...left, 'Then say “go on”.'].join(' '));
+        const last = button; if (!last) return wait(`**${filled.size ? `Your ${what()} ${filled.size > 1 ? 'are' : 'is'} filled in.` : 'I see nothing left to fill in.'}** I don’t see a button to go on with, so please look it over.`);
+        const label = last.e.name.trim().slice(0, 40); if (last.what === 'pay') return wait(`**Everything I know is filled in.** “${label}” may cost money, so I left it to you.`);
+        if (last.e.enabled === false) return wait(`**“${label}” can’t be pressed yet.** Something on this page is still missing. Look it over, then say “go on”.`);
+        const final = last.what === 'final' || agrees; if (go >= 5 && !final) return wait('**This form has more steps than I go through in one go.** Say “go on” and I carry on.');
+        if (final) {
+          // Always asked, whatever is switched off in Settings: an account is made in their name.
+          const join = w.goal === 'account' && last.what === 'final', mineIt = this.person().approve({ guard: 'send', yes: join ? 'Yes, create it' : 'Yes, go on', title: join ? 'Create this account?' : w.goal === 'account' ? 'Go on with this sign-up?' : guardNames.send, detail: `Press “${label}” on ${shot.window.slice(0, 70)}${agrees ? '. With that you agree to its terms' : ''}`, preview: [...filled].map(([k, v]) => `${k}: ${v}`).join('\n') }, quit.signal), settle = this.settleApproval;
+          const { yes } = await mineIt; if (this.settleApproval === settle) this.settleApproval = null; if (over()) return ended(); if (!yes) { step('You said no'); return wait(`**I haven’t pressed “${label}”.**${had()} Change what you like, then say “go on”.`); } step('You said yes');
+        }
+        this.set({ mode: 'work', approval: null, status: final ? 'Sending it' : 'Going on' });
+        // The yes was for what they saw: the same page and the same button.
+        const fresh = await see(); if (over()) return ended(); if (!fresh || fresh.pid !== at || fresh.window !== shot.window) return lost();
+        const p = read(fresh, true), it = p.go && p.go.e.name === last.e.name ? p.go.e : null; if (!it || stepOf(p, fresh.window) !== now || p.consents.length) return wait(`**The page changed, so I didn’t press “${label}”.** Look it over, then say “go on”.`);
+        await press(it); step(`Pressed “${label}”`); let moved = false; const was = stepOf(p, fresh.window), begun = Date.now();
+        for (; !moved && Date.now() - begun < 8000 && !over();) { await sleep(200); const l = await see(); if (!l || l.pid !== at || !l.elements.length) continue; shot = l; page = read(l, true); moved = stepOf(page, l.window) !== was || page.human || !!page.problem && page.problem !== p.problem; }
+        if (over()) return ended(); const same = stepOf(page, shot.window) === was;
+        if (page.human) return wait('**The site wants to check that you’re human.** That part is yours. Then say “go on”.');
+        if (same || page.problem && page.problem !== p.problem) return wait(page.problem ? `**The page didn’t go on.** It says: “${page.problem.slice(0, 120)}”` : `**I pressed “${label}”, and the page is still the same.** Look it over for something that is missing.`);
+        filled.clear();
+        if (last.what === 'final' && !page.code) { const mail = shot.elements.some((e) => e.role === 'text' && /\b(?:check your (?:e-?mail|inbox)|verify your e-?mail|confirm your e-?mail|sent (?:you )?an? (?:\w+ )?(?:e-?mail|link))\b/i.test(e.name)); return done(`**I pressed “${label}”, and the page went on.**${mail ? ' It sent you an email to confirm. Open that yourself.' : w.goal === 'account' ? ' Look at it to see whether your account is ready.' : ''}`); }
+        opened = true; await find(2000, '', true); if (over()) return ended();
+      }
+      return done('**I went through five steps and stopped there.** Say “sign me up here” to go on.');
+    } catch { if (over()) return ended(); if (!touched) return false; return done(`**That didn’t work to the end.**${had()} Look it over before you go on.`, 'failed'); }
+    finally { this.writing = null; this.asksDetail = false; }
+  }
+  /** One value into one field. False when another window has the keyboard. What came of it is read from the page afterwards. */
+  private async putIn(f: Field, values: string[], again: boolean): Promise<boolean> {
+    const h = this.helper, e = f.e, click = () => h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }), type = (text: string, element?: number) => h.call('type', { text, ...(element === undefined ? {} : { element }), ...this.there() }, 60_000), key = (keys: string) => h.call('key', { keys, ...this.there() });
+    if (values.some(hasCardNumber)) return true;
+    try {
+      if (e.role !== 'popup') {
+        if (e.role === 'slider') { await click(); await type(values.find((v) => /^\d{2,}$/.test(v)) ?? values[0]!); return true; }
+        // What was there before was only a hint or half a word, so it goes.
+        if (again || e.value && e.value !== e.name) { await click(); await key('cmd+a'); await type(values[0]!); } else await type(values[0]!, e.id); return true;
+      }
+      const look = () => h.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), before = new Set((await look()).elements.map((x) => `${x.role}|${x.name}`)); await click(); let pick: Snapshot['elements'][number] | undefined, open = false;
+      for (let i = 0; i < 3 && !pick; i++) { await sleep(180); const options = (await look()).elements.filter((x) => x.name && !/^(?:textfield|popup|password)$/.test(x.role) && !before.has(`${x.role}|${x.name}`)); open ||= options.length > 0; pick = choiceFor(values, options); }
+      if (pick) await h.call('click', { element: pick.id, button: 'left', count: 1, restorePointer: true });
+      // An open menu jumps to what is typed. The second time, the other way of writing it.
+      else if (open || !again) { await type(values[again && values[1] ? 1 : 0]!); await sleep(180); await key('enter'); } else await key('esc');
+      await sleep(200); return true;
+    } catch (x) { return !(x instanceof HelperProblem && x.code === 'moved'); }
+  }
+  /** A code that was texted to them, the way the one_time_code tool does it: found in Messages, typed after a yes, seen by nobody. Gives what to tell them when it stays theirs. */
+  private async codeIn(field: Snapshot['elements'][number], mailed: boolean, pid: number, signal: AbortSignal): Promise<string | null> {
+    const s = this.store.settings, stop = () => signal.aborted || !!this.starting?.stopped;
+    if (mailed) return 'The code is in your email. Type it in yourself.'; const rows = this.computer().messages; if (!rows || isBlockedApp('Messages', s.blockedApps) || against(s.instructions, 'Messages')) return 'The site wants the code it sent you. Type it in yourself.';
+    this.set({ mode: 'work', status: 'Waiting for the code' }); let found: ReturnType<typeof newestCode> = null;
+    for (const until = Date.now() + 40_000; !found && Date.now() < until && !stop();) { found = newestCode(await rows().catch(() => []), new Date()); if (!found) await sleep(1500); }
+    if (stop()) return ''; if (!found) return 'No code came in the last ten minutes. Type it in when it’s there.'; if (found === 'money') return 'That code is for a payment. Only you type those.';
+    const mine = this.person().approve({ guard: 'system', yes: 'Yes, type it', title: 'Type the code from your messages?', detail: `From ${found.from || 'your messages'}, into ${(await this.inFront()).window || 'this page'}`.slice(0, 160), preview: found.words }, signal), settle = this.settleApproval, { yes } = await mine; if (this.settleApproval === settle) this.settleApproval = null;
+    if (stop()) return ''; if (!yes) return 'I left the code to you.'; this.set({ mode: 'work', approval: null, status: 'Typing the code' }); await this.releaseKeyboard();
+    const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), it = now.elements.find((e) => e.id === field.id) ?? now.elements.find((e) => e.role === field.role && e.name === field.name); if (now.pid !== pid || !it) return 'The page changed, so I didn’t type the code.';
+    try { await this.helper.call('type', { text: found.code, element: it.id, ...this.there() }); return null; } catch { return 'The code could not be typed. Type it in yourself.'; }
+  }
   /** The search a task starts with, on the screen before a model has read a word. Returns what to tell the model about it. */
   private async search(l: Lead, front: Promise<void>): Promise<{ note: string; missing: boolean }> {
     this.set({ status: l.say });
@@ -878,6 +1087,13 @@ export class Pilot {
       const m = moment(words), time = m ? null : at(words);
       if ((m || time !== null || this.found && another(words)) && await this.findMoment(words, m, time)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    }
+    // Signing up and forms: the details stay here, so a model could not do it.
+    const own = findRoute(this.store.settings.routes, words) ? null : signup(words), on = own || !this.signing || Date.now() - this.signing.at > 600_000 || !goesOnSigning(words) ? null : this.signing;
+    if (own || on) {
+      if (await this.signUp(words, own ?? on!.w, on)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      if (own) note += `\n\n(${own.goal === 'account' ? 'They want an account on this site. Find where one signs up and open that form' : 'They want this form filled in with their own details'}. You don’t have their details: tell them to say “${own.goal === 'account' ? 'sign me up here' : 'fill this in with my details'}” once the form is in front. Never make any up, never type a password, and leave the boxes with terms to them.)`;
     }
     let quick = this.quick(words), site: Site | null = null;
     if (!quick) { const front = await this.inFront(); site = siteInFront(front); if (front.app) quick = this.quick(words, site, front.app.trim()); }
