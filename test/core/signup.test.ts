@@ -134,7 +134,7 @@ test('the site is opened first, and a no leaves the button alone', async () => {
 });
 test('asks for exactly what is missing, and keeps it', async () => {
   const w = site([names(false, [el('textfield', 'Phone number', 100, 340), el('textfield', 'Company (optional)', 100, 400)]), welcome()], { details: { phone: '', last: '' }, answers: ['Rivera', 'call me', '555 010 0199'] }), r = await w.run('sign me up here');
-  assert.equal(w.questions.length, 3); assert.match(w.questions[0], /last name/); assert.match(w.questions[1], /^What is your phone number/); assert.match(w.questions[2], /^That doesn’t look like a phone number/); assert.equal(w.store.settings.details.phone, '555 010 0199'); assert.match(r, /I’ll remember your last name and phone number/); assert.ok(!/555/.test(JSON.stringify(w.store.log)));
+  assert.equal(w.questions.length, 3); assert.match(w.questions[0], /last name/); assert.match(w.questions[1], /^What is your phone number/); assert.match(w.questions[2], /^That doesn’t look like a phone number/); assert.equal(w.store.settings.details.phone, '555 010 0199'); assert.match(r, /I’ll remember your last name and phone number/); assert.ok(!/555 010|0199/.test(JSON.stringify(w.store.log)));
 });
 test('terms are never ticked, and a skipped field is told', async () => {
   const w = site([names(false, [el('textfield', 'Phone number', 100, 340), el('checkbox', 'I agree to the Terms', 100, 400, 18, 18, { value: 'off' })])], { details: { phone: '' } }), r = await w.run('sign me up here'); assert.match(r, /Still empty: phone number\. Tick “I agree to the Terms” yourself if you agree/); assert.ok(!w.did.some((d: string) => /Terms|Create account/.test(d))); assert.equal(w.cards.length, 0);
