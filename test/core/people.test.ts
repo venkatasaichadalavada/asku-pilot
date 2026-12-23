@@ -9,6 +9,7 @@ const short = (t: string, known = k) => (instant(t, known) ?? []).map((s) => ('u
 test('everyday requests need no model', () => {
   assert.equal(short('open whatsapp and photoshop'), 'app WhatsApp + app Adobe Photoshop 2026'); assert.equal(short('close brave'), 'quit Brave Browser'); assert.equal(short('close brave', { apps, mac: false }), '');
   assert.equal(short('increase the volume'), 'volumeup + volumeup'); assert.equal(short('turn the volume down a lot').split(' + ').length, 6); assert.equal(short('unmute'), 'volumeup'); assert.equal(short('pause the music'), 'playpause'); assert.equal(short('next song'), 'nexttrack');
+  assert.match(short('can you help me'), /^\*\*Of course/); assert.equal((instant('open youtube', k) as any)[0].name, 'YouTube'); assert.equal((instant('open facebook', k) as any)[0].name, 'Facebook');
   assert.equal(short('next tab'), 'ctrl+tab'); assert.equal(short('go to the top'), 'cmd+up'); assert.equal(short('lock my mac'), 'ctrl+cmd+q'); assert.equal(short('take a screenshot'), 'cmd+shift+3');
   assert.equal(short('find pizza near me'), 'https://www.google.com/maps/search/pizza'); assert.match(short('directions to Dallas airport'), /destination=Dallas airport$/); assert.equal(short('open facebook marketplace'), 'https://www.facebook.com/marketplace');
   assert.match(short('open amazon and look for running shoes under 100 dollars'), /amazon\.com\/s\?k=running shoes under 100 dollars$/); assert.equal(instant('open amazon and find a lamp and add it to my cart', k), null);

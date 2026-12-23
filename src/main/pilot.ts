@@ -90,6 +90,7 @@ export class Pilot {
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
     if (this.state.soon) { if (/^(start|start now)\b/i.test(text) || plainYes(text)) this.answerQuestion('start'); else if (/^(skip|no|not now|later|stop|cancel|wait|don.?t)\b/i.test(text)) this.answerQuestion('skip'); return; }
     if (this.settleQuestion) return this.answerQuestion(text);
+    if (/^(?:hey |hi )?(?:asku[, ]+)?(?:can|do|could) you see (?:me|us)(?: now| here)?\W*$/i.test(text)) { const n = this.camera.faces, me = this.ownName(); this.set({ mode: 'reply', reply: this.camera.open ? n ? `**Yes, I see ${n === 1 ? `you${me ? `, ${me}` : ''}` : `${n} of you`}.**` : '**Not yet.** Come a little closer to the camera, with some light on your face.' : '**Not yet.** Say “open the camera” and I will.' }); return; }
     const seen = cameraWords(text, this.camera), about = readFact(text);
     if (seen) { if (about) this.store.set({ memory: keepFact(this.store.settings.memory, about.fact) }); this.withCamera(seen); if (!this.agent.running) this.set({ mode: 'rest', reply: '' }); return; }
     // The person may have opened the camera app without Asku. Then the same words mean the same thing.

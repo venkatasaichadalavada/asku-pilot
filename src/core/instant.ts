@@ -49,6 +49,8 @@ function talk(s: string): string | null {
   if (/^(?:thanks|thank you|thankyou|thx|ty|great|nice|good job|well done|perfect|awesome)(?: (?:so much|a lot|very much|asku|buddy|man|bro))*$/.test(s)) return 'You’re welcome.';
   if (/^(?:hi|hello|hey|hey there|hi there|good (?:morning|afternoon|evening))(?: asku)?$/.test(s)) return 'Hi! What shall we do?';
   if (/^(?:how are you|how are you doing|how is it going|hows it going|whats up)(?: asku)?(?: today)?$/.test(s)) return 'I’m good, thanks. What shall we do?';
+  if (/^(?:help me|help|i need (?:some |your )?help|what do you do|what (?:all )?can you do|what can i (?:ask|say)(?: you)?)(?: asku)?$/.test(s)) return '**Of course. Tell me what you want done.** I can open apps, search, fill forms, write emails, design a poster, or show you how something works.';
+  if (/^(?:hear me|are you there|you there|are you listening|do you hear me)(?: asku)?$/.test(s)) return 'Yes, I hear you.';
   const now = new Date();
   if (/^(?:what(?:s| is) the time|what time is it|time|tell me the time|current time|whats the time)(?: now| right now| please)?$/.test(s)) return `It’s ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
   if (/^(?:what(?:s| is) (?:the |todays )?(?:date|day)|what day is it|what(?:s| is) today|todays date|which day is it)(?: today| now)?$/.test(s)) return `It’s ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.`;
@@ -72,7 +74,7 @@ function one(raw: string, k: Known): Quick[] | null {
     if (to) return [{ do: 'url', url: to + q(at(2)), name: titled(where) }];
   }
   if ((m = /^(?:google|search (?:the web|the internet|online|google)(?: for)?|look up)\s+(.+)$/.exec(s)) && !/^(for|in|on|my|this|here|maps|docs|drive|sheets|photos|calendar)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/search?q=${q(at(1))}`, name: 'the web' }];
-  if ((m = /^(?:search for|find) (.+)$/.exec(s)) && sites[m[1]!]) return [{ do: 'url', url: sites[m[1]!]!, name: m[1]! }];
+  if ((m = /^(?:search for|find) (.+)$/.exec(s)) && sites[m[1]!]) return [{ do: 'url', url: sites[m[1]!]!, name: titled(m[1]!) }];
   if ((m = /^(?:go|scroll|jump) to (?:the )?(top|bottom|end)(?: of the page)?$/.exec(s))) { const up = m[1] === 'top'; return [{ do: 'keys', keys: k.mac ? (up ? 'cmd+up' : 'cmd+down') : up ? 'ctrl+home' : 'ctrl+end', say: up ? 'At the top' : 'At the bottom' }]; }
   if ((m = /^(?:open|launch|start|run|go to|show|show me|switch to|bring up|take me to|visit)(?: up)? (?:the |my )?(.+?)(?: app| application| website| site| folder)?$/.exec(s))) {
     const what = m[1]!, folder = what.replace(/ folder$/, '');
@@ -80,7 +82,7 @@ function one(raw: string, k: Known): Quick[] | null {
     const app = appNamed(what, k.apps); if (app) return [{ do: 'app', name: app }];
     if (/^(?:file manager|file explorer|files|explorer|my files)$/.test(what)) return [{ do: 'folder', name: 'documents' }];
     if (pages[what]) return [{ do: 'url', url: pages[what], name: what }];
-    if (sites[what]) return [{ do: 'url', url: sites[what], name: what }];
+    if (sites[what]) return [{ do: 'url', url: sites[what], name: titled(what) }];
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|ai|app|co|dev|edu|gov|uk|me|tv|so)(\/\S*)?$/.test(what)) return [{ do: 'url', url: `https://${what}`, name: what }];
     return null;
   }
@@ -126,7 +128,7 @@ export function instant(words: string, k: Known): Quick[] | null {
   const find = /^(?:please )?(?:search|look|find)(?: for)?\s+(.+?)[.!?]?$/i.exec(m[2]!.trim());
   if (find && !/ (?:on|in|and|then) /i.test(` ${find[1]} `)) {
     const site = sites[find[1]!.toLowerCase()];
-    if (opened.do === 'url' && opened.name === 'youtube') return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(find[1]!)}`, name: 'YouTube' }];
+    if (opened.do === 'url' && opened.name === 'YouTube') return [{ do: 'url', url: `https://www.youtube.com/results?search_query=${q(find[1]!)}`, name: 'YouTube' }];
     if (opened.do === 'app' && browsers.test(opened.name)) return [...first, { do: 'url', url: site ?? `https://www.google.com/search?q=${q(find[1]!)}`, name: site ? find[1]! : 'the web' }];
   }
   const rest = instant(m[2]!, k); return rest && [...first, ...rest];

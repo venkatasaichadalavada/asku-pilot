@@ -9,12 +9,12 @@ const does = (t: string) => instant(t, k)?.map((x) => Object.values(x).filter((v
 test('opens what was named, at once', () => {
   assert.equal(does('Open Photoshop.'), 'app Adobe Photoshop 2027'); assert.equal(does('can you open chrome please'), 'app Google Chrome'); assert.equal(does('launch vs code'), 'app Visual Studio Code');
   assert.equal(does('open my downloads folder'), 'folder downloads'); assert.equal(does('open settings'), 'app System Settings'); assert.equal(does('open whatsapp'), 'app WhatsApp'); assert.equal(does('open calendar'), 'app Calendar');
-  assert.equal(does('go to youtube'), 'url https://www.youtube.com youtube'); assert.equal(does('open rentuku.com'), 'url https://rentuku.com rentuku.com');
+  assert.equal(does('go to youtube'), 'url https://www.youtube.com YouTube'); assert.equal(does('open rentuku.com'), 'url https://rentuku.com rentuku.com');
 });
 test('searches, scrolls, uses keys and does sums', () => {
   assert.equal(does('Play Lofi Music on YouTube'), 'url https://www.youtube.com/results?search_query=Lofi%20Music YouTube'); assert.equal(does('google flights to Delhi'), 'url https://www.google.com/search?q=flights%20to%20Delhi the web');
   assert.equal(does('scroll down a bit'), 'scroll 5'); assert.equal(does('new tab'), 'keys cmd+t New tab'); assert.equal(does('what is 48 times 17?'), 'say 48 times 17 = 816');
-  assert.equal(does('open safari and go to gmail'), 'app Safari > url https://mail.google.com gmail'); assert.equal(does('open calculator and work out 1,250 divided by 8'), 'app Calculator > keys esc > type 1250/8 true > say 1,250 divided by 8 = 156.25');
+  assert.equal(does('open safari and go to gmail'), 'app Safari > url https://mail.google.com Gmail'); assert.equal(does('open calculator and work out 1,250 divided by 8'), 'app Calculator > keys esc > type 1250/8 true > say 1,250 divided by 8 = 156.25');
 });
 test('leaves everything that needs thought to the model', () => {
   for (const t of ['open the email from Maya', 'open photoshop and design an animated poster', 'open the second tab', 'play something nice for dinner', 'search for my passport in finder', 'open it', 'delete the file', 'what is the time in Delhi', 'open adobe', 'send it', 'open notes and write milk', 'show me how to crop', 'start the timer', 'write 5 times I love you', 'call 555-1234', 'open 24-7 store']) assert.equal(does(t), null, t);
@@ -22,7 +22,7 @@ test('leaves everything that needs thought to the model', () => {
 test('sums', () => { assert.equal(sum('(3+4)*2'), 14); assert.equal(sum('12.5% of 80'), 10); assert.equal(sum('2 minus 5'), -3); assert.equal(sum('7'), null); assert.equal(sum('1/0'), null); assert.equal(sum('process.exit()'), null); });
 test('heavy work is told from light', () => { for (const t of ['design a poster', 'reply to Maya that I will come', 'sort my downloads by type']) assert.ok(isHeavy(t), t); for (const t of ['tick remind me', 'open the second tab', 'press save']) assert.ok(!isHeavy(t), t); });
 test('settings, and what people really said', () => {
-  assert.equal(does('So where is the settings icon'), 'settings'); assert.equal(does('open Asku settings'), 'settings'); assert.equal(does('search for YouTube'), 'url https://www.youtube.com youtube'); assert.equal(does('Can you open safari'), 'app Safari');
+  assert.equal(does('So where is the settings icon'), 'settings'); assert.equal(does('open Asku settings'), 'settings'); assert.equal(does('search for YouTube'), 'url https://www.youtube.com YouTube'); assert.equal(does('Can you open safari'), 'app Safari');
 });
 test('a search right after a browser', () => {
   assert.equal(does('open safari and search for YouTube'), 'app Safari > url https://www.youtube.com YouTube');
