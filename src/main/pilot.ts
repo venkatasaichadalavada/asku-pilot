@@ -73,6 +73,7 @@ export class Pilot {
     helper.on('escape', () => { const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
     helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); } });
     helper.call<{ apps: { pid: number; front: boolean }[] }>('apps').then(({ apps }) => { this.front ||= apps.find((a) => a.front && a.pid !== process.pid)?.pid ?? 0; }, () => {});
+    helper.on('watch_ended', () => this.stop());
     helper.on('user_input', (e) => this.touched(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
     helper.on('restarted', () => { if (this.state.listening) { this.state.listening = false; this.mic(true); } });
@@ -251,7 +252,7 @@ export class Pilot {
   private async run(words: string): Promise<void> {
     if (this.starting) return;
     this.lastWords = words; this.starting = { stopped: false, words: [] };
-    try { await this.start(words); } finally { this.starting = null; }
+    try { await this.start(words); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); }
   }
   private async start(words: string): Promise<void> {
     const quick = this.quick(words);
@@ -259,6 +260,7 @@ export class Pilot {
     const s = this.store.settings, route = findRoute(s.routes, words);
     this.task = route?.task ?? words; this.startedAt = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
+    void this.helper.call('watch', { on: true }).catch(() => {});
     const front = this.releaseKeyboard();
     const task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : this.task;
     let who = this.pick(this.task), result = await this.ask(task, who, front);

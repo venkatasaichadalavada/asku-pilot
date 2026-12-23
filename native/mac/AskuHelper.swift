@@ -330,17 +330,27 @@ final class Eyes {
         return out
     }
 
-    static func capture(_ bounds: CGRect, excluding pids: [pid_t], hiding names: [String], maxEdge: Int, quality: Double) async throws -> JSON {
+    /// Asku's own windows, password managers and the apps the person blocked never get into a picture.
+    static func isHidden(_ pid: pid_t, _ name: String, _ bundle: String, _ pids: [pid_t], _ names: [String]) -> Bool {
+        pids.contains(pid) || names.contains { name.lowercased().contains($0) } || bundle == "com.apple.Passwords"
+    }
+    static func aim(_ bounds: CGRect, excluding pids: [pid_t], hiding names: [String], maxEdge: Int) async throws -> (SCContentFilter, SCStreamConfiguration, Set<pid_t>) {
         guard CGPreflightScreenCaptureAccess() else { throw Failure(code: "permission", message: "Screen recording is off for Asku Pilot.") }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.frame == bounds }) ?? content.displays.first else { throw Failure(code: "failed", message: "No display.") }
-        let own = content.applications.filter { a in pids.contains(a.processID) || names.contains { a.applicationName.lowercased().contains($0) } || a.bundleIdentifier == "com.apple.Passwords" }
+        let own = content.applications.filter { isHidden($0.processID, $0.applicationName, $0.bundleIdentifier, pids, names) }
         let filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
         let config = SCStreamConfiguration(), scale = min(1, Double(maxEdge) / max(bounds.width, bounds.height) / Double(filter.pointPixelScale))
         config.width = Int(bounds.width * Double(filter.pointPixelScale) * scale)
         config.height = Int(bounds.height * Double(filter.pointPixelScale) * scale)
         config.showsCursor = false
+        return (filter, config, Set(own.map { $0.processID }))
+    }
+    static func capture(_ bounds: CGRect, excluding pids: [pid_t], hiding names: [String], maxEdge: Int, quality: Double) async throws -> JSON {
+        if let live = Live.shared.picture(bounds, pids, names, maxEdge, quality) { return live }
+        let (filter, config, _) = try await aim(bounds, excluding: pids, hiding: names, maxEdge: maxEdge)
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        Live.shared.look(at: bounds, pids, names, maxEdge)
         let rep = NSBitmapImageRep(cgImage: image)
         guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]) else { throw Failure(code: "failed", message: "Could not encode the picture.") }
         return ["jpeg": jpeg.base64EncodedString(), "w": image.width, "h": image.height]
@@ -359,6 +369,76 @@ final class Eyes {
             e = c.element(kAXParentAttribute)
         }
         return ["role": Tree.roles[hit.string(kAXRoleAttribute)] ?? "other", "name": "", "secure": false]
+    }
+}
+
+/// A live view of the screen while Asku works on a task, so the newest picture is at hand the moment he looks. Only the
+/// newest frame is kept, in memory. macOS shows its purple sign for as long as this runs, and the person can end it there.
+final class Live: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    static let shared = Live()
+    private let lock = NSLock(), queue = DispatchQueue(label: "asku.live"), pen = CIContext(options: [.cacheIntermediates: false])
+    private var on = false, round = 0, stream: SCStream?, frame: CVPixelBuffer?, bounds = CGRect.null, edge = 0, hidden = Set<pid_t>(), used = Date(), starting = false
+
+    private func locked<T>(_ work: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return work() }
+    func watch(_ yes: Bool) {
+        lock.lock(); on = yes; used = Date(); let old = yes ? nil : take(); lock.unlock()
+        end(old)
+    }
+    /// Lets go of the stream. Call it with the lock held, and end what it returns without the lock.
+    private func take() -> SCStream? { let s = stream; stream = nil; frame = nil; round += 1; starting = false; return s }
+    private func end(_ s: SCStream?) { if let s { Task.detached { try? await s.stopCapture() } } }
+
+    /// The hidden apps that have a window on the screen right now. A stream keeps the list it started with, so when another
+    /// one of them has appeared since, its frames must not be used.
+    private func present(_ pids: [pid_t], _ names: [String]) -> Set<pid_t> {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let shown = Set(windows.compactMap { ($0[kCGWindowOwnerPID as String] as? Int).map { pid_t($0) } })
+        return shown.filter { p in pids.contains(p) || NSRunningApplication(processIdentifier: p).map { Eyes.isHidden(p, $0.localizedName ?? "", $0.bundleIdentifier ?? "", pids, names) } ?? false }
+    }
+    func picture(_ b: CGRect, _ pids: [pid_t], _ names: [String], _ e: Int, _ quality: Double) -> JSON? {
+        lock.lock(); let ready = on && frame != nil && bounds == b && edge == e, known = hidden; used = Date(); lock.unlock()
+        guard ready, present(pids, names).isSubset(of: known) else { return nil }
+        lock.lock(); let f = frame; lock.unlock()
+        guard let f else { return nil }
+        let image = CIImage(cvPixelBuffer: f)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let jpeg = pen.jpegRepresentation(of: image, colorSpace: space, options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: quality]) else { return nil }
+        return ["jpeg": jpeg.base64EncodedString(), "w": CVPixelBufferGetWidth(f), "h": CVPixelBufferGetHeight(f)]
+    }
+    /// Starts looking at this display, in place of what was looked at before.
+    func look(at b: CGRect, _ pids: [pid_t], _ names: [String], _ e: Int) {
+        lock.lock()
+        guard on, !starting, stream == nil || frame != nil else { lock.unlock(); return }
+        let old = take(); starting = true; let mine = round; lock.unlock()
+        end(old)
+        Task.detached { [self] in
+            do {
+                let (filter, config, own) = try await Eyes.aim(b, excluding: pids, hiding: names, maxEdge: e)
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 30); config.queueDepth = 4; config.pixelFormat = kCVPixelFormatType_32BGRA
+                let s = SCStream(filter: filter, configuration: config, delegate: self)
+                try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+                guard locked({ () -> Bool in guard on, round == mine else { return false }; stream = s; bounds = b; edge = e; hidden = own; return true }) else { return }
+                try await s.startCapture()
+                let still = locked { () -> Bool in if stream === s { starting = false }; return stream === s }
+                if still { rest() } else { end(s) }
+            } catch { locked { if round == mine { _ = take() } } }
+        }
+    }
+    /// While a question waits for its answer nobody looks, so the view closes after half a minute and opens again with the next look.
+    private func rest() {
+        queue.asyncAfter(deadline: .now() + 10) { [self] in
+            lock.lock(); let open = stream != nil && !starting, old = open && -used.timeIntervalSinceNow > 30 ? take() : nil; lock.unlock()
+            if let old { end(old) } else if open { rest() }
+        }
+    }
+    func stream(_ s: SCStream, didOutputSampleBuffer b: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let info = (CMSampleBufferGetSampleAttachmentsArray(b, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
+              let raw = info[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete, let p = CMSampleBufferGetImageBuffer(b) else { return }
+        lock.lock(); if stream === s { frame = p }; lock.unlock()
+    }
+    func stream(_ s: SCStream, didStopWithError error: Error) {
+        lock.lock(); let mine = stream === s; if mine { _ = take() }; lock.unlock()
+        // Ended from the purple sign: that is a clear "stop looking", so the task ends too.
+        if mine, (error as NSError).code == SCStreamError.Code.userStopped.rawValue { locked { on = false }; Out.event("watch_ended") }
     }
 }
 
@@ -771,6 +851,7 @@ final class Server {
             if let id = p["id"] as? Int, let pid = Windows.list().first(where: { $0[kCGWindowNumber as String] as? Int == id })?[kCGWindowOwnerPID as String] as? pid_t { NSRunningApplication(processIdentifier: pid)?.terminate() }
             return [:]
         case "wake": if AXIsProcessTrusted(), let app = try? Front.shared.current() { Front.shared.wake(app, AXUIElementCreateApplication(app.processIdentifier)) }; return [:]
+        case "watch": Live.shared.watch(p["on"] as? Bool ?? false); return [:]
         case "snapshot": return try eyes.snapshot(p)
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
         case "click": return try hands.click(p)

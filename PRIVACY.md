@@ -13,7 +13,9 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 | You open the model settings | A request for the list of models, with your key | The provider you chose |
 | You download a model for your computer | A request for the files | Hugging Face |
 
-Asku looks at the screen only while he works on something you asked for. He listens only after you turn on
+Asku looks at the screen only while he works on something you asked for. On a Mac he keeps a live view open during a task, and
+macOS shows its purple screen sharing sign for that long. Only the newest picture is kept, in memory, and nothing is recorded to
+a file. End it from that sign and the task stops too. He listens only after you turn on
 the microphone. It then stays on, also after a restart, until you turn it off or hide Asku; a green ring shows it.
 
 ## What is left out

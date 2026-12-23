@@ -7,7 +7,7 @@ interface Actions { open(): void; settings(): void; mic(): void; stop(): void }
 
 /**
  * Asku's cap in the menu bar, or the notification area on Windows. It turns lime while he works or looks at the screen,
- * so nobody has to wonder. The system shows a sign of its own only for apps that record all the time, which he never does.
+ * so nobody has to wonder. macOS adds its own purple sign during a task.
  */
 export class Sign {
   private actions: Actions; private tray: Tray; private was = '';
