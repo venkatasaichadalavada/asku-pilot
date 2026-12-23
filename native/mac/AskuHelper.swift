@@ -588,61 +588,98 @@ final class Watch {
 
 final class Ears {
     private var engine: AVAudioEngine?, request: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?
-    private var recognizer: SFSpeechRecognizer?, turn = 0, words = "", quiet: Timer?, lastLevel = Date.distantPast
-    private var language = "en-US", watch: NSObjectProtocol?
+    private var recognizer: SFSpeechRecognizer?, turn = 0, quiet: Timer?, lastLevel = Date.distantPast
+    /// `earlier` is what was said before a pause: after one, the recognizer often starts its text again from nothing.
+    private var earlier = "", words = "", language = "en-US", hints: [String] = [], file: String?, watch: NSObjectProtocol?
+    /// The last moment of sound, given to each new request so a word spoken while it starts is not lost.
+    private var recent: [AVAudioPCMBuffer] = []
+    private let lock = NSLock()
+    private var listening: Bool { engine != nil || file != nil }
 
-    func start(_ locale: String) {
+    func start(_ locale: String, hints: [String], file path: String? = nil) {
         stop()
         guard Allowed.speech == "granted" else { return Out.event("speech_error", ["code": "permission", "message": "The microphone or speech recognition is off for Asku Pilot."]) }
         let r = SFSpeechRecognizer(locale: Locale(identifier: locale)) ?? SFSpeechRecognizer()
         guard let r, r.isAvailable else { return Out.event("speech_error", ["code": "failed", "message": "Speech recognition is not available for this language."]) }
-        recognizer = r; language = locale
+        recognizer = r; language = locale; self.hints = Array(hints.prefix(100))
+        if let path { play(path, r); return }
         // Headphones that come or go stop the audio engine, so listening starts again with the new microphone.
-        if watch == nil { watch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in if let self, self.engine != nil { self.start(self.language) } } }
+        if watch == nil { watch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in if let self, self.engine != nil { self.start(self.language, hints: self.hints) } } }
         let e = AVAudioEngine(), format = e.inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else { return Out.event("speech_error", ["code": "failed", "message": "No microphone was found."]) }
-        e.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            guard let self else { return }
-            self.request?.append(buffer)
-            self.level(buffer)
-        }
+        e.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in self?.feed(buffer) }
         listen(r)
         do { try e.start(); engine = e } catch { Out.event("speech_error", ["code": "failed", "message": error.localizedDescription]); stop() }
+    }
+    private func feed(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        request?.append(buffer)
+        recent.append(buffer)
+        var kept = recent.reduce(0) { $0 + Double($1.frameLength) / $1.format.sampleRate }
+        while kept > 0.7, let first = recent.first { kept -= Double(first.frameLength) / first.format.sampleRate; recent.removeFirst() }
+        lock.unlock()
+        level(buffer)
     }
     private func listen(_ r: SFSpeechRecognizer) {
         turn += 1; words = ""
         let mine = turn, q = SFSpeechAudioBufferRecognitionRequest()
         q.shouldReportPartialResults = true
+        q.taskHint = .dictation
+        q.contextualStrings = hints
         // Speech stays on this Mac whenever the language allows it.
         q.requiresOnDeviceRecognition = r.supportsOnDeviceRecognition
-        request = q
+        lock.lock(); for b in recent { q.append(b) }; request = q; lock.unlock()
         task = r.recognitionTask(with: q) { [weak self] result, error in
             DispatchQueue.main.async {
                 guard let self, self.turn == mine else { return }
-                if let t = result?.bestTranscription.formattedString, !t.isEmpty, t != self.words {
-                    self.words = t
-                    Out.event("speech", ["text": t, "final": false])
-                    self.quiet?.invalidate()
-                    self.quiet = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: false) { [weak self] _ in self?.phraseDone() }
-                }
-                if result?.isFinal == true || error != nil { self.phraseDone(after: error != nil && self.words.isEmpty ? 0.4 : 0) }
+                if let t = result?.bestTranscription.formattedString, !t.isEmpty, t != self.words { self.heard(t) }
+                if result?.isFinal == true || error != nil { self.again(after: error != nil && self.words.isEmpty ? 0.4 : 0) }
             }
         }
     }
-    /// A pause ends the phrase; listening goes on with a fresh request so the next one starts clean.
-    private func phraseDone(after rest: TimeInterval = 0) {
-        quiet?.invalidate(); quiet = nil
-        if !words.isEmpty { Out.event("speech", ["text": words, "final": true]) }
-        request?.endAudio(); task?.cancel()
-        guard engine != nil, let r = recognizer else { return }
+    private var said: String { [earlier, words].filter { !$0.isEmpty }.joined(separator: " ") }
+    private func heard(_ t: String) {
+        // Text that suddenly begins anew and is much shorter is the next part of the sentence, not a correction.
+        let before = words.lowercased().split(separator: " "), now = t.lowercased().split(separator: " ")
+        if before.count >= 2, now.count < before.count, now.first != before.first, !words.lowercased().contains(t.lowercased()) { earlier = said }
+        words = t
+        Out.event("speech", ["text": said, "final": false])
+        quiet?.invalidate()
+        // The app decides sooner from the words themselves (speech_next). This is only the longest anyone waits.
+        quiet = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.next(tell: true) }
+    }
+    /// The recognizer ended by itself, at a silence or after its own time limit. What was said so far is kept.
+    private func again(after rest: TimeInterval) {
+        earlier = said; words = ""
+        task?.cancel()
+        guard listening, let r = recognizer else { return }
         // Silence ends a request with an error too. A short rest keeps that from turning into a loop.
         turn += 1; let mine = turn
-        if rest == 0 { listen(r) } else { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in if let self, self.turn == mine, self.engine != nil { self.listen(r) } } }
+        if rest == 0 { listen(r) } else { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in if let self, self.turn == mine, self.listening { self.listen(r) } } }
+    }
+    /// The sentence is over: the next one starts clean.
+    func next(tell: Bool) {
+        quiet?.invalidate(); quiet = nil
+        if tell, !said.isEmpty { Out.event("speech", ["text": said, "final": true]) }
+        earlier = ""; words = ""
+        lock.lock(); recent.removeAll(); lock.unlock()
+        request?.endAudio(); task?.cancel()
+        if listening, let r = recognizer { listen(r) }
     }
     func stop() {
-        quiet?.invalidate(); quiet = nil; turn += 1
+        quiet?.invalidate(); quiet = nil; turn += 1; file = nil; earlier = ""; words = ""
         engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil
-        request?.endAudio(); request = nil; task?.cancel(); task = nil; words = ""
+        lock.lock(); request?.endAudio(); request = nil; recent.removeAll(); lock.unlock()
+        task?.cancel(); task = nil
+    }
+    /// A recording instead of the microphone, at the speed of speech, so listening can be tested without anyone talking.
+    private func play(_ path: String, _ r: SFSpeechRecognizer) {
+        guard let f = try? AVAudioFile(forReading: URL(fileURLWithPath: path)) else { return Out.event("speech_error", ["code": "failed", "message": "That recording can't be read."]) }
+        file = path; listen(r)
+        Thread.detachNewThread { [weak self] in
+            let size: AVAudioFrameCount = 1024, step = Double(size) / f.processingFormat.sampleRate
+            while let self, self.file == path, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: size), (try? f.read(into: b, frameCount: size)) != nil, b.frameLength > 0 { self.feed(b); Thread.sleep(forTimeInterval: step) }
+        }
     }
     private func level(_ b: AVAudioPCMBuffer) {
         guard Date().timeIntervalSince(lastLevel) > 0.09, let d = b.floatChannelData?[0], b.frameLength > 0 else { return }
@@ -675,7 +712,8 @@ final class Server {
         let p = r["params"] as? JSON ?? [:]
         switch method {
         case "ping": Out.line(["id": id, "result": ["version": helperVersion, "platform": "mac"]])
-        case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US") }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], file: p["file"] as? String) }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_next": DispatchQueue.main.async { self.ears.next(tell: false) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
         default: work.async { self.answer(id, method, p) }
         }

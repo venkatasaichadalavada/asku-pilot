@@ -519,6 +519,7 @@ namespace AskuPilot
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
+                case "speech_next": return nothing;   // Windows ends each phrase by itself
                 case "speech_stop": Speech.End(); return nothing;
             }
             throw new HelperError("bad_request", "Unknown method \"" + method + "\".");
@@ -2503,6 +2504,9 @@ namespace AskuPilot
                 }
                 e = new SpeechRecognitionEngine(info);
                 e.LoadGrammar(new DictationGrammar());
+                // People pause to think. The usual tenth of a second would cut their sentence in two.
+                e.EndSilenceTimeout = TimeSpan.FromSeconds(1.2);
+                e.EndSilenceTimeoutAmbiguous = TimeSpan.FromSeconds(1.8);
                 try { e.SetInputToDefaultAudioDevice(); }
                 catch (InvalidOperationException)
                 {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { instant, type Quick } from '../core/instant.ts';
+import { dangling, pauseAfter } from '../core/speech.ts';
 import { bestLocal, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
@@ -42,8 +43,6 @@ export class Pilot {
   private releasing = false;
   private apps: string[] = [];
   private readonly installed = new Apps();
-  /** What was already done from words still being spoken. */
-  private early = '';
   private unfinished = '';
   private wait: NodeJS.Timeout | null = null;
   private hideCursor: NodeJS.Timeout | null = null;
@@ -102,38 +101,28 @@ export class Pilot {
   }
   mic(on = !this.state.listening): void {
     if (on === this.state.listening) return;
+    if (this.wait) { clearTimeout(this.wait); this.wait = null; } this.unfinished = '';
     this.set({ listening: on, heard: '' });
     if (on) this.prepare();
-    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language } : {}).catch(() => {});
+    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: ['Asku', ...this.installed.names], ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
   }
   setTyping(on: boolean): void { this.typing = on; }
   clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
 
+  /** Words as they come. How long to wait for more depends on what was said, not on a fixed pause. */
   private heard(text: string, final: boolean): void {
     if (!this.state.listening) return;
-    if (this.early) {
-      // Done already. Only words that came after it are still new.
-      if (!final) return;
-      const more = text.toLowerCase().startsWith(this.early.toLowerCase().replace(/[.!]$/, '')) ? text.slice(this.early.length).replace(/^[\s,.]*(and |then )*/i, '').trim() : '';
-      this.early = ''; this.set({ heard: '' });
-      if (more.split(/\s+/).length > 1) this.request(more);
-      return;
-    }
+    if (this.wait) { clearTimeout(this.wait); this.wait = null; }
     const all = `${this.unfinished} ${text}`.trim();
     this.set({ heard: all });
-    if (this.wait) { clearTimeout(this.wait); this.wait = null; }
-    if (!final) {
-      // A whole command does not need the long pause that ends a sentence.
-      if (!this.agent.running && this.quick(all)) this.wait = setTimeout(() => { this.wait = null; if (this.agent.running) return; this.early = text; this.unfinished = ''; this.set({ heard: '' }); this.request(all); }, 320);
-      return;
-    }
-    // People stop to think in the middle of a sentence. "Can you open" waits for the rest.
-    if (/(\b(open|play|find|search|for|to|the|a|an|and|or|with|in|on|of|my|your|from|about|called|named|make|create|design|write|send|please|can you|could you|i want|i want to|so|like|then|but|if|is|are)|,)\s*[.…,]?$/i.test(all)) {
-      this.unfinished = all.replace(/[.…]$/, '');
-      this.wait = setTimeout(() => { const t = this.unfinished.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)$/i, ''); this.unfinished = ''; this.set({ heard: '' }); if (this.quick(t) || t.split(/\s+/).length > 3) this.request(t); }, 5000);
-      return;
-    }
-    this.unfinished = ''; this.set({ heard: '' }); this.request(all);
+    if (final) this.unfinished = all;   // after this the text starts again from nothing
+    const wait = pauseAfter(all, !this.agent.running && !!this.quick(all));
+    this.wait = setTimeout(() => {
+      this.wait = null; this.unfinished = ''; this.set({ heard: '' });
+      void this.helper.call('speech_next').catch(() => {});
+      const said = all.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)[.…,]*$/i, '');
+      if (this.quick(said) || !dangling.test(said) || said.split(/\s+/).length > 3) this.request(said);
+    }, wait);
   }
   private request(text: string): void {
     // With the microphone always on, a cough or an "uh" is not a request.

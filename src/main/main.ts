@@ -62,7 +62,10 @@ function start(): void {
   app.on('window-all-closed', () => { /* the bar keeps the app alive */ });
   app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); engine.stop(); });
   for (const w of [bar, overlay]) w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('bar:state', pilot.state); });
-  if (store.settings.ready) { placeBar(bar, screen.getPrimaryDisplay(), store.settings.position); bar.once('ready-to-show', () => showBar(false)); } else showHome('open');
+  if (store.settings.ready) { placeBar(bar, screen.getPrimaryDisplay(), store.settings.position); bar.once('ready-to-show', () => showBar(false)); void needsAccess(); } else showHome('open');
+
+  /** After an update or a reset the system may have forgotten its yes. Better to ask at the start than to fail in the middle of a task. */
+  async function needsAccess(): Promise<void> { const p = await helper.call('permissions').catch(() => null); if (p && (p.screen !== 'granted' || p.control !== 'granted')) showHome('access'); }
 
   // The bar and the overlay
 
