@@ -62,6 +62,8 @@ const leaves = /(?:cmd|command|alt|option|win|ctrl|control|super)\+(?:tab|space|
 /** Joins the agent, the helper and the windows: what the person says goes in, what they see comes out. */
 /** A page of which only the browser's own bar is there yet. */
 const blankPage = (l: Snapshot): boolean => l.elements.length < 60 && !l.elements.some((e) => /^(?:link|text|image|heading|button)$/.test(e.role) && e.rect[1] > 120 && e.name.trim().length > 1);
+/** YouTube's own way past an ad, once it is offered. */
+const skipButton = (l: Snapshot) => { const all = l.elements.filter((e) => e.enabled !== false && /^skip(?: ads?| video)?$/i.test(e.name.trim()) && e.rect[2] > 0); return all.find((e) => e.role === 'button') ?? all[0]; };
 export class Pilot {
   state: BarState = structuredClone(restingBar);
   private readonly agent: Agent;
@@ -775,7 +777,7 @@ export class Pilot {
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(60)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
       if (!there || this.starting?.stopped) return false;
-      const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
+      this.skipAds(); const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: (step(`Played “${title}”`), steps), ms, model: input ? who.model : 'no model needed', input, output, cost: input ? costOf(who.model, input, output) : 0 }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: input ? costOf(who.model, input, output) : 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000);
@@ -1048,10 +1050,19 @@ export class Pilot {
     const wait = async () => { let moved = false;
       for (const from = Date.now(); Date.now() - from < 5000 && !stopped(); await sleep(90)) { shot = await look(); sure = safe(shot) && shot.elements.some((e) => added.test(e.name)); if (!sure && had !== null && safe(shot) && (onBadge(shot.elements) ?? 0) > had) { moved = true; await sleep(250); shot = await look(); break; } if (sure || Date.now() - from > 1000 && safe(shot) && shot.elements.some((e) => told.test(e.name))) { moved = true; break; } }
       return moved || sure; };
-    await wait();
-    if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
+    const seen = await wait();
+    const toBag = async () => { this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); };
+    if (stopped()) return ''; await toBag(); let there = false;
     // The page of the product has its name too, so it counts only in the cart, or in the panel a shop slides in after "Added".
-    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); const way = !!find(shot, checkoutButton); there = safe(shot) && !emptyCart(shot.elements) && inBag(o.title, shot.elements) && (shot.window !== page ? way || cartOpen(shot.window, o.title) : sure && way && !w.store.cart); }
+    const inIt = async () => { for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); const way = !!find(shot, checkoutButton); there = safe(shot) && !emptyCart(shot.elements) && inBag(o.title, shot.elements) && (shot.window !== page ? way || cartOpen(shot.window, o.title) : sure && way && !w.store.cart); } };
+    await inIt();
+    // The cart is open and it is not there, and the page gave no sign either: the press went nowhere, as on a page that was not ready.
+    // Now that the cart itself says so, the button can be pressed once more, this time with the pointer, without putting in two.
+    if (!there && !seen && !stopped() && safe(shot) && shot.window !== page && cartOpen(shot.window, o.title) && shot.elements.length > 40 && !inBag(o.title, shot.elements)) {
+      this.set({ status: 'Trying once more' }); await this.helper.call('key', { keys: isMac ? 'cmd+[' : 'alt+left', pid: shot.pid, own: process.pid }).catch(() => {});
+      let again: ReturnType<typeof toAdd<Snapshot['elements'][number]>>['add']; for (const until = Date.now() + 12_000; !again && Date.now() < until && !stopped(); again || await sleep(250)) { shot = await look(); if (safe(shot) && shot.window === page) again = toAdd(o.title, shot.elements, Date.now() > until - 9000).add; }
+      if (again && !stopped()) { await sleep(1200); shot = await look(); const now = safe(shot) && shot.window === page ? toAdd(o.title, shot.elements, true).add : undefined; if (now) { await this.helper.call('click', { x: now.rect[0] + now.rect[2] / 2, y: now.rect[1] + now.rect[3] / 2, pid: shot.pid, button: 'left', count: 1, restorePointer: true }); await wait(); if (!stopped()) { await toBag(); await inIt(); } } }
+    }
     if (stopped()) return ''; if (!there) return `**Opened “${title}” on ${name}**${said} I pressed “Add to cart”, but I don’t see it in the cart, so please look there. It may need a size, a color or a sign-in first.`;
     // The title is there before the rest of the cart. The way to the checkout needs its button and the count.
     for (const until = Date.now() + 1000; w.buy === 'order' && (inCart(shot.elements) === null || !find(shot, checkoutButton)) && Date.now() < until && !stopped();) { await sleep(90); const now = await look(); if (safe(now) && inBag(o.title, now.elements)) shot = now; }
@@ -1616,6 +1627,26 @@ export class Pilot {
     const started = Date.now(), reply = `Another tab shows “${what}”.`; await this.helper.call('open_url', { url: `https://www.youtube.com/results?search_query=${encodeURIComponent(what)}` });
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Opened “${what}” in another tab`, ms: Date.now() - started }], ms: Date.now() - started, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true;
   }
+  private adWatch = 0;
+  /**
+   * After a video was put on: an ad in front of it is skipped the moment YouTube offers that, for three quarters of a minute.
+   * It ends as soon as the film itself plays, another task begins or another page is in front.
+   */
+  private skipAds(): void {
+    const mine = ++this.adWatch, from = Date.now();
+    void (async () => {
+      for (let clear = 0; Date.now() - from < 45_000 && mine === this.adWatch; await sleep(400)) {
+        if (this.agent.running || this.starting || this.looking) continue;
+        const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }); if (mine !== this.adWatch) return;
+        if (siteInFront(shot) !== 'youtube' || isBlockedApp(shot.app, this.store.settings.blockedApps)) { if (Date.now() - from > 4000) return; continue; }
+        const p = player(shot.elements, shot.display), skip = skipButton(shot);
+        if (skip && (!p || p.ad)) { await this.helper.call('click', { element: skip.id, button: 'left', count: 1, restorePointer: true }); clear = 0; continue; }
+        // The film has been on for a few looks in a row, with no ad over it.
+        if (p && !p.ad) { if (++clear > 8 && Date.now() - from > 6000) return; } else clear = 0;
+        if (!p && !skip && Date.now() - from > 8000) return;
+      }
+    })().catch(() => {});
+  }
   /** "Put on the Avengers trailer", "the Telugu one": the video on the page that goes best with the name, or the first good one of a search. */
   private async playNamed(words: string, clip: Clip): Promise<boolean> {
     const started = Date.now(), over = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
@@ -1643,7 +1674,7 @@ export class Pilot {
       // The count of notifications in front of a title changes by itself, so only the title counts.
       for (const until = Date.now() + 4000; !there && Date.now() < until && !over(); await sleep(60)) { const now = await this.inFront(), title = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!title && title !== old; }
       if (!there) return false;
-      const ms = Date.now() - started, reply = `Playing “${title}”.`;
+      const ms = Date.now() - started, reply = `Playing “${title}”.`; this.skipAds();
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);
@@ -1699,7 +1730,7 @@ export class Pilot {
       await this.releaseKeyboard(); this.place = pid; void h.call('watch', { on: true }).catch(() => {});
       for (const until = Date.now() + 60_000; p?.ad && Date.now() < until; await sleep(400)) { check(); status('Waiting for the ad to end'); shot = await look(false); if (!still(shot)) check(); p = player(shot.elements, shot.display) ?? p;
         // YouTube's own button for it, once it is offered.
-        const past = p.ad && shot.elements.find((e) => e.role === 'button' && e.enabled !== false && /^skip(?: ads?)?$/i.test(e.name.trim())); if (past) await h.call('click', { element: past.id, button: 'left', count: 1, restorePointer: true });
+        const past = p.ad && skipButton(shot); if (past) await h.call('click', { element: past.id, button: 'left', count: 1, restorePointer: true });
       }
       if (p.ad) return finish('**An ad is still playing.** Ask me again when the video is on.', 'failed');
       check(); here = was = p.at; bar = p.bar ?? bar; ran = p.playing !== false; of ||= p.of;
@@ -1975,6 +2006,8 @@ export class Pilot {
 
   onState: (state: BarState) => void = () => {};
   set(change: Partial<BarState>): void {
+    // Whatever put a video on, an ad in front of it is skipped as soon as it can be.
+    if (change.mode === 'reply' && !this.part) void this.inFront().then((f) => { if (siteInFront(f as Snapshot) === 'youtube') this.skipAds(); }).catch(() => {});
     if (process.env.ASKU_TRACE && (change.status || change.reply || change.mode)) console.log('  bar:', change.mode ?? '', change.status ?? '', (change.reply ?? '').slice(0, 200));
     // The end of one part is not the end of the request, so it is kept and not shown.
     if (this.part && change.mode && /^(?:reply|problem|rest)$/.test(change.mode)) { this.part.shown = { ...this.part.shown, ...change }; return; }

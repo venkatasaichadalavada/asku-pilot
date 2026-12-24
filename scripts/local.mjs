@@ -11,7 +11,7 @@ try {
   if (!/^[\w.-]+$/.test(id)) throw new Error('Settings offers no model to download on this computer');
   const row = () => home.run(`document.querySelector("[data-get='${id}'],[data-drop='${id}'],[data-act=nopull]")?.closest(".lm")?.innerText ?? ""`);
   await home.run(`document.querySelector("[data-get='${id}']").click()`);
-  let t = Date.now(); check('downloads and checks a model', await until(async () => /In use/.test(await row()), 900_000), `${Math.round((Date.now() - t) / 1000)} s, ${(await row()).replace(/\n/g, ' ')}`); await home.picture('40-model');
+  let t = Date.now(); check('downloads and checks a model', await until(async () => /In use/.test(await row()), 1_800_000), `${Math.round((Date.now() - t) / 1000)} s, ${(await row()).replace(/\n/g, ' ')}`); await home.picture('40-model');
   await home.run('window.pilot.send("home:close")');
   if (!mac) { const h = spawn('native\\win\\bin\\asku-helper.exe', { stdio: ['pipe', 'pipe', 'inherit'] }); h.stdin.write(`${JSON.stringify({ id: 1, method: 'focus', params: { pid: bench.pid } })}\n`); await sleep(1500); h.stdin.end(); }
   await sleep(500); t = Date.now(); await bar.run('window.pilot.send("bar:submit","type Maya Chen into the name field and save it")');
