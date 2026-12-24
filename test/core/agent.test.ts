@@ -287,3 +287,30 @@ test('honest answers, questions and chat stay as they are', async () => {
   for (const t of ['I don’t see that tab.', 'Which tab do you mean?', 'There is no video here.', 'The latest message is from Maya.']) assert.ok(!unbacked(t), t);
   for (const t of ['Done.', 'I have opened it.', 'Playing the video.', 'You can press F11.', 'The tab is closed.', 'I can’t do that. Try pressing cmd+m.']) assert.ok(unbacked(t), t);
 });
+/** The words of the last turn a model was sent. */
+const words = (r: Request): string => { const t = r.turns.at(-1)!; return t.role === 'results' ? '' : t.text ?? ''; };
+test('ideas asked for out loud are answered in words too, with a key', async () => {
+  const { heardNote } = await import('../../src/core/speech.ts');
+  for (const said of ['give me three ideas for dinner', 'translate good morning to Telugu']) {
+    const s = setup(), m = script({ text: 'Here you go.' }); await run(s, m.provider, `${said}${heardNote}`, { ...rules, heard: true });
+    assert.deepEqual(m.seen[0]!.tools, [], said); assert.equal(m.seen[0]!.system, 'system', said); assert.ok(words(m.seen[0]!).includes(said), said);
+  }
+  // What needs the computer keeps its tools, said or typed.
+  for (const said of ['open my notes and give me ideas', 'tell Maya I am late']) { const s = setup(), m = script({ text: 'Done.' }); await run(s, m.provider, `${said}${heardNote}`, { ...rules, heard: true }); assert.ok(m.seen[0]!.tools.length > 0, said); }
+});
+test('a model on this computer keeps their instructions when it only talks', async () => {
+  const small = { ...rules, small: true, instructions: 'Always answer in Telugu.' };
+  const s = setup(), m = script({ text: 'Idli, dosa, upma.' }); await run(s, m.provider, 'give me three ideas for breakfast', small);
+  assert.deepEqual(m.seen[0]!.tools, []); assert.match(words(m.seen[0]!), /Always answer in Telugu\./);
+  // Without instructions nothing is added.
+  const t = setup(), n = script({ text: 'Idli, dosa, upma.' }); await run(t, n.provider, 'give me three ideas for breakfast', { ...rules, small: true });
+  assert.equal(words(n.seen[0]!), 'give me three ideas for breakfast');
+});
+test('what needs the computer is not answered in words alone', async () => {
+  for (const t of ['share my recipes folder with Maya', 'tell Maya the options for dinner', 'give Ravi some tips in the doc', 'give me ideas from the web', 'recommend some examples and put them in a document', 'translate my resume to French', 'translate the article into Hindi', 'translate these subtitles to Telugu']) assert.ok(!onlyWords(t), t);
+  for (const t of ['give me three ideas for dinner', 'give us a few ideas for the party', 'share some tips for a first interview', 'tell a joke', 'recommend some recipes with paneer', 'translate good morning to Telugu', 'translate the word hello into French', 'how do you say thank you in Hindi', 'what is water in Tamil?']) assert.ok(onlyWords(t), t);
+  // A page to sum up and then something to do with it: a small model keeps its tools for the second half.
+  const page = [el(1, 'heading', 'Bridge opens in May'), el(2, 'text', 'The new bridge opens in May.'), el(3, 'link', 'Read more'), el(4, 'text', 'By the city.'), el(5, 'textarea', 'Reply')];
+  for (const said of ['summarize this page and reply to Maya', 'summarize this email and forward it to Ravi', 'summarize this article in a new note']) { const s = setup({ elements: page }), m = script({ text: 'Done.' }); await run(s, m.provider, said, { ...rules, small: true }); assert.ok(m.seen[0]!.tools.length > 0, said); }
+  const s = setup({ elements: page }), m = script({ text: 'A bridge opens in May.' }); await run(s, m.provider, 'summarize this page', { ...rules, small: true }); assert.deepEqual(m.seen[0]!.tools, []);
+});
