@@ -1027,18 +1027,23 @@ export class Pilot {
     // Only on the page of this very product: they may have gone to another tab of the same shop. Further down its name is out of sight, but the title stays.
     this.set({ status: 'Putting it in the cart' }); let shot = await look(), page = '', late = false, put: ReturnType<typeof toAdd<Snapshot['elements'][number]>> = { sold: false };
     const read = () => { put = { sold: false }; if (!safe(shot)) return false; if (stands(o.title, [...onPage(shot.elements), { id: 0, role: '', name: shot.window, rect: [0, 0, 0, 0] }])) page = shot.window; if (!page || shot.window !== page) return false; put = toAdd(o.title, shot.elements, late); return true; };
-    let on = read(); const began = Date.now(); for (let until = began + 9000; !put.add && !put.sold && Date.now() < until && !stopped();) {
+    let on = read(), slow = false; const began = Date.now(); for (let until = began + 9000; !put.add && !put.sold && Date.now() < until && !stopped();) {
       // A page that is still empty has shown nothing yet, so its time has not begun.
-      if (blankPage(shot) && safe(shot) && Date.now() - began < 75_000) { until = Date.now() + 9000; this.set({ status: `Waiting for ${name}` }); await sleep(300); shot = await look(); on = read(); continue; }
+      if (blankPage(shot) && safe(shot) && Date.now() - began < 75_000) { slow = true; until = Date.now() + 9000; this.set({ status: `Waiting for ${name}` }); await sleep(300); shot = await look(); on = read(); continue; }
       if (on && Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
       late = Date.now() - until > -6500; await sleep(late ? 250 : 90); shot = await look(); on = read();
     }
+    // A page that came this slowly shows its button before the button does anything. Pressed twice it could add two, so it gets a moment instead.
+    if (slow && put.add && !stopped()) { await sleep(3000); shot = await look(); read(); }
     if (stopped()) return ''; const add = put.add; if (!add) return `**Opened “${title}” on ${name}**${said} ${put.sold ? 'It is sold out there.' : 'I don’t see a button for the cart. It may be sold out, or a size or color comes first.'}`;
     // From here on a second try could put it in twice, so whatever happens next is told and not repeated.
     if (hand) hand.left = `I had already pressed “Add to cart” for “${title}” on ${name}, so look at your cart. Nothing was ordered.`;
     const had = onBadge(shot.elements); await this.helper.call('click', { element: add.id, button: 'left', count: 1, restorePointer: true });
     const added = /\b(?:added to|now in) (?:your |the )?(?:shopping )?(?:cart|basket|bag)\b/i, told = /\b(?:view|go to|see) (?:your )?(?:shopping )?(?:cart|basket|bag)\b/i; let sure = false;
-    for (const from = Date.now(); Date.now() - from < 5000 && !stopped(); await sleep(90)) { shot = await look(); sure = safe(shot) && shot.elements.some((e) => added.test(e.name)); if (!sure && had !== null && safe(shot) && (onBadge(shot.elements) ?? 0) > had) { await sleep(250); shot = await look(); break; } if (sure || Date.now() - from > 1000 && safe(shot) && shot.elements.some((e) => told.test(e.name))) break; }
+    const wait = async () => { let moved = false;
+      for (const from = Date.now(); Date.now() - from < 5000 && !stopped(); await sleep(90)) { shot = await look(); sure = safe(shot) && shot.elements.some((e) => added.test(e.name)); if (!sure && had !== null && safe(shot) && (onBadge(shot.elements) ?? 0) > had) { moved = true; await sleep(250); shot = await look(); break; } if (sure || Date.now() - from > 1000 && safe(shot) && shot.elements.some((e) => told.test(e.name))) { moved = true; break; } }
+      return moved || sure; };
+    await wait();
     if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
     // The page of the product has its name too, so it counts only in the cart, or in the panel a shop slides in after "Added".
     for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); const way = !!find(shot, checkoutButton); there = safe(shot) && !emptyCart(shot.elements) && inBag(o.title, shot.elements) && (shot.window !== page ? way || cartOpen(shot.window, o.title) : sure && way && !w.store.cart); }

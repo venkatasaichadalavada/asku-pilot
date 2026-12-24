@@ -293,7 +293,8 @@ const body = /\b\d{2} ?mm (?:[\p{L}-]+ ){0,4}case\b/giu;
 export function alike(what: string, list: Offer[]): Offer[] {
   const bits = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.length > 3 ? w.replace(/s$/, '') : w), want = bits(what).filter((w) => !/^(?:a|an|the|for|with|of|in|and|to|my)$/.test(w));
   // "Mouse for laptop" is still a mouse, so only what stands before "for" has to be the thing.
-  return list.filter((o) => { const have = bits(o.title); return want.every((w) => have.includes(w)) && (o.title.replace(body, ' ').match(extra) ?? []).every((x) => x.toLowerCase() === 'for' ? want.every((w) => bits(o.title.split(/\bfor\b/i)[0]!).includes(w)) : want.includes(bits(x)[0]!)); });
+  // Shops write some of their spaces as ones that don't break.
+  return list.filter((o) => { const title = o.title.replace(/[\u00a0\u2007\u202f]/g, ' '), have = bits(title); return want.every((w) => have.includes(w)) && (title.replace(body, ' ').match(extra) ?? []).every((x) => x.toLowerCase() === 'for' ? want.every((w) => bits(title.split(/\bfor\b/i)[0]!).includes(w)) : want.includes(bits(x)[0]!)); });
 }
 
 /** The winner, and why in a few words. */
