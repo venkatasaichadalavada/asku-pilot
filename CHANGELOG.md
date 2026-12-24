@@ -3,7 +3,7 @@
 What is new and what was fixed in each version of Asku Pilot, newest first. The downloads on GitHub are always the newest
 version.
 
-## Next
+## 1.0.1, December 24, 2026
 
 ### New
 
@@ -16,11 +16,6 @@ version.
   unsaved work still gets its question. Windows itself is never closed.
 - **Scenes in a video are found faster on Windows.** "Go to where Thor is fighting" now looks through the video in one go,
   as on a Mac.
-
-## 1.0.1, December 24, 2026
-
-### New
-
 - **Usage**, a new page in Settings: roughly what your API key has cost today, in the last 7 days and this month, by model,
   with charts of cost and tasks for the last 14 days coloured by model, what was done for free on your computer, what the same
   work would cost on other models, and a task by task list with date, time, model and cost. They are estimates from list
