@@ -90,3 +90,4 @@ summary{width:max-content;max-width:100%;padding:8px 0;border-radius:6px;font-si
 .link{border-radius:4px}.entry>button{width:calc(100% + 16px);margin:0 -8px;padding:12px 8px;border-radius:10px}.entry>button:focus-visible{outline-offset:-2px}
 /* In a narrow window the time keeps its width and the days go to a line of their own. */
 .autorow{flex-wrap:wrap}#autotime{flex:none;min-width:118px}.days{flex:none}
+.meter{display:inline-block;width:120px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--ink2) 18%,transparent);overflow:hidden;vertical-align:middle}.meter i{display:block;height:100%;border-radius:3px;background:var(--lime)}.meter+.fine{margin:0 0 0 10px;min-width:2ch;display:inline-block;text-align:right}
