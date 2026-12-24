@@ -102,6 +102,7 @@ function start(): void {
   on('bar:close', () => { pilot.set({ mode: 'rest', reply: '' }); });
   on('bar:hide', hideBar);
   on('bar:mic', () => void toggleMic());
+  on('bar:route', () => pilot.record());
   on('bar:again', () => pilot.again());
   on('bar:stop', () => pilot.stop());
   on('bar:resume', () => pilot.resume());
