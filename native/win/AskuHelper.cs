@@ -1187,7 +1187,7 @@ namespace AskuPilot
             return path.Length > 0 ? Path.GetFileNameWithoutExtension(path) : "";
         }
 
-        static bool IsShell(IntPtr h)
+        public static bool IsShell(IntPtr h)
         {
             string c = Native.ClassOf(h);
             return c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd";
@@ -1818,7 +1818,8 @@ namespace AskuPilot
             HashSet<uint> excluded = p.Pids("excludePids");
             if (how == "restore" && last != IntPtr.Zero && Native.IsWindow(last) && Native.IsIconic(last)) { Apps.BringToFront(last); last = IntPtr.Zero; return; }
             IntPtr w = Apps.FrontWindow(excluded);
-            if (w == IntPtr.Zero) throw new HelperError("not_found", "There is no window in front.");
+            // With the desktop or the taskbar in front there is nothing to move. Moving those would spoil the whole screen.
+            if (w == IntPtr.Zero || Apps.IsShell(w)) throw new HelperError("not_found", "There is no window in front.");
             Apps.RequireAccess(w);
             if (how == "minimize") { last = w; Native.ShowWindowAsync(w, 6); return; }
             if (how == "maximize" || how == "full") { Native.ShowWindowAsync(w, 3); return; }
