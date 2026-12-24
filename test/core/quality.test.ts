@@ -35,3 +35,9 @@ test('which line of the list is pressed', () => {
   assert.equal(id(pickQuality(list, 240, 720)), 'missing'); assert.equal(id(pickQuality([el(1, 'menuitem', 'Stable Volume')], 'highest', null)), 'none');
   assert.equal(sizeName(2160), '2160p (4K)'); assert.equal(sizeName(0), 'Auto'); assert.equal(sizeName(720), '720p');
 });
+
+test('the gear is found when the browser calls it a pop-up button', () => {
+  const el = (id: number, role: string, name: string, y: number) => ({ id, role, name, value: '', rect: [1000 + id * 48, y, 48, 40] as [number, number, number, number], enabled: true });
+  const page = [el(1, 'checkbox', 'Subtitles/closed captions unavailable', 812), el(2, 'popup', 'Settings', 812), el(3, 'button', 'Theater mode (t)', 812), el(4, 'button', 'Full screen (f)', 812), el(5, 'button', 'Settings', 20)];
+  assert.equal(gear(page)?.id, 2);
+});

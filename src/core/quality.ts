@@ -46,14 +46,14 @@ const said = (e: Pick<El, 'name' | 'value'>) => `${e.name} ${e.value ?? ''}`.rep
 
 /** The player's own Settings button (the gear), not the site's or the browser's. */
 export function gear(elements: El[]): El | null {
-  const all = elements.filter((e) => e.role === 'button' && /^settings$/i.test(e.name.trim()));
+  const all = elements.filter((e) => /^(?:button|popup|menu\w*)$/.test(e.role) && /^settings$/i.test(e.name.trim()));
   // The player's gear sits in the row of player buttons, next to captions, theater mode or full screen.
   const near = (e: El) => elements.some((o) => o !== e && /subtitles|closed captions|theater mode|full ?screen|miniplayer|autoplay/i.test(o.name) && Math.abs(o.rect[1] - e.rect[1]) < 40);
   return all.find(near) ?? (all.length === 1 ? all[0]! : null);
 }
 /** The "Quality" line in the open settings menu, with what it is set to now. */
 export function qualityLine(elements: El[]): El | null {
-  return elements.find((e) => /^quality\b/i.test(e.name.trim()) && /menu|button|row|option|radio|text/i.test(e.role) && e.name.length < 60) ?? null;
+  return elements.find((e) => /^quality\b/i.test(e.name.trim()) && /menu|button|row|option|radio|text|popup|item|checkbox|cell/i.test(e.role) && e.name.length < 60) ?? null;
 }
 /** The height a line of the quality list stands for, null when it is no size, 0 for Auto. Paid lines are left out. */
 function lineSize(e: El): number | null {
@@ -67,7 +67,7 @@ export function current(line: El | null): number | null {
 }
 /** Which line of the open quality list to press for what they asked, or why not. */
 export function pickQuality(elements: El[], want: QualityWant, now: number | null): { press: El; size: number } | { problem: 'none' | 'top' | 'bottom' | 'missing'; sizes: number[] } {
-  const lines = elements.map((e) => ({ e, size: lineSize(e) })).filter((x): x is { e: El; size: number } => x.size !== null && /menu|radio|option|row|button|text/i.test(x.e.role));
+  const lines = elements.map((e) => ({ e, size: lineSize(e) })).filter((x): x is { e: El; size: number } => x.size !== null && /menu|radio|option|row|button|text|popup|item|checkbox|cell/i.test(x.e.role));
   const sizes = [...new Set(lines.filter((x) => x.size > 0).map((x) => x.size))].sort((a, b) => b - a);
   if (!sizes.length) return { problem: 'none', sizes };
   const at = (size: number) => lines.find((x) => x.size === size)!;

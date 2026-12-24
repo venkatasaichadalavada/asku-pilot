@@ -873,14 +873,14 @@ export class Pilot {
     const press = (e: { id: number }) => h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true });
     const end = (reply: string, ok = true) => { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: ok ? 'done' : 'failed', reply, steps: did.map((text) => ({ text, ms: 0 })), ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; };
     const until = async <T>(find: (s: Snapshot) => T | null, ms = 2500): Promise<T | null> => { for (const end = Date.now() + ms; Date.now() < end && !stopped(); await sleep(140)) { const got = find(await look()); if (got) return got; } return null; };
-    let shot = await look(); if (!/youtube/i.test(shot.window) || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
+    let shot = await look(); if (!/youtube/i.test(shot.window) || isBlockedApp(shot.app, this.store.settings.blockedApps)) { console.error('[quality] not a YouTube window:', shot.app, '|', shot.window); return false; }
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Opening the video’s settings' });
     try {
       let cog = gear(shot.elements);
       // The player hides its buttons until the pointer is over the film.
       // A page that was opened a moment ago is still loading: give it a few seconds before giving up.
       for (const until2 = Date.now() + 7000; !cog && Date.now() < until2 && !stopped(); ) { const film = shot.elements.find((e) => /video|player/i.test(e.role + ' ' + e.name) && e.rect[2] > 300 && e.rect[3] > 160); if (film) { await h.call('hover', { x: Math.round(film.rect[0] + film.rect[2] / 2), y: Math.round(film.rect[1] + film.rect[3] * 0.8) }).catch(() => {}); cog = await until((s) => gear(s.elements), 1200); } if (!cog) { await sleep(500); shot = await look(); cog = gear(shot.elements); } }
-      if (!cog) return false;
+      if (!cog) { console.error('[quality] no gear among', shot.elements.length, 'elements:', shot.elements.filter((e) => /settings|subtitles|theater|full ?screen|video|player/i.test(e.name)).map((e) => `${e.role}:${e.name.slice(0, 30)}@${e.rect.join(',')}`).slice(0, 14).join(' ; ')); return false; }
       await press(cog); did.push('Opened the video’s settings');
       let line = await until((s) => qualityLine(s.elements));
       // A second press closes the menu when the first one had opened it late.
@@ -1713,7 +1713,7 @@ export class Pilot {
         this.store.record({ id: randomUUID(), at: started, task: words, outcome: r.left ? 'failed' : 'done', reply, steps: [{ text: step, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply);
       }
     }
-    const sharper = seen || findRoute(this.store.settings.routes, words) ? null : qualityAsk(words); if (sharper !== null && await this.quality(words, sharper)) return;
+    const sharper = seen || findRoute(this.store.settings.routes, words) ? null : qualityAsk(words); if (/quality/i.test(words)) console.error("[quality] ask:", JSON.stringify(sharper), "seen:", !!seen); if (sharper !== null && await this.quality(words, sharper)) return;
     const device = seen || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
     if (device && await this.devices(words, device)) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
