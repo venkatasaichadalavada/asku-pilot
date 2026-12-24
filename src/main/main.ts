@@ -194,7 +194,7 @@ function start(): void {
   const toggleMic = async () => {
     if (pilot.state.listening) { change({ listen: false }); return pilot.mic(false); }
     const p = await helper.call('permissions').catch(() => null);
-    if (p?.speech !== 'granted') { const q = await helper.call('permissions', { request: 'speech' }, 70_000).catch(() => null); if (q?.speech !== 'granted') return pilot.set({ mode: 'problem', problem: { title: 'I can’t hear you yet', text: 'Allow the microphone and speech recognition for Asku Pilot in System Settings. Typing always works.', page: 'Voice' } }); }
+    if (p?.speech !== 'granted') { const q = await helper.call('permissions', { request: 'speech' }, 70_000).catch(() => null); if (q?.speech !== 'granted') return pilot.set({ mode: 'problem', problem: { title: 'I can’t hear you yet', text: isMac ? 'Allow the microphone and speech recognition for Asku Pilot in System Settings. Typing always works.' : 'Check that a microphone is connected and allowed in Windows Settings, under Privacy and security, Microphone. Typing always works.', page: 'Voice' } }); }
     change({ listen: true }); pilot.mic(true);
   };
   /** Turned on once, the microphone stays on until the person turns it off, also after a restart. */

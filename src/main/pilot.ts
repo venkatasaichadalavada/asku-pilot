@@ -7,7 +7,7 @@ import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
 import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/write.ts';
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
-import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
+import { maybeApp, instant, sameApp, settingsPage, type Quick } from '../core/instant.ts';
 import { promptAsk } from '../core/prompts.ts';
 import { connected, noticesAsk, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, winAsksKey, winButton, winDeviceNames, winDeviceRow, winLineButton, winMore, winNetworkRow, winOnPage, winOutputBox, winOutputOpener, winOutputPick, winOutputs, winPane, winSwitch, type DeviceAsk } from '../core/devices.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
@@ -554,7 +554,8 @@ export class Pilot {
     try {
       for (const [i, q] of steps.entries()) {
         const next = steps[i + 1], keyboard = next?.do === 'keys' || next?.do === 'type' || next?.do === 'window';
-        if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
+        // Opening a shortcut on Windows starts a second window of an app that is already open. The helper brings the open one forward.
+        if (q.do === 'app') { const at = this.installed.path(q.name); if (keyboard || !at || !isMac) await pc.openApp(q.name); else { const problem = await shell.openPath(at); if (problem) throw new Error(problem); } }
         else if (q.do === 'folder') await pc.openApp(q.name);
         else if (q.do === 'file') {
           const it = await findFile(q, { downloads: app.getPath('downloads'), desktop: app.getPath('desktop'), documents: app.getPath('documents') }); if (!it || this.starting?.stopped) return false;
@@ -695,9 +696,9 @@ export class Pilot {
       const mine = s.instructions; if (!kind || against(mine, inApp.app) || isBlockedApp(inApp.app, s.blockedApps)) return false;
       this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Opening ${inApp.app}` });
       try {
-        const { app: name } = await this.helper.call<{ app: string }>('open_app', { name: inApp.app }); let asked = false;
+        const name = await this.openNamed(inApp.app); let asked = false;
         for (const from = Date.now(); Date.now() - from < 9000 && !this.starting?.stopped; await sleep(120)) {
-          const now = await see(); if (!now || now.app !== name) continue; if (emptyPage(now)) { shot = now; break; }
+          const now = await see(); if (!now || !sameApp(now.app, name)) continue; if (emptyPage(now)) { shot = now; break; }
           // A start page, or a text that is already there: a new one, once the app can take the key.
           if (!asked && Date.now() - from > (now.elements.length > 14 ? 250 : 1200)) { asked = true; await this.helper.call('key', { keys: isMac ? 'cmd+n' : 'ctrl+n', pid: now.pid, own: process.pid }); }
         }
@@ -1117,7 +1118,7 @@ export class Pilot {
           shot = await look(true, 1920); if (shot.image) { const c = await cut((js) => this.overlay.webContents.executeJavaScript(js) as Promise<unknown>, shot.image, w.rect, shot.display, 0, 1000); if (!empty(c)) image = { jpeg: c.jpeg, w: c.w, h: c.h }; }
         } else image = (shot = await look(true)).image;
         check(); if (isBlockedApp(shot.app, s.blockedApps)) return finish(`**I don’t look at ${shot.app}.**`, 'failed');
-        if (!image) return finish('**I can’t see the picture.** Asku Pilot needs Screen Recording in System Settings.', 'failed');
+        if (!image) return finish(isMac ? '**I can’t see the picture.** Asku Pilot needs Screen Recording in System Settings.' : '**I can’t see the picture.** Windows gave me no picture of this window. Some apps don’t let theirs be read.', 'failed');
         if (who.provider === 'local' && !this.engine.awake(who.model)) this.set({ status: 'Waking up' });
         asked = true; const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(90_000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true })); late.catch(() => {});
         const r = await Promise.race([late, this.connect(who).then((it) => { if (!stopped()) this.set({ status: 'Naming the product' }); return it.complete({ system: seenSystem, tools: [], turns: [{ role: 'user', text: seenQuestion(camera ? { ...q, from: 'camera' } : q), image }], signal, max: who.provider === 'local' ? 48 : 2000 }); })]);
@@ -1165,7 +1166,8 @@ export class Pilot {
     } catch (e) {
       const why = e instanceof Error ? e.message : ''; if (stopped()) return finish('Stopped.', 'stopped');
       if (e instanceof ProviderProblem) return finish(`**I couldn’t look at the product.** ${e.message}`, 'failed');
-      if (e instanceof HelperProblem && e.code === 'permission') return finish('**I can’t see your screen yet.** Turn on Asku Pilot in System Settings, under Screen Recording and Accessibility.', 'failed');
+      // On Windows the helper says what stands in the way: a window that runs as administrator, or a screen that takes no input.
+      if (e instanceof HelperProblem && e.code === 'permission') return finish(isMac ? '**I can’t see your screen yet.** Turn on Asku Pilot in System Settings, under Screen Recording and Accessibility.' : `**Windows doesn’t let me work here.** ${e.message}`, 'failed');
       return finish(why === 'robot' ? '**Google wants to know that you are not a robot.** That part is yours. Do it on the page, then ask me again.' : why === 'consent' ? '**Google asks about its cookies first.** Choose what you want on the page, then ask me again.' : why === 'blocked' ? '**Your browser is on your list of blocked apps, so I stopped.**' : why === 'nothing' ? '**Google’s results didn’t come up.** Check the internet and ask me again.' : '**I couldn’t find the product.** Please ask me again.', 'failed');
     }
   }
@@ -1712,7 +1714,7 @@ export class Pilot {
     try { await this.helper.call('teach', { on: true, own: process.pid, blocked: hiddenApps(s.blockedApps) }); }
     catch (e) {
       clearTimeout(t.timer); clearInterval(t.says); this.teach = null;
-      if (e instanceof HelperProblem && e.code === 'permission') return this.set({ mode: 'problem', problem: { title: 'I can’t watch yet', text: 'Turn on Asku Pilot in System Settings, under Accessibility. Press the button, then Allow.', page: 'allow:control' } });
+      if (e instanceof HelperProblem && e.code === 'permission') return isMac ? this.set({ mode: 'problem', problem: { title: 'I can’t watch yet', text: 'Turn on Asku Pilot in System Settings, under Accessibility. Press the button, then Allow.', page: 'allow:control' } }) : this.tell(`**I can’t watch here.** ${e.message}`);
       return this.tell('**I can’t watch right now.** Please try again.');
     }
     // Their keys belong to their own app from here on, not to the bar.
@@ -1843,7 +1845,7 @@ export class Pilot {
     if (q.do !== 'app' && q.do !== 'url' && q.do !== 'folder') return;
     const site = q.do === 'url' ? siteInFront({ app: 'Safari', window: `${/^https?:/.test(q.url) ? new URL(q.url).hostname : ''}/` }) : null, sought = q.do === 'url' && /^https?:/.test(q.url) ? searched(q.url).toLowerCase() : '', sheet = q.do === 'app' && /\bexcel\b/i.test(q.name); let asked = false;
     for (const from = Date.now(); Date.now() - from < (sheet ? 9000 : 4000) && !over(); await sleep(120)) {
-      const now = await this.inFront(), there = q.do === 'app' ? now.app.trim().toLowerCase() === q.name.toLowerCase() : q.do === 'url' && site ? siteInFront(now) === site && now.window.toLowerCase().includes(sought) : Date.now() - from > 800;
+      const now = await this.inFront(), there = q.do === 'app' ? sameApp(now.app, q.name) : q.do === 'url' && site ? siteInFront(now) === site && now.window.toLowerCase().includes(sought) : Date.now() - from > 800;
       if (!there) continue; if (!sheet) { await sleep(300); return; }
       // Excel begins with a page of templates. A new book, once it can take the key, as a person would.
       const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null); if (!shot || shot.elements.some((e) => e.role === 'cell')) return;
@@ -2084,7 +2086,7 @@ export class Pilot {
       if (now.hands && !stopped()) return finish('**You took over, so I stopped looking.**', 'stopped');
       if (stopped()) return finish('Stopped.', 'stopped');
       if (e instanceof ProviderProblem) return finish(`**I couldn’t look through the video.** ${e.message}`, 'failed');
-      return finish(why === 'gone' ? '**The video is no longer in front, so I stopped looking.**' : why === 'blind' ? '**I can’t see the picture of this video.** Some films don’t let their picture be read, and Asku Pilot needs Screen Recording in System Settings.' : why === 'stuck' ? '**The video doesn’t move when I skip in it.** An ad may be playing. Ask me again in a moment.' : '**I couldn’t look through the video.** Please ask me again.', 'failed');
+      return finish(why === 'gone' ? '**The video is no longer in front, so I stopped looking.**' : why === 'blind' ? (isMac ? '**I can’t see the picture of this video.** Some films don’t let their picture be read, and Asku Pilot needs Screen Recording in System Settings.' : '**I can’t see the picture of this video.** Some films don’t let their picture be read.') : why === 'stuck' ? '**The video doesn’t move when I skip in it.** An ad may be playing. Ask me again in a moment.' : '**I couldn’t look through the video.** Please ask me again.', 'failed');
     } finally { this.looking = null; this.place = 0; this.takeKeyboardBack(); }
   }
   /** A key comes first. A model on this computer takes short tasks only if the person chose that. */
@@ -2175,7 +2177,7 @@ export class Pilot {
       openApp: async (name) => {
         this.place = 0;
         const folder = ({ downloads: 'downloads', documents: 'documents', desktop: 'desktop', pictures: 'pictures', music: 'music', videos: 'videos', movies: 'videos' } as const)[name.toLowerCase().replace(/^my | folder$/g, '')];
-        if (!folder) return (await h.call<{ app: string }>('open_app', { name })).app;
+        if (!folder) return this.openNamed(name);
         const problem = await shell.openPath(app.getPath(folder));
         if (problem) throw new Error(problem);
         // Its window is there once the title has the folder's name.
@@ -2194,6 +2196,15 @@ export class Pilot {
     };
   }
 
+  /** Opens an app through the helper. Office on Windows is listed as "Word" and "Excel", without the "Microsoft" that people and models say. */
+  private async openNamed(name: string): Promise<string> {
+    const open = async (n: string) => (await this.helper.call<{ app: string }>('open_app', { name: n })).app;
+    try { return await open(name); } catch (e) {
+      const short = name.replace(/^(?:microsoft|ms) (?=\S)/i, '');
+      if (isMac || short === name || !(e instanceof HelperProblem) || e.code !== 'not_found') throw e;
+      return open(short);
+    }
+  }
   /** The app that was looked at last. Text goes there or nowhere. */
   private there(): { pid?: number; own: number } { return { ...(this.place ? { pid: this.place } : {}), own: process.pid }; }
   /** Another window is in front. If they went there themselves, he waits until they hand the screen back. */
