@@ -69,9 +69,14 @@ export interface Row { name: ScreenElement; status: string }
 const general = /^(?:earphones?|ear ?buds?|buds?|headphones?|headsets?|ear ?pods?|speakers?)$/;
 /** The line of a device: by the name that was said, else the first thing for the ears. Connected ones come first. */
 export function deviceRow(elements: ScreenElement[], name: string, _o: { status?: boolean } = {}): Row | null {
-  const texts = elements.filter((e) => e.role === 'text' && said(e)), want = low(name).replace(/^(?:my|the) /, ''), words = want.split(' ').filter((w) => w.length > 1 && !general.test(w) && !/^(?:device|one|it|that|this)$/.test(w));
+  const texts = elements.filter((e) => e.role === 'text' && said(e));
   const state = (e: ScreenElement) => { const s = texts.find((x) => x !== e && Math.abs(x.rect[0] - e.rect[0]) < 12 && x.rect[1] > e.rect[1] && x.rect[1] - e.rect[1] < 34 && /^(?:not connected|connected|connecting)/i.test(said(x))); return s ? said(s) : ''; };
   const rows = texts.map((e) => ({ name: e, status: state(e) })).filter((r) => r.status && !/^(?:not connected|connected\b|connecting)/i.test(said(r.name)));
+  return choose(rows, name);
+}
+/** Which of these lines was meant. Null when none fits, or when two fit equally well and he has to ask. */
+function choose(rows: Row[], name: string): Row | null {
+  const want = low(name).replace(/^(?:my|the) /, ''), words = want.split(' ').filter((w) => w.length > 1 && !general.test(w) && !/^(?:device|one|it|that|this)$/.test(w));
   const first = (list: Row[]) => [...list].sort((a, b) => Number(/^connected/i.test(b.status)) - Number(/^connected/i.test(a.status)))[0] ?? null;
   // A name heard by ear is rarely exact: "Venkat size magic mouse" is "Venkat sai's Magic Mouse". Most of its words must be there, and one that is no owner's name.
   if (words.length) {
@@ -109,6 +114,106 @@ export function outputRow(elements: ScreenElement[], name: string): ScreenElemen
   const words = want.split(' ').filter((w) => w.length > 1 && !general.test(w));
   const hit = lines.find((l) => words.length > 0 && words.every((w) => low(said(l.name)).includes(w))) ?? (!words.length ? lines.find((l) => /bluetooth/i.test(l.kind) && /head|ear|pod|bud|beats/i.test(said(l.name))) ?? lines.find((l) => /bluetooth/i.test(l.kind)) : undefined);
   return hit?.name ?? null;
+}
+
+// ---- Windows. The same requests, in the Settings app as UI Automation gives it. Windows 10 and Windows 11 lay their
+// pages out differently, so everything is found by what it is and what it is called, never by where it stands.
+// There the words of a control are its name, and a switch is a button whose value is "on" or "off".
+
+/** Pages of Settings on Windows. `devices` is the whole list of Bluetooth devices on both, `networks` the list of Wi-Fi networks in reach. */
+export const winPane = { bluetooth: 'ms-settings:bluetooth', devices: 'ms-settings:connecteddevices', wifi: 'ms-settings:network-wifi', sound: 'ms-settings:sound', networks: 'ms-availablenetworks:' } as const;
+
+const label = (e: ScreenElement) => (e.name || e.value || '').trim();
+const toggles = (e: ScreenElement) => /^(?:button|checkbox)$/.test(e.role) && /^(?:on|off)$/i.test(e.value);
+/** The switch for Wi-Fi or Bluetooth: the one that is called so, not "Use random hardware addresses" beside it. */
+export function winSwitch(elements: ScreenElement[], what: 'wifi' | 'bluetooth'): ScreenElement | undefined {
+  const all = elements.filter(toggles), is = what === 'wifi' ? /^wi-?fi$/i : /^bluetooth$/i, has = what === 'wifi' ? /\bwi-?fi\b/i : /\bbluetooth\b/i, other = /random|hardware|hotspot|discover|notif|swift|pair|metered|download|show /i;
+  const texts = elements.filter((e) => e.role === 'text');
+  return all.find((e) => is.test(e.name.trim()))
+    ?? all.filter((e) => has.test(e.name) && !other.test(e.name)).sort((a, b) => a.rect[1] - b.rect[1])[0]
+    // A switch with no name of its own, on the line that says it.
+    ?? all.find((e) => !e.name.trim() && texts.some((t) => is.test(label(t)) && Math.abs(t.rect[1] + t.rect[3] / 2 - e.rect[1] - e.rect[3] / 2) < 24));
+}
+/** Whether Settings shows this page by now. The list of pages on the left names them all, so only a heading or the page's own controls count. */
+export function winOnPage(elements: ScreenElement[], page: 'bluetooth' | 'wifi' | 'sound'): boolean {
+  const heads = elements.filter((e) => e.role === 'text').map(label);
+  if (page === 'sound') return heads.some((t) => /^(?:sound|output|choose where to play sound|choose your output device)$/i.test(t)) || elements.some((e) => /^(?:popup|radio|slider)$/.test(e.role) && /\b(?:output|volume)\b/i.test(e.name));
+  return !!winSwitch(elements, page) || heads.some((t) => (page === 'wifi' ? /^wi-?fi$/i : /^bluetooth(?: & (?:other )?devices)?$/i).test(t));
+}
+
+const state = '(?:not connected|connected|paired|connecting|disconnecting)';
+/** Every Bluetooth device on the page with what it says about itself. A line may say both at once ("Maya's Buds, Connected voice, music"), or the name stands above its state. */
+export function winDevices(elements: ScreenElement[]): Row[] {
+  const rows: Row[] = [], starts = new RegExp(`^${state}\\b`, 'i'), both = new RegExp(`^(.{2,60}?)[\\s,;:.·|-]+(${state}\\b.*)$`, 'i');
+  for (const e of elements) {
+    const t = label(e); if (!t || t.length > 110 || toggles(e) || /^(?:textfield|textarea|password|slider|tab|menuitem|menu|link)$/.test(e.role) || starts.test(t)) continue;
+    const m = both.exec(t), name = m?.[1]!.trim() ?? '';
+    // A sentence is not a device: "Your phone stays connected".
+    if (!m || name.split(' ').length > 6 || /\b(?:is|are|be|stay|stays|when|while|get|gets|not|to|and|or|if|once)$/i.test(name)) continue;
+    rows.push({ name: { ...e, name, value: '' }, status: m[2]!.trim() });
+  }
+  const texts = elements.filter((e) => e.role === 'text' && label(e));
+  for (const e of texts) {
+    const t = label(e); if (t.length > 60 || starts.test(t) || both.test(t)) continue;
+    const s = texts.find((x) => x !== e && Math.abs(x.rect[0] - e.rect[0]) < 16 && x.rect[1] > e.rect[1] && x.rect[1] - e.rect[1] < 48 && starts.test(label(x)));
+    // The same device once only, when its line and the words inside it are both listed.
+    if (s && !rows.some((r) => low(said(r.name)) === low(t) && Math.abs(r.name.rect[1] - e.rect[1]) < 60)) rows.push({ name: e, status: label(s) });
+  }
+  return rows.sort((a, b) => a.name.rect[1] - b.name.rect[1] || a.name.rect[0] - b.name.rect[0]);
+}
+/** The device that is meant, chosen the way it is on a Mac. "Paired" is known to the computer, and not connected. */
+export const winDeviceRow = (elements: ScreenElement[], name: string): Row | null => choose(winDevices(elements), name);
+export const winDeviceNames = (elements: ScreenElement[]): string[] => winDevices(elements).map((r) => said(r.name));
+
+/** The device a button belongs to: the nearest line at or above it, and of several side by side the one it stands under. */
+function owner(rows: Row[], b: ScreenElement): Row | null {
+  const y = b.rect[1] + b.rect[3] / 2, x = b.rect[0] + b.rect[2] / 2, above = rows.filter((r) => r.name.rect[1] - 14 <= y && y - r.name.rect[1] < 220); if (!above.length) return null;
+  const line = Math.max(...above.map((r) => r.name.rect[1])), mid = (r: Row) => r.name.rect[0] + r.name.rect[2] / 2;
+  return above.filter((r) => line - r.name.rect[1] < 20).sort((a, c) => Math.abs(mid(a) - x) - Math.abs(mid(c) - x))[0] ?? null;
+}
+/** Connect or Disconnect for this device: on its line, under it once the line is open, or in the list that "More options" opened. */
+export function winLineButton(elements: ScreenElement[], row: Row, what: 'connect' | 'disconnect'): ScreenElement | undefined {
+  const all = elements.filter((e) => /^(?:button|menuitem|link)$/.test(e.role) && low(e.name) === what && e.enabled), rows = winDevices(elements);
+  // A list that is open belongs to the line it was opened from.
+  return all.find((e) => e.role === 'menuitem') ?? all.find((e) => owner(rows, e)?.name.id === row.name.id);
+}
+/** The "More options" button of this device, where Windows 11 keeps Connect and Disconnect. */
+export function winMore(elements: ScreenElement[], row: Row): ScreenElement | undefined {
+  const rows = winDevices(elements);
+  return elements.find((e) => e.role === 'button' && /^more(?: options)?\b|\bmore options\b/i.test(e.name) && owner(rows, e)?.name.id === row.name.id);
+}
+
+/** A Wi-Fi network in the list of those in reach. Its line says more than its name: "Home 5G, Secured". */
+export function winNetworkRow(elements: ScreenElement[], name: string): ScreenElement | null {
+  const want = low(name).split(' ').filter((w) => w.length > 1), rank = ['row', 'button', 'other', 'text'];
+  const hit = elements.filter((e) => rank.includes(e.role) && !toggles(e) && label(e) && label(e).length < 90).map((e) => ({ e, own: low(label(e).split(/[,\n]/)[0]!) }))
+    .filter((x) => want.length > 0 && want.every((w) => x.own.includes(w))).sort((a, b) => a.own.length - b.own.length || rank.indexOf(a.e.role) - rank.indexOf(b.e.role));
+  return hit[0]?.e ?? null;
+}
+/** A button anywhere in view with exactly this name, such as the Connect that shows once a network is chosen. */
+export const winButton = (elements: ScreenElement[], name: string): ScreenElement | undefined => elements.find((e) => e.role === 'button' && low(e.name) === name && e.enabled);
+/** A box that asks for the network's password. */
+export const winAsksKey = (elements: ScreenElement[]): boolean => elements.some((e) => e.role === 'password' || /^(?:textfield|textarea)$/.test(e.role) && /security key|password|passphrase|\bpin\b/i.test(e.name));
+
+/** Where the list of microphones begins on the Sound page: nothing from there on is a place for sound to go. */
+const inputFrom = (elements: ScreenElement[]) => Math.min(Infinity, ...elements.filter((e) => e.role === 'text' && /^input$/i.test(label(e))).map((e) => e.rect[1]));
+/** Windows 11 lists the places sound can go as round buttons under "Choose where to play sound". */
+export const winOutputs = (elements: ScreenElement[]): ScreenElement[] => { const end = inputFrom(elements); return elements.filter((e) => e.role === 'radio' && e.name.trim() && e.rect[1] < end); };
+/** Windows 10 has one box for it, "Choose your output device". */
+export function winOutputBox(elements: ScreenElement[]): ScreenElement | undefined {
+  const end = inputFrom(elements), all = elements.filter((e) => e.role === 'popup' && e.rect[1] < end).sort((a, b) => a.rect[1] - b.rect[1]);
+  return all.find((e) => /output/i.test(e.name)) ?? all.find((e) => !/input|microphone|volume|format|spatial/i.test(e.name));
+}
+/** The line that opens the list on Windows 11 when it is folded away. */
+export const winOutputOpener = (elements: ScreenElement[]): ScreenElement | undefined => elements.find((e) => e.role === 'button' && /choose where to play sound/i.test(e.name));
+/** Which of these is meant: by the name that was said, the computer's own speakers, or the first thing for the ears. Null when none fits or two do. */
+export function winOutputPick(list: ScreenElement[], name: string): ScreenElement | null {
+  const want = low(name).replace(/^(?:my|the) /, ''), own = /\b(?:pc|laptop|computer|built|speakers?)\b/.test(want) && !/jbl|bose|sony|sound ?bar/.test(want), ears = /head|ear|pod|bud|beats/i;
+  const mic = /hands-?free|microphone/i, all = list.filter((e) => !mic.test(e.name)), one = (l: ScreenElement[]) => (l.length === 1 ? l[0]! : null);
+  if (own) return one(all.filter((e) => /speaker/i.test(e.name) && !ears.test(e.name) && !/bluetooth|usb|hdmi|jbl|bose|sony/i.test(e.name))) ?? one(all.filter((e) => /speaker/i.test(e.name) && !ears.test(e.name)));
+  const words = want.split(' ').filter((w) => w.length > 1 && !general.test(w));
+  if (words.length) return one(all.filter((e) => words.every((w) => low(e.name).includes(w)))) ?? one(all.filter((e) => words.every((w) => low(e.name).includes(w)) && sounding.test(want) && ears.test(e.name)));
+  return general.test(want) || sounding.test(want) ? one(all.filter((e) => ears.test(e.name))) : null;
 }
 
 /** "Clear all my notifications", "dismiss the notifications". */
