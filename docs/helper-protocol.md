@@ -51,6 +51,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | (snapshot) `hideApps` | `string[]` | apps whose name contains one of these words are left out of the picture |
 | `wake` | | `{}` asks the app in front to get its list of controls ready, so the first look is not empty (macOS browsers) |
 | `watch` | `{on}` | `{}` keeps a live view of the screen while a task runs, so `snapshot` has its picture at once. The event `watch_ended` says that the person ended it from the macOS menu bar (macOS) |
+| `teach` | `{on, own?, blocked?}` `own` is the app's own pid, `blocked` a list of words in app names | `{on}` while on, what the person does themselves is sent as `shown` events. Turning it off waits until what the last box held has been sent. Turns itself off after six minutes |
 | `shortcut` | `{keys, quit}` such as `Control+Space` and `Alt+Space`, or empty to stop | `{on}` takes these keys before other apps see them and sends the event `shortcut` with `what` as `open` or `quit` (macOS) |
 | `speech_next` | | `{}` the app has used the words so far; the next ones start a new phrase |
 | `speech_stop` | | `{}` |
@@ -100,6 +101,7 @@ the picture in pixels, `quality` its JPEG quality from 0 to 1, `limit` the most 
 | `user_input` | `{kind: "mouse" \| "click" \| "key", x, y}` | The person moved the mouse at least 24 units within 250 ms, clicked, scrolled (also `click`) or pressed a key other than Escape or a bare modifier. At most one of each kind every 200 ms |
 | `escape` | | The person pressed Escape (their own key press, not ours) |
 | `front` | `{app, pid}` | Another app came to the front |
+| `shown` | `{kind, app, window?, …}` | Only while `teach` is on, and never for the app's own window or an app in `blocked`. `click`: `{role, name, secure, right, double}` of the control under the pointer. `typed`: `{role, name, text, secure}` what a box holds when the person leaves it (next click, Return, Tab, a shortcut, another app); `text` is empty for a password box, for a box that can't be read and for more than 2000 letters. `key`: `{keys}` a shortcut, Return, Tab, Escape or an arrow outside typing, never a letter. `app`: another app in front. `url`: `{url}` the page a browser shows, when it changes. `scroll`: `{dy}` -1 up or 1 down, once a second at most |
 | `speech` | `{text, final}` | Words heard so far; `final` when a phrase is complete |
 | `speech_level` | `{level}` 0 to 1 | About ten times a second while listening |
 | `speech_error` | `{code, message}` | Listening stopped because of a problem |

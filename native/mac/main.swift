@@ -195,6 +195,7 @@ final class Front {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             Front.shared.note(app)
             Out.event("front", ["app": app.localizedName ?? "", "pid": Int(app.processIdentifier)])
+            Teach.shared.front(app)
         }
         if let app = NSWorkspace.shared.frontmostApplication { note(app) }
     }
@@ -957,6 +958,7 @@ final class Watch {
     private func saw(_ type: CGEventType, _ event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { if let tap { CGEvent.tapEnable(tap: tap, enable: true) }; return }
         guard event.getIntegerValueField(.eventSourceUserData) != ownMark else { return }
+        Teach.shared.saw(type, event)
         switch type {
         case .keyDown:
             if event.getIntegerValueField(.keyboardEventKeycode) == 53 { Out.event("escape") } else { send("key", event.location) }
@@ -974,6 +976,175 @@ final class Watch {
         lastSent[kind] = now
         Film.taken = true; Film.stopped = true   // whoever uses their mouse or keys ends it at once
         Out.event("user_input", ["kind": kind, "x": Int(at.x), "y": Int(at.y)])
+    }
+}
+
+// MARK: - Watching the person do a task once
+
+/// While this is on, what the person does themselves is told to the app as `shown` events: the control under each click,
+/// what a box holds when they leave it, shortcuts, the app in front and the page a browser is on. Keys are never told one
+/// by one, a password box is never read, and nothing is kept here. It turns itself off after six minutes.
+final class Teach: @unchecked Sendable {
+    static let shared = Teach()
+    private struct Box { let ax: AXUIElement, role: String, name: String, secure: Bool, app: String, window: String; var value: String }
+    private let queue = DispatchQueue(label: "asku.teach"), lock = NSLock()
+    private var on = false, own: pid_t = 0, blocked: [String] = [], reading = false, lastScroll = Date.distantPast
+    // From here on, only touched on `queue`.
+    private var box: Box?, dirty = false, round = 0, lastURL = ""
+
+    private var state: (on: Bool, own: pid_t, blocked: [String]) { lock.lock(); defer { lock.unlock() }; return (on, own, blocked) }
+
+    /// Waits for its turn, so what the last box held is told before the app hears that the watching has ended.
+    func set(_ yes: Bool, own pid: Int, blocked names: [String]) {
+        queue.sync {
+            if !yes { self.flush() }
+            self.lock.lock(); self.on = yes; self.own = pid_t(pid); self.blocked = names.map { $0.lowercased() }.filter { !$0.isEmpty }; self.lock.unlock()
+            self.box = nil; self.dirty = false; self.lastURL = ""; self.round += 1
+            guard yes else { return }
+            // Where they begin: the app that was in front, and the page if it is a browser.
+            if let app = try? Front.shared.current(), app.processIdentifier != pid_t(pid) { self.tell("app", ["app": app.localizedName ?? ""]); self.address(app) }
+            let mine = self.round
+            self.queue.asyncAfter(deadline: .now() + 360) { if self.round == mine, self.state.on { self.flush(); self.lock.lock(); self.on = false; self.lock.unlock() } }
+        }
+    }
+
+    /// Called from the event tap, which only listens. Nothing here may take long, so the looking happens on `queue`.
+    func saw(_ type: CGEventType, _ event: CGEvent) {
+        guard state.on else { return }
+        switch type {
+        case .leftMouseDown, .rightMouseDown:
+            let at = event.location, right = type == .rightMouseDown, count = Int(event.getIntegerValueField(.mouseEventClickState))
+            queue.async { self.flush(); self.click(at, right: right, count: count) }
+        case .scrollWheel:
+            let now = Date(), dy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            lock.lock(); let soon = now.timeIntervalSince(lastScroll) < 1; if !soon { lastScroll = now }; lock.unlock()
+            if !soon, dy != 0 { queue.async { self.tell("scroll", ["dy": dy > 0 ? -1 : 1]) } }
+        case .keyDown:
+            guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
+            key(CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode)), event.flags)
+        default: break
+        }
+    }
+    func front(_ app: NSRunningApplication) {
+        guard state.on else { return }
+        let name = app.localizedName ?? "", pid = app.processIdentifier
+        queue.async { self.flush(); if pid != self.state.own { self.tell("app", ["app": name]); self.later { self.address() } } }
+    }
+
+    private static let names: [CGKeyCode: String] = {
+        var n: [CGKeyCode: String] = [:]
+        for (name, code) in Hands.codes where name != "enter" && name != "esc" { n[code] = name }
+        return n
+    }()
+    private func key(_ code: CGKeyCode, _ flags: CGEventFlags) {
+        let cmd = flags.contains(.maskCommand), ctrl = flags.contains(.maskControl)
+        // Letters, digits and signs are words. They are never told: what the box holds afterwards is.
+        guard let name = Teach.names[code] else { if !cmd, !ctrl { typing() }; return }
+        let letter = name.count == 1 || name == "space" || name == "backspace" || name == "delete"
+        if !cmd, !ctrl, letter { return typing() }
+        if cmd, !ctrl, name == "v" { return typing() }   // pasted words are read from the box like typed ones
+        let moves = ["left", "right", "up", "down", "home", "end"].contains(name) && !cmd && !ctrl
+        var keys = cmd ? "cmd+" : ""
+        if ctrl { keys += "ctrl+" }; if flags.contains(.maskAlternate) { keys += "alt+" }; if flags.contains(.maskShift), cmd || ctrl || !letter { keys += "shift+" }
+        keys += name
+        queue.async {
+            if moves, self.dirty { return }   // moving about inside the words they are typing
+            self.flush(); self.tell("key", ["keys": keys])
+            if name == "return" { self.later { self.address() } }
+        }
+    }
+    private func typing() {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == state.own { return }   // words for Asku himself
+        queue.async { self.dirty = true; if self.box == nil { self.read() } }
+        lock.lock(); let busy = reading; reading = true; lock.unlock()
+        if !busy { queue.asyncAfter(deadline: .now() + 0.08) { self.lock.lock(); self.reading = false; self.lock.unlock(); if self.dirty { self.read() } } }
+    }
+    private func later(_ work: @escaping () -> Void) { let mine = round; queue.asyncAfter(deadline: .now() + 1.5) { if self.round == mine, self.state.on { work() } } }
+
+    private static func label(_ ax: AXUIElement) -> String {
+        let own = [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXHelpAttribute].map { ax.string($0).trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+        if let own { return String(own.prefix(120)) }
+        guard let l = ax.element(kAXTitleUIElementAttribute) else { return "" }
+        return String((l.string(kAXValueAttribute).isEmpty ? l.string(kAXTitleAttribute) : l.string(kAXValueAttribute)).prefix(120))
+    }
+    private static func window(of ax: AXUIElement) -> String { ax.element(kAXWindowAttribute)?.string(kAXTitleAttribute) ?? "" }
+    /// What a box holds. A terminal's whole page and the like are not words somebody typed.
+    private static func held(_ ax: AXUIElement) -> String { let v = Tree.text(ax.value(kAXValueAttribute)); return v.count > 2000 ? "" : v }
+
+    /// The box the keyboard is in, and what it holds now.
+    private func read() {
+        guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != state.own else { return }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(axApp, 0.3)
+        guard let f = axApp.element(kAXFocusedUIElementAttribute) else { return }
+        if let b = box, CFEqual(b.ax, f) { if !b.secure { let v = Teach.held(f); if !v.isEmpty { box?.value = v } }; return }
+        if box != nil { flush(); dirty = true }   // the keyboard moved on without a click or a Tab
+        AXUIElementSetMessagingTimeout(f, 0.3)
+        let secure = f.string(kAXSubroleAttribute) == "AXSecureTextField", role = secure ? "password" : Tree.roles[f.string(kAXRoleAttribute)] ?? "other"
+        // Only a box for words is read. Keys pressed anywhere else are told as "typed", without what.
+        let words = role == "textfield" || role == "textarea"
+        box = Box(ax: f, role: role, name: Teach.label(f), secure: secure, app: app.localizedName ?? "", window: Teach.window(of: f), value: words ? Teach.held(f) : "")
+    }
+    /// Tells what the box held when they left it. One more look first: a Return may have emptied it, and then the last look counts.
+    private func flush() {
+        guard dirty else { box = nil; return }
+        dirty = false
+        guard var b = box else { return tell("typed", ["role": "other", "name": "", "text": "", "secure": false]) }
+        box = nil
+        if !b.secure, b.role == "textfield" || b.role == "textarea" { let now = Teach.held(b.ax); if !now.isEmpty { b.value = now } }
+        tell("typed", ["role": b.role, "name": b.name, "text": b.secure ? "" : b.value, "secure": b.secure, "app": b.app, "window": b.window])
+    }
+
+    private func click(_ at: CGPoint, right: Bool, count: Int) {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.4)
+        var out: AXUIElement?, pid: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(system, Float(at.x), Float(at.y), &out) == .success, let hit = out else { return tell("click", ["role": "other", "name": "", "right": right, "double": count > 1]) }
+        AXUIElementGetPid(hit, &pid)
+        guard pid != state.own else { return }
+        let app = NSRunningApplication(processIdentifier: pid), what = server.eyes.at(Double(at.x), Double(at.y))
+        tell("click", ["role": what["role"] as? String ?? "other", "name": what["name"] as? String ?? "", "secure": what["secure"] as? Bool ?? false, "right": right, "double": count > 1, "app": app?.localizedName ?? "", "window": Teach.window(of: hit)])
+        if let app, Teach.browser(app) { later { self.address() } }
+    }
+
+    private static func browser(_ app: NSRunningApplication) -> Bool {
+        let id = app.bundleIdentifier?.lowercased() ?? ""
+        return ["safari", "chrome", "chromium", "brave", "edgemac", "vivaldi", "thebrowser", "opera", "firefox", "zen"].contains(where: id.contains)
+    }
+    /// The page a browser is on, told when it changes. Safari says it on its window, the others on the page inside.
+    private func address(_ of: NSRunningApplication? = nil) {
+        guard state.on, let app = of ?? NSWorkspace.shared.frontmostApplication, Teach.browser(app) else { return }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, 0.3)
+        guard let w = ax.element(kAXFocusedWindowAttribute) else { return }
+        var url = w.string(kAXDocumentAttribute)
+        if !url.hasPrefix("http") {
+            var queue = [w], head = 0
+            let deadline = Date().addingTimeInterval(0.4)
+            while head < queue.count, head < 400, Date() < deadline {
+                let e = queue[head]; head += 1
+                if e.string(kAXRoleAttribute) == "AXWebArea" { url = (e.value(kAXURLAttribute) as? URL)?.absoluteString ?? ""; break }
+                queue.append(contentsOf: e.elements(kAXChildrenAttribute).prefix(40))
+            }
+        }
+        guard url.hasPrefix("http"), url != lastURL else { return }
+        lastURL = url
+        tell("url", ["url": url, "app": app.localizedName ?? ""])
+    }
+
+    /// Nothing from Asku's own window or from an app on the list of those he leaves alone is ever told.
+    private func tell(_ kind: String, _ fields: JSON) {
+        let s = state
+        guard s.on else { return }
+        var f = fields
+        if f["app"] == nil, let app = NSWorkspace.shared.frontmostApplication {
+            if app.processIdentifier == s.own { return }
+            f["app"] = app.localizedName ?? ""
+        }
+        let app = (f["app"] as? String ?? "").lowercased()
+        if app.isEmpty || s.blocked.contains(where: app.contains) { return }
+        f["kind"] = kind
+        Out.event("shown", f)
     }
 }
 
@@ -1149,6 +1320,11 @@ final class Server {
         case "wake": if AXIsProcessTrusted(), let app = try? Front.shared.current() { Front.shared.wake(app, AXUIElementCreateApplication(app.processIdentifier)) }; return [:]
         case "shortcut": return ["on": Shortcut.shared.set(p["keys"] as? String ?? "", quit: p["quit"] as? String ?? "")]
         case "watch": Live.shared.watch(p["on"] as? Bool ?? false); return [:]
+        case "teach":
+            let on = p["on"] as? Bool ?? false
+            if on { try Allowed.needControl(); DispatchQueue.main.async { self.watch.start() } }
+            Teach.shared.set(on, own: p["own"] as? Int ?? 0, blocked: p["blocked"] as? [String] ?? [])
+            return ["on": on]
         case "snapshot": return try eyes.snapshot(p)
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
         case "click": return try hands.click(p)

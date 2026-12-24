@@ -48,6 +48,26 @@ be asked what an unusual label on a form means; it gets the label and never what
 online model while the filled form is still in front, that model sees the page like any other. Passwords, card and ID numbers are
 never kept or typed.
 
+## When you show Asku a task
+
+Say "watch me" and Asku watches while you do a task yourself, until you say "done", press Escape twice, or five minutes or 60
+steps have passed. The bar says that he is watching the whole time.
+
+What he notes: the name and kind of each button, link, menu item or box you click, with the app it is in; what a text box holds
+when you leave it; shortcuts such as Command S, Return and Tab; which app comes to the front; and the address of the page in a
+browser, without anything after a question mark except the words of a search.
+
+What he never notes: single key presses, where your mouse was, pictures of the screen, anything typed into a password box, and
+anything that looks like a card number or a one-time code. For those the route only says "typed your password yourself", and when
+he does the route again he stops there and leaves it to you. Nothing is noted from Asku's own window, from password managers, or
+from the apps you listed in Settings, under Safety.
+
+Nothing goes to any model or anywhere else while he watches. At the end he shows you the steps, and only if you say yes are they
+kept, in `settings.json` on this computer, as a route. Text you typed into ordinary boxes is part of those steps. Delete the route
+in Settings, under Routes, and they are gone. Later, when you run the route, Asku does the steps himself without a model. Only if
+a button can no longer be found, or you ask for the route in a different way and a model is set up, does that model get the steps
+in words, like any other task you give it.
+
 ## The camera
 
 Asku never uses the camera himself. "Open the camera" opens the computer's own camera app, and Asku looks at its window. Faces
@@ -60,7 +80,7 @@ are gone when you close the camera app.
 
 In `~/Library/Application Support/Asku Pilot` on a Mac and `%APPDATA%\Asku Pilot` on Windows:
 
-* `settings.json`: your settings, instructions, what Asku remembers, your details for forms, and your routes.
+* `settings.json`: your settings, instructions, what Asku remembers, your details for forms, and your routes, with the steps of those you showed him.
 * `keys.json`: your API keys, encrypted with the Keychain on a Mac and with DPAPI on Windows.
 * `models/`: the models you downloaded.
 * `logbook.json`: the last 200 tasks and their steps. Pictures of the screen are never saved.

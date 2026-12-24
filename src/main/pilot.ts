@@ -30,9 +30,11 @@ import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { asOnScreen, namesOn } from '../core/nearby.ts';
 import { windowSays, type How } from '../core/windows.ts';
-import type { LogEntry, LogStep, Picture, Provider, Rect, Snapshot } from '../core/types.ts';
+import type { Approval, LogEntry, LogStep, Picture, Provider, Rect, Route, ShownStep, Snapshot } from '../core/types.ts';
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
+import { adapt, goesOnPlaying, keep, listed as shownList, mostMs, mostSteps, nameSaid, playedSays, readSeen, replay, routeFrom, said, shownNote, taughtAsk, teachAsk, teachDrop, teachEnd, tidy, watchingSays, type Adapted, type Played, type Player as Replayer, type Timed } from '../core/teach.ts';
+import { middle } from '../core/screen.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
 import { HelperProblem, type Helper } from './helper.ts';
@@ -140,6 +142,7 @@ export class Pilot {
     helper.on('front', () => { this.seen = null; });
     helper.on('watch_ended', () => this.stop());
     helper.on('user_input', (e) => this.touched(e));
+    helper.on('shown', (e) => this.sawShown(e));
     helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
     helper.on('restarted', () => { if (this.state.listening) { this.state.listening = false; this.mic(true); } });
     helper.on('speech_level', (e) => { this.voice.hear(Number(e.level) || 0); this.send(this.bar, 'bar:level', e.level); });
@@ -152,7 +155,7 @@ export class Pilot {
   submit(words: string): void {
     const text = words.trim();
     if (!text) return;
-    if (!this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
+    if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
     if (this.settleSoon) {
       const go = plainYes(text) || /^send (?:it |that )?now[.!]*$/i.test(text); this.answerSoon(go);
@@ -189,6 +192,7 @@ export class Pilot {
   /** True as soon as a label really is on the picture. */
   private async shown(): Promise<boolean> { for (let i = 0; i < 40; i++) { if (this.camera.labels) return true; await new Promise((r) => setTimeout(r, 200)); } return false; }
   private other(text: string): void {
+    if (this.lesson(text)) return;
     if (this.agent.running) {
       if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
       if (this.settleMore) this.more(true);
@@ -242,7 +246,7 @@ export class Pilot {
     const last = this.lastWords; this.rounding = true; try { await this.run(task); } finally { this.rounding = false; this.lastWords = last; }
     return this.state.mode === 'reply' ? this.state.reply : null;
   }
-  get busy(): boolean { return this.agent.running || !!this.starting || !!this.settleApproval || !!this.settleSoon || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
+  get busy(): boolean { return this.agent.running || !!this.starting || !!this.teach || !!this.settleApproval || !!this.settleSoon || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
   /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
   async autorun(a: Automation): Promise<void> {
     // A task due at the same minute as a reminder waits until that has been read.
@@ -322,6 +326,7 @@ export class Pilot {
   resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
   stop(): void {
     // Stops the work, not the listening: the microphone has its own button.
+    if (this.teach) return this.stopLesson();
     if (this.settleSoon) return this.answerSoon(false);   // the draft stays, and he says so
     if (this.state.soon) return this.answerQuestion('skip');
     if (this.starting && !this.agent.running) { this.starting.stopped = true; this.starting.quit?.abort(); }
@@ -404,7 +409,7 @@ export class Pilot {
     if (onlySwearing(said)) return;
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
-    if (!waiting && !busy && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
+    if (!waiting && !busy && !this.teach && !teachAsk(said) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
     if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
       const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;
@@ -1306,10 +1311,11 @@ export class Pilot {
   /** The whole sentence, when more of it came after Asku had begun. */
   private rejoined = '';
   private async run(words: string, note = ''): Promise<void> {
-    if (this.starting) return;
+    if (this.starting || this.teach) return;   // while he watches, he does nothing himself
+    const shown = this.shownWay(words); if (shown === false) return;
     const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words; this.seen = null;
     const aloud = this.byVoice;
-    try { await this.start(words, note); } finally { this.starting = null; void this.helper.call('watch', { on: false }).catch(() => {}); this.lookAround(1500); }
+    try { await this.start(shown ?? words, note); } finally { this.starting = null; this.shownAs = null; void this.helper.call('watch', { on: false }).catch(() => {}); this.lookAround(1500); }
     const again = this.rejoined; this.rejoined = '';
     if (again) { this.byVoice = true; return this.run(again, this.quick(again) ? '' : pausedNote); }
     // Said while the first part was being done, too quickly for a model to hear it: that part is still to do.
@@ -1365,6 +1371,9 @@ export class Pilot {
     }
     if (quick && !shop && !touches(mine, quick) && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words), nth = quick || route ? null : pick(words, site);
+    // What they showed once is done again the same way, without a model. Only when that can't go on does a model get the steps.
+    let shownSays = '';
+    if (route?.shown?.length) { const as = this.shownAs; this.shownAs = null; const r = as?.model ? shownNote(as.steps, { change: as.change }) : await this.playShown(route, as); if (r === true) return; shownSays = r; }
     if (nth !== null) {
       if (!touches(mine, [{ do: 'url', url: site === 'youtube' ? 'https://www.youtube.com' : 'https://www.google.com', name: '' }]) && await this.choose(words, site!, nth)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
@@ -1402,7 +1411,7 @@ export class Pilot {
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking at the screen' });
     void this.helper.call('watch', { on: true }).catch(() => {});
     const front = this.releaseKeyboard();
-    let task = route?.hints.length ? `${route.task}\n\n(You have done this before. The steps were: ${route.hints.join('; ')}.)` : `${this.task}${note}${this.part ? context(this.part.whole, this.part.done, words) : ''}`;
+    let task = route?.hints.length ? `${route.task}\n\n(${shownSays || `You have done this before. The steps were: ${route.hints.join('; ')}.`})` : `${this.task}${note}${this.part ? context(this.part.whole, this.part.done, words) : ''}`;
     const first = route || top !== null ? null : lead(words, site);
     const found = first && await this.search(first, front); if (found) task += found.note;
     let who = this.pick(this.task);
@@ -1439,6 +1448,136 @@ export class Pilot {
     else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
+  }
+  // Watch me once (src/core/teach.ts)
+
+  /** Set while he watches the person do a task themselves, and while he asks whether to keep it. Nothing of it leaves this computer. */
+  private teach: { name: string; redo?: string; seen: Timed[]; timer: NodeJS.Timeout; says: NodeJS.Timeout; ending: boolean } | null = null;
+  /** A shown route asked for a little differently, for the one start that follows. */
+  private shownAs: { steps: ShownStep[]; swaps: Adapted['swaps']; change: string; model: boolean } | null = null;
+  /** A key, a custom address or a model on this computer: something that can read a request. */
+  private hasModel(): boolean { const s = this.store.settings; return s.provider === 'local' ? this.engine.has(s.model) : s.provider === 'custom' ? !!s.customBase : !!this.store.key(s.provider) || !!this.spare(); }
+
+  /** "Watch me", what is said while he watches, and a shown route asked for a little differently. True when the words were for this. */
+  private lesson(text: string): boolean {
+    if (this.teach) {
+      if (this.teach.ending) return false;
+      if (teachDrop(text)) void this.endLesson(false); else if (teachEnd(text)) void this.endLesson(true);
+      else this.set({ mode: 'work', status: `I’m only watching now. ${watchingSays.replace(/^Watching you\. /, '')}` });
+      return true;
+    }
+    if (this.agent.running || this.starting) return false;
+    const routes = this.store.settings.routes;
+    if (taughtAsk(routes, text)) { void this.run(text); return true; }
+    const ask = findRoute(routes, text) || this.watcher.read(text) ? null : teachAsk(text); if (!ask) return false;
+    void this.beginLesson(ask.name); return true;
+  }
+  /** From Settings: the same route, shown once more. */
+  watchAgain(id: string): void { const r = this.store.settings.routes.find((x) => x.id === id); if (r) void this.beginLesson(r.name, r.id); }
+  private async beginLesson(name: string, redo?: string): Promise<void> {
+    if (this.agent.running || this.starting || this.teach || this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore) return;
+    // The bar says that he is watching for as long as he does, also after they closed it or typed something into it.
+    const says = setInterval(() => { const now = this.teach; if (!now || now.ending) return; if (!this.bar.isVisible()) this.bar.showInactive(); if (this.state.mode === 'rest') this.set({ mode: 'work', status: watchingSays }); }, 1000);
+    const s = this.store.settings, t = this.teach = { name, redo, seen: [] as Timed[], ending: false, says, timer: setTimeout(() => void this.endLesson(true, `I watched for ${Math.round(mostMs / 60_000)} minutes, so I stopped there.`), mostMs) };
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: watchingSays });
+    try { await this.helper.call('teach', { on: true, own: process.pid, blocked: hiddenApps(s.blockedApps) }); }
+    catch (e) {
+      clearTimeout(t.timer); clearInterval(t.says); this.teach = null;
+      if (e instanceof HelperProblem && e.code === 'permission') return this.set({ mode: 'problem', problem: { title: 'I can’t watch yet', text: 'Turn on Asku Pilot in System Settings, under Accessibility. Press the button, then Allow.', page: 'allow:control' } });
+      return this.tell('**I can’t watch right now.** Please try again.');
+    }
+    // Their keys belong to their own app from here on, not to the bar.
+    void this.releaseKeyboard();
+  }
+  /** One thing the person did, as the helper tells it. Only what may be kept is kept. */
+  private sawShown(raw: unknown): void {
+    const t = this.teach, e = readSeen(raw); if (!t || !e) return;
+    const step = keep(e, this.store.settings.blockedApps, app.getName()); if (!step) return;
+    t.seen.push({ ...step, at: Date.now() });
+    if (!t.ending && tidy(t.seen).length >= mostSteps) void this.endLesson(true, `That was ${mostSteps} steps, so I stopped there.`);
+  }
+  private stopLesson(): void { if (this.teach?.ending) this.answerApproval(false); else void this.endLesson(true); }
+  /** Shows in plain words what he saw and keeps it as a route, if they want that. */
+  private async endLesson(save: boolean, why = ''): Promise<void> {
+    const t = this.teach; if (!t || t.ending) return; t.ending = true; clearTimeout(t.timer); clearInterval(t.says);
+    // What the last box held is told before the helper answers.
+    await this.helper.call('teach', { on: false }).catch(() => {});
+    const steps = tidy(t.seen), s = this.store.settings, done = (reply: string) => { this.teach = null; this.tell(reply); };
+    if (!save) return done('Okay, I forgot what I saw.');
+    if (!steps.some((x) => x.do !== 'app')) return done(`**I didn’t see anything I could learn.** ${why || 'Say “watch me” and do it once.'} I can only follow apps that tell me what their buttons are called.`);
+    const old = t.redo ? s.routes.find((r) => r.id === t.redo) : undefined, first = t.name || `Shown in ${steps[0]!.app}`;
+    if (!this.bar.isVisible()) this.bar.showInactive();
+    const answer = await new Promise<{ yes: boolean; words: string }>((settle) => { this.settleApproval = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'approve', approval: { guard: 'system', yes: 'Save it', title: 'Here is what I saw', detail: `${why ? `${why} ` : ''}${old ? `Save it as “${old.name}” again?` : t.name ? `Save it as “${first}”?` : 'Press Save, or type a name for it.'}`, preview: shownList(steps) } }); });
+    this.settleApproval = null;
+    // "Save it" and "done" are a yes here. Any other words are the name they want for it.
+    const yes = answer.yes || teachEnd(answer.words), named = !yes && answer.words && !teachDrop(answer.words) ? nameSaid(answer.words) : '';
+    if (!yes && !named) return done('Okay, I forgot what I saw.');
+    const routes = this.store.settings.routes, wanted = old?.name ?? (named || first), taken = (n: string) => routes.some((r) => r.id !== old?.id && r.name.toLowerCase() === n.toLowerCase());
+    let name = wanted; for (let i = 2; taken(name); i++) name = `${wanted.slice(0, 56)} ${i}`;
+    const r = routeFrom(name, steps);
+    this.store.set({ routes: old ? routes.map((x) => (x.id === old.id ? { ...x, task: r.task, hints: r.hints, shown: steps } : x)) : [...routes, { id: randomUUID(), ...r }] }); this.onDone();
+    done(`**Saved as “${r.name}”.** Say “${r.name.toLowerCase()}” and I do it the same way.${steps.some((x) => x.do === 'type') ? ' You can also ask for it a little differently, the way you would say it: with one word instead of another, or for someone else.' : ''}`);
+  }
+
+  /** "Weekly report for Ravi". The name to start with, null when the words are no shown route, false when he has said why not. */
+  private shownWay(words: string): string | null | false {
+    const t = taughtAsk(this.store.settings.routes, words); if (!t) return null;
+    const a = adapt(t.route.shown!, t.change), model = this.hasModel();
+    if (!a && !model) { this.tell(`**I can’t tell what to change in “${t.route.name}”.** Say it like “${t.route.name.toLowerCase()} with November instead of October”. With a key or a model on this computer I can work out more.`); return false; }
+    // A model reads the request itself and may change more than one word. Without one, the new value goes where the old one was typed.
+    this.shownAs = { steps: a?.steps ?? t.route.shown!, swaps: a?.swaps ?? [], change: t.change, model };
+    return t.route.name;
+  }
+  private player(signal: AbortSignal): Replayer {
+    const h = this.helper, pc = this.computer(), s = this.store.settings;
+    return {
+      look: async () => { const shot = await h.call<Snapshot>('snapshot', { image: false, elements: true, limit: 400, excludePids: [process.pid], hideApps: hiddenApps(s.blockedApps) }); this.coverDisplay(shot.display); return shot; },
+      click: async (e, o) => { const [x, y] = middle(e.rect); await pc.point(Math.round(x), Math.round(y)); await pc.click({ element: e.id, button: o.right ? 'right' : 'left', count: o.count }); },
+      // What the box held goes: a search box still has the words of last time.
+      type: async (text, e) => { if (!e?.value) return pc.type(text, e?.id); await pc.click({ element: e.id, button: 'left', count: 1 }); await sleep(120); await pc.key(isMac ? 'cmd+a' : 'ctrl+a'); await pc.type(text); },
+      key: (keys) => pc.key(keys), openApp: (name) => pc.openApp(name), openUrl: (url) => pc.openUrl(url),
+      scroll: (shot, dy) => { const [x, y] = middle(shot.display); return pc.scroll(Math.round(x), Math.round(y), 0, dy * 10); },
+      approve: (approval: Approval) => new Promise<boolean>((done) => {
+        if (signal.aborted) return done(false);
+        if (!this.bar.isVisible()) this.bar.showInactive();
+        this.settleApproval = (r) => done(r.yes); signal.addEventListener('abort', () => { this.settleApproval = null; done(false); }, { once: true });
+        this.set({ mode: 'approve', approval });
+      }),
+      wait: async (ms) => { await sleep(ms); }, status: (text) => { if (this.state.mode === 'work') this.set({ status: text }); }, stopped: () => signal.aborted,
+    };
+  }
+  /** Does a shown route again, step by step. True when the person has their answer, otherwise what a model should know to go on. */
+  private async playShown(route: Route, as: Pilot['shownAs']): Promise<true | string> {
+    const s = this.store.settings, steps = as?.steps ?? route.shown!, started = Date.now(), quit = new AbortController();
+    const ruled = steps.map((x) => against(s.instructions, x.app)).find(Boolean);
+    if (ruled) { this.clear(); this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); return true; }
+    if (this.starting) this.starting.quit = quit;
+    this.task = route.task; this.startedAt = started; this.clear();
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Doing “${route.name}”` });
+    await this.releaseKeyboard();
+    let r: Played, from = 0;
+    for (;;) {
+      r = await replay(steps, this.player(quit.signal), { askFor: s.askFor, blockedApps: s.blockedApps, from });
+      if (r.end !== 'yours' || r.why === 'pay' || quit.signal.aborted) break;
+      // Their password is theirs to type. He waits until they say it is in.
+      const what = { password: 'your password', card: 'your card number', code: 'the code' }[r.why ?? ''] ?? 'the next part';
+      if (!this.bar.isVisible()) this.bar.showInactive();
+      const answer = await new Promise<string>((done) => { this.settleQuestion = done; quit.signal.addEventListener('abort', () => { this.settleQuestion = null; done(''); }, { once: true }); this.set({ mode: 'ask', question: `Type ${what} yourself in ${steps[r.at]!.app}, then say “go on”.`, choices: ['Go on', 'Stop'] }); });
+      if (quit.signal.aborted) break;
+      if (!goesOnPlaying(answer)) { r = { ...r, end: 'no' }; break; }
+      from = r.at + 1; this.set({ mode: 'work', status: 'Carrying on' });
+    }
+    this.settleApproval = this.settleQuestion = null; this.cursor(null);
+    if (quit.signal.aborted) r = { ...r, end: 'stopped' };
+    const log = (reply: string) => { if (r.done) { this.store.record({ id: randomUUID(), at: started, task: route.name, outcome: r.end === 'done' ? 'done' : r.end === 'lost' ? 'failed' : 'stopped', reply, steps: steps.slice(0, r.done).map((x) => ({ text: said(x).replace(/\.$/, ''), ms: 0 })), ms: Date.now() - started, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); } };
+    if (r.end === 'stopped') { log('Stopped.'); this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
+    // A control that is not there today: a model can look for another way, when there is one.
+    if (r.end === 'lost' && this.hasModel()) { this.set({ mode: 'work', status: 'Looking at the screen' }); return shownNote(steps, { change: as?.change, done: r.done, stuck: r.why }); }
+    const reply = playedSays(route.name, steps, r, as?.swaps), ms = Date.now() - started;
+    log(reply);
+    this.answeredAt = Date.now();
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
+    return true;
   }
   /** The part of a longer request that is being done now, and what would have been shown about it. */
   private part: { whole: string; done: string[]; shown: Partial<BarState> } | null = null;

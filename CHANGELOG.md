@@ -6,6 +6,10 @@ The first version: tasks by voice or text on macOS and Windows, your own API key
 the screen, routes, instructions and memory, a logbook, and Asku in any color.
 
 - "Order a pizza for me": with no shop named, Asku opens the places that deliver it nearby at once and asks which one.
+- "Watch me": do a task once yourself and say "done". Asku shows what he saw in plain words and keeps it as a route. He does it
+  again by finding each button and box by its name, asks before anything that sends or deletes, never pays, and leaves passwords,
+  card numbers and codes to you. "Weekly report for Ravi" puts the new value where the old one was typed. Nothing is sent to a
+  model while he watches.
 - Benchmarks: the same 30 real tasks with a Claude key and with a model on this computer. Time, cost and mistakes are in
   `docs/benchmarks.md`.
 - Polish: keyboard focus stays where it was in Settings, the close button no longer covers an answer, long choices stay inside

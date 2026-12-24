@@ -286,6 +286,7 @@ function start(): void {
   handle('watch:stop', (id: string) => { pilot.watcher.end(String(id)); return store.settings; });
   handle('auto:start', (id: string) => { const a = store.settings.automations.find((x) => x.id === id); if (a) { home?.hide(); showBar(false); void pilot.autorun(a); } });
   handle('route:delete', (id: string) => { change({ routes: store.settings.routes.filter((r) => r.id !== id) }); return store.settings.routes; });
+  handle('route:again', (id: string) => { if (store.settings.routes.some((x) => x.id === id)) { home?.hide(); showBar(false); pilot.watchAgain(String(id)); } });
   handle('route:start', (id: string) => { const r = store.settings.routes.find((x) => x.id === id); if (r) { home?.hide(); showBar(false); pilot.submit(r.name); } });
   handle('link', (url: string) => { if (/^https:\/\//.test(url) || Object.values(providers).some((p) => p.keyPage === url)) return shell.openExternal(url); });
   handle('icon', (png: string) => { const i = nativeImage.createFromDataURL(png); if (isMac) app.dock?.setIcon(i); else for (const w of [home]) w?.setIcon(i); });
