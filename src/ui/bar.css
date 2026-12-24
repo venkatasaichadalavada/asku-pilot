@@ -36,13 +36,15 @@ body[data-position=right] .side{left:auto;right:58px;flex-direction:row-reverse}
 /* Asku's words, right on the screen */
 .say{position:relative;margin-top:9px;max-width:380px;padding:8px 14px 9px;border-radius:16px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 8px 22px #0000002e;font-size:13.5px;line-height:1.4;overflow-wrap:break-word;animation:drop var(--settle);user-select:text}
 .say.small{padding:4px 12px 5px;border-radius:13px;font-size:13px;font-weight:500;animation:none}.say.heard{padding:5px 13px 6px;font-size:14px;font-weight:500;text-align:center;max-width:340px;animation:none}
-.say.card{width:370px;padding:12px 15px 14px;font-size:14px}.say h3{font-size:14.5px;line-height:1.3}.say .q{color:var(--on2);font-size:13px;margin-top:3px}
+.say.card{width:370px;padding:12px 15px 14px;font-size:14px}.say h3{font-size:14.5px;line-height:1.3;text-wrap:balance}.say.heard{text-wrap:balance}.say .q{color:var(--on2);font-size:13px;margin-top:3px}
 .quote{margin-top:11px;padding:11px 14px;border-radius:13px;background:var(--soft);font-size:13px;white-space:pre-line;max-height:260px;overflow:auto}
-.say .b{background:var(--soft);height:32px;font-size:13px}.say .b:hover{background:var(--soft2)}.say .b.p{background:var(--lime);color:#0e0e0e}
-.answer{max-height:480px;overflow:auto}.answer p{white-space:pre-line}.answer b{font-weight:680}.x{position:absolute;right:8px;top:8px;width:24px;height:24px;border-radius:12px;display:grid;place-items:center;background:var(--soft2);opacity:0;transition:opacity .15s}.x svg{width:12px}.say:hover .x,.x:focus-visible{opacity:1}
-.foot{display:flex;gap:16px;margin-top:5px;font-size:12px;color:var(--on2)}.foot button:hover{color:var(--on)}
-.answer ul{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.answer li{display:flex;gap:14px;padding:5px 0;border-top:1px solid var(--soft2)}.answer li span{margin-left:auto;color:var(--on2);font-variant-numeric:tabular-nums}
-.name{display:flex;gap:8px;margin-top:12px}.name input{flex:1;height:38px;border:0;border-radius:12px;background:var(--soft);padding:0 13px}
+.say .b{background:var(--soft);height:32px;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis}.say .b:hover{background:var(--soft2)}.say .b.p{background:var(--lime);color:#0e0e0e}
+.answer{max-height:480px}.answer>p{max-height:300px;overflow:auto}.answer>ul{max-height:150px;overflow:auto}.answer p{white-space:pre-line}.answer b{font-weight:680}.x{position:absolute;right:-8px;top:-8px;width:24px;height:24px;border-radius:12px;display:grid;place-items:center;color:var(--on);background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge),0 0 0 .5px var(--rim),0 2px 6px #0000002e;opacity:0;transition:opacity .15s}.x svg{width:12px}.say:hover .x,.x:focus-visible{opacity:1}
+/* Small buttons take a press a little outside of what is drawn. */
+.x::after,.halt::after{content:"";position:absolute;inset:-7px}.halt{position:relative}
+.foot{display:flex;gap:16px;margin-top:5px;font-size:12px;color:var(--on2)}.foot button{padding:3px 0;margin:-3px 0;border-radius:5px}.foot button:hover{color:var(--on)}
+.answer ul{list-style:none;margin:8px 0 0;padding:0;font-size:13px}.answer li{display:flex;gap:14px;padding:5px 0;border-top:1px solid var(--soft2)}.answer li span{flex:none;margin-left:auto;color:var(--on2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.name{display:flex;align-items:center;gap:8px;margin-top:12px}.name input{flex:1;height:38px;border:0;border-radius:12px;background:var(--soft);padding:0 13px;user-select:text}.name input::placeholder{color:var(--on2)}.say .name .b{height:38px}
 /* A task that is about to start: the button fills up while the time runs. */
 .count{position:relative;overflow:hidden}.count::before{content:"";position:absolute;inset:0;background:#0000001f;transform-origin:0 50%;animation:count 10s linear both}@keyframes count{from{transform:scaleX(0)}}
 @media(prefers-reduced-motion:reduce){.count::before{display:none}}
