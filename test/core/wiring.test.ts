@@ -63,7 +63,7 @@ function asked(): { file: string; method: string; keys: string[] }[] {
 const methods = (text: string) => new Set(all(text, /case "([a-z_]+)"\s*:/g));
 
 test('the Mac helper knows every method the app asks of it, and reads what it is given', () => {
-  const swift = read('native/mac/main.swift') + read('native/mac/Video.swift'), known = methods(swift.slice(swift.indexOf('private func take(_ line: String)'))), list = asked();
+  const swift = read('native/mac/main.swift') + read('native/mac/Video.swift') + read('native/mac/Notes.swift') + read('native/mac/Sounds.swift'), known = methods(swift.slice(swift.indexOf('private func take(_ line: String)'))), list = asked();
   assert.ok(list.length > 100 && known.has('snapshot'), 'this test no longer finds the calls or the helper’s methods');
   for (const c of list) assert.ok(known.has(c.method), `${c.file} asks the helper for “${c.method}”, which native/mac/main.swift does not have`);
   // A value under a name the helper never reads is dropped without a word.
@@ -76,11 +76,14 @@ test('what the Windows helper lacks is only asked for on a Mac', () => {
   assert.ok(known.has('snapshot'), 'this test no longer finds the Windows helper’s methods');
   const missing = [...new Set(asked().map((c) => c.method).filter((m) => !known.has(m)))].sort();
   // Each of these was checked by hand: the call sits behind isMac. A new name here needs the same look before it is added.
-  assert.deepEqual(missing, ['messages', 'video', 'video_about']);
+  assert.deepEqual(missing, ['messages', 'notes_start', 'notes_stop', 'sound_watch', 'video', 'video_about']);
   const text = Object.fromEntries(main.map((f) => [f.name, f.text]));
   // On the same line, or the condition right above it.
   const guarded = (file: string, at: RegExp) => { const lines = text[file]!.split('\n'), i = lines.findIndex((l) => at.test(l)); assert.ok(i >= 0 && /\bisMac\b/.test(lines.slice(Math.max(0, i - 2), i + 1).join('\n')), `${file}: ${at} is no longer behind isMac`); };
   guarded('src/main/pilot.ts', /'messages'/);
+  // Notes of a call and sound triggers: the Mac helper only, for now.
+  for (const at of [/'notes_start'/, /'notes_stop'/]) guarded('src/main/notes.ts', at);
+  guarded('src/main/sounds.ts', /'sound_watch'/);
   assert.match(text['src/main/studio.ts']!, /export async function editVideo\([^)]*\): Promise<string> \{\s*if \(!isMac\) return/, 'editVideo no longer stops on Windows before it asks the helper');
 });
 

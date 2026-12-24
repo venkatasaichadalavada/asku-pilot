@@ -4,6 +4,7 @@ import { bold } from '../core/personal.ts';
 import { enters, escStep, walk } from '../core/keys.ts';
 import { glass, type Piece } from './glass.ts';
 import { Life } from './life.ts';
+import { notesSign } from './listen.ts';
 import { $, I, applyLook, dots, esc, money, pilot, seconds, type Look, type Mood } from './shared.ts';
 
 /**
@@ -91,6 +92,7 @@ pilot.on('bar:state', (n: BarState) => {
 });
 /** The shortcut asks for the field while something else is on screen, a question for example. */
 pilot.on('bar:type', () => { if (s.mode === 'type' || open) return $<HTMLInputElement>('#ask')?.focus(); open = true; fresh = true; draw(); });
+notesSign(() => s.notes);
 pilot.on('bar:level', (v: number) => document.documentElement.style.setProperty('--level', String(v)));
 
 document.addEventListener('click', (e) => {
@@ -156,7 +158,7 @@ const near = (yes: boolean) => {
   else if (!leaving && document.body.classList.contains('near')) leaving = setTimeout(() => { leaving = null; document.body.classList.remove('near'); flow(); }, 600);
 };
 const under = (e: MouseEvent) => {
-  const out = document.body.classList.contains('near'), by = reach(e, '.top', 4) || (out && reach(e, '.side', 16)), now = by || !!(e.target as HTMLElement).closest?.('.say') || drag !== null;
+  const out = document.body.classList.contains('near'), by = reach(e, '.top', 4) || (out && reach(e, '.side', 16)), now = by || !!(e.target as HTMLElement).closest?.('.say,.noting') || drag !== null;
   near(by); if (now !== over) { over = now; pilot.send('bar:over', now); }
 };
 document.addEventListener('mousemove', (e) => { under(e); if (drag !== null) { const d = e.screenX - drag; if (Math.abs(d) > 4) dragged = true; if (dragged) pilot.send('bar:drag', d); } });

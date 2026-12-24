@@ -23,7 +23,7 @@ import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, asks, chatter, dictated, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
-import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
+import { costOf, bestLocal, localModels, pointScale, providers, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect, greet } from '../core/providers/index.ts';
@@ -50,6 +50,9 @@ import { Watcher } from './watcher.ts';
 import { findFile } from './files.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
+import { NoteTaker } from './notes.ts';
+import { Sounds } from './sounds.ts';
+import { careful } from '../core/triggers.ts';
 
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -113,6 +116,10 @@ export class Pilot {
   private lastWords = '';
   private spoken = { words: '', at: 0 };
   private readonly voice = new Voice();
+  readonly notes: NoteTaker; readonly sounds: Sounds;
+  /** The task a sound started. While it runs nothing goes out by itself: a sound is words, never a yes. */
+  private sounded: object | null = null;
+  private get bySound(): boolean { return !!this.sounded && this.starting === this.sounded; }
   /** When the words now being said began, and when the last ones were handed over. */
   private began = 0;
   private handed = 0;
@@ -136,6 +143,9 @@ export class Pilot {
     // For finding out where a task spent its time: every call to the helper, with what came back in brief. Nothing of it is kept.
     if (process.env.ASKU_TRACE) { const call = helper.call.bind(helper), t0 = Date.now(), at = () => `[${((Date.now() - t0) / 1000).toFixed(2)}]`; (helper as { call: unknown }).call = async (m: string, p?: unknown) => { const from = Date.now(); try { const r = await call(m, p as never) as { window?: string; elements?: unknown[] }; console.log(at(), m, m === 'snapshot' ? `${r?.elements?.length} "${r?.window}"` : JSON.stringify(p ?? {}).slice(0, 160), `${Date.now() - from} ms`); return r; } catch (e) { console.log(at(), m, 'FAILED', String(e).slice(0, 160)); throw e; } }; }
     this.agent = new Agent(this.computer(), this.person());
+    // Notes of a call and sound triggers: src/main/notes.ts, src/main/sounds.ts
+    this.notes = new NoteTaker(helper, store, { writer: async () => { if (!this.hasModel()) return null; const who = this.pick('summarise the notes of this meeting'), p = await this.connect(who); return { ask: (system, text, max) => p.complete({ system, tools: [], turns: [{ role: 'user', text }], max }), small: who.provider === 'local', by: who.provider === 'local' ? 'a model on this computer' : who.provider === 'custom' ? 'the server you added' : providers[who.provider].name, model: who.model }; }, front: () => this.inFront(), wonder: (q, c) => this.wonder(q, c), tell: (r) => this.tell(r), working: (status) => this.set({ mode: 'work', status }), problem: (title, text, page) => this.set({ mode: 'problem', problem: { title, text, page } }), changed: () => this.set({}), busy: () => this.busy, hints: () => hintsFor(store.settings.words, store.settings.memory, this.installed.names, store.settings.language), used: (task, reply, ms, model, input, output) => { store.record({ id: randomUUID(), at: Date.now(), task, outcome: 'done', reply, steps: [], ms, model, input, output, cost: costOf(model, input, output) }); this.onDone(); } });
+    this.sounds = new Sounds(helper, store, { micOn: () => this.state.listening, free: () => !this.busy && !this.state.soon && !this.notes.since, run: (task) => { this.byVoice = true; this.submit(task); this.sounded = this.starting; }, tell: (r) => this.tell(r), show: () => this.onSettings('Sound triggers'), changed: () => this.onDone() });
     this.watcher = new Watcher(store, { front: () => helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] }), run: (task, title, first) => this.round(task, title, first), free: () => !this.busy, say: (text) => { if (this.agent.running || this.starting) return this.set({ status: text.replace(/\*\*/g, '') }); if (this.state.soon) this.answerQuestion('skip'); this.tell(text); }, changed: () => this.onDone() });
     void scriptable().then((a) => { this.apps = a; });
     let lastEscape = 0;
@@ -196,6 +206,7 @@ export class Pilot {
   private async shown(): Promise<boolean> { for (let i = 0; i < 40; i++) { if (this.camera.labels) return true; await new Promise((r) => setTimeout(r, 200)); } return false; }
   private other(text: string): void {
     if (this.lesson(text)) return;
+    if (this.notes.hears(text, this.byVoice, byName(text)) || (!this.agent.running && !this.starting && this.sounds.hears(text))) return;
     if (this.agent.running) {
       if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
       if (this.settleMore) this.more(true);
@@ -312,7 +323,7 @@ export class Pilot {
    * app in front make it a no, and so does anything that keeps them from seeing it. The caller checks `simpleMessage` first.
    */
   private async soon(m: { text: string; where: string }, signal: AbortSignal): Promise<boolean> {
-    if (signal.aborted || this.settleSoon || !(this.store.settings.autoSend || this.store.settings.auto)) return false;
+    if (signal.aborted || this.settleSoon || this.bySound || !(this.store.settings.autoSend || this.store.settings.auto)) return false;
     if (!this.bar.isVisible()) this.bar.showInactive();
     const answer = new Promise<boolean>((done) => {
       const settle = (go: boolean) => { if (this.settleSoon !== settle) return; clearTimeout(timer); signal.removeEventListener('abort', stop); this.settleSoon = null; this.set({ mode: 'work', sending: null, status: go ? 'Sending it' : 'Leaving it' }); done(go); };
@@ -352,6 +363,7 @@ export class Pilot {
     this.set({ listening: on, heard: '' });
     if (on) { this.prepare(); this.lookAround(); }
     void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
+    this.sounds.refresh();
   }
   setTyping(on: boolean): void { this.typing = on; if (on) this.answerSoon(false); }
   clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
@@ -421,6 +433,8 @@ export class Pilot {
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !byName(said) && !cameraWords(said, this.camera) && !seenProduct(said)) return;
     if (onlySwearing(said)) return;
+    // While he takes notes of a call, what is said belongs to the call. Only his name, or words about the notes, are for him.
+    if (this.notes.since && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !this.settleMore && !byName(said) && !this.notes.meant(said)) return;
     // Dictating to another app with his microphone on: the words land in that app's box, and they are not for him.
     if (!looked && !byName(said) && said.split(/\s+/).length >= 5 && !this.quick(said) && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !this.settleMore && !this.agent.running && !this.starting && !this.teach) { void this.inBox(said).then((there) => { if (!there) this.request(text, true); }, () => this.request(text, true)); return; }
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
@@ -627,7 +641,7 @@ export class Pilot {
 
   /** The only way to a yes for a message: by itself after a moment when they chose that and it is a simple one, otherwise by asking. */
   private async maySend(text: string, where: string, task: string, place: Place, signal: AbortSignal): Promise<boolean> {
-    if ((this.store.settings.autoSend || this.store.settings.auto) && !wantsAsking(this.store.settings.instructions) && (this.store.settings.auto || simpleMessage(text, task, place))) return this.soon({ text, where }, signal);
+    if (!this.bySound && (this.store.settings.autoSend || this.store.settings.auto) && !wantsAsking(this.store.settings.instructions) && (this.store.settings.auto || simpleMessage(text, task, place))) return this.soon({ text, where }, signal);
     const mine = this.person().approve({ guard: 'send', title: guardNames.send, detail: `To ${where}`, preview: text }, signal), settle = this.settleApproval;
     const { yes } = await mine; if (this.settleApproval === settle) this.settleApproval = null;
     return yes && !signal.aborted;
@@ -2113,7 +2127,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.auto ? { ...s.askFor, send: true, delete: true, pay: true, system: true, install: false } : s.askFor, autoSend: s.autoSend || s.auto, autoAll: s.auto, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.bySound ? careful(this.store.settings) : this.store.settings, small = who.provider === 'local'; return { askFor: s.auto ? { ...s.askFor, send: true, delete: true, pay: true, system: true, install: false } : s.askFor, autoSend: s.autoSend || s.auto, autoAll: s.auto, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});
@@ -2242,7 +2256,7 @@ export class Pilot {
     if (process.env.ASKU_TRACE && (change.status || change.reply || change.mode)) console.log('  bar:', change.mode ?? '', change.status ?? '', (change.reply ?? '').slice(0, 200));
     // The end of one part is not the end of the request, so it is kept and not shown.
     if (this.part && change.mode && /^(?:reply|problem|rest)$/.test(change.mode)) { this.part.shown = { ...this.part.shown, ...change }; return; }
-    this.state = { ...this.state, ...change, recording: !!this.teach && !this.teach.ending }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state);
+    this.state = { ...this.state, ...change, recording: !!this.teach && !this.teach.ending, notes: this.notes?.since ?? 0 }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state);
   }
   private send(w: BrowserWindow, name: string, ...args: unknown[]): void { if (!w.isDestroyed()) w.webContents.send(name, ...args); }
 }

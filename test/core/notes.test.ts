@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Transcript, about, askPrompt, callOver, clock, fileName, fileTitle, firstTime, found, groups, joinPrompt, keptNote, lines, markdown, merge, notesAsk, paragraphs, piecePrompt, pieces, readResult, room, said, spokenStop, titleFrom, written, type Heard, type Line } from '../../src/core/notes.ts';
+import { Transcript, about, askPrompt, callOver, clock, fileName, fileTitle, firstTime, found, groups, joinPrompt, keptNote, lines, markdown, merge, notesAsk, paragraphs, piecePrompt, pieces, readResult, room, said, spokenStop, titleFrom, written, type Heard } from '../../src/core/notes.ts';
 
 const t0 = Date.UTC(2026, 11, 24, 15, 0, 0);
 const h = (who: 'me' | 'them', at: number, text: string, final = true): Heard => ({ who, text, final, at: t0 + at * 1000 });
