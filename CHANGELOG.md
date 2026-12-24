@@ -37,6 +37,8 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- After a no to something he asked about, he touches nothing more until you speak again. "Update Now", "Install Now" and
+  "Erase" buttons now always ask first.
 - Far more everyday phrasings are done at once without a model: "forward a little bit, like 10 seconds", "go home and
   scroll", "keep scrolling", "bluetooth off", "play through the laptop speakers", "Hyderabad time", sums in words, and more.
 - Requests he ignored after a pause ("next song", "volume up", "it's too loud", "I can't find my resume") are heard again,

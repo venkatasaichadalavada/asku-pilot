@@ -10,7 +10,7 @@ const words: [Guard, RegExp][] = [
   ['delete', /\b(delete|remove|erase|discard|move to (trash|bin)|empty (trash|bin|recycle bin)|trash|don.?t save|reset|wipe|clear (all|history|data)|unsubscribe|deactivate|close account)\b/i],
   ['send', /\b(send|post|publish|tweet|reply all|submit|share now|invite|forward|call|go live|accept|decline|rsvp|merge pull request|apply now|sign up|register|create (my |an )?account)\b/i],
   ['install', /\b(install|uninstall|update now|download and install|get app)\b/i],
-  ['system', /\b(shut down|restart|sign out|log out|erase all|turn off|disable|allow|authorize|grant|format|join network)\b/i],
+  ['system', /\b(shut down|restart|sign out|log out|erase all|turn off|disable|allow|authorize|grant|format|join network|update now|upgrade now|install now|update tonight|restart now|reset (?:this|all|network)|erase)\b/i],
 ];
 
 /** Words that look like a guard but are not one, such as opening a list of sent mail. */

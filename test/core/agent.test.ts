@@ -69,6 +69,12 @@ test('a no leaves the message unsent and tells the model', async () => {
   assert.deepEqual(s.did, []); assert.match(JSON.stringify(m.seen[1]!.turns.at(-1)), /make it shorter/);
 });
 
+test('after a plain no to his question he touches nothing more, whatever the button is called', async () => {
+  const s = setup({ yes: false, words: '' }), m = script({ calls: [{ id: 'a', name: 'ask_approval', args: { kind: 'system', title: 'Update?', preview: '' } }] }, act({ do: 'click', x: 10, y: 10 }), act({ do: 'type', text: 'hello' }), { text: 'Left as it is.' });
+  await run(s, m.provider);
+  assert.deepEqual(s.did, []); assert.equal(s.approvals.length, 1); assert.match(JSON.stringify(m.seen[2]!.turns.at(-1)), /said no a moment ago/);
+});
+
 test('one yes covers one press, not two', async () => {
   const s = setup(), m = script({ calls: [{ id: 'a', name: 'ask_approval', args: { kind: 'send', title: 'Send?', preview: 'Hi' } }] }, act({ do: 'click', id: 1 }), act({ do: 'click', id: 1 }), { text: 'ok' });
   await run(s, m.provider);

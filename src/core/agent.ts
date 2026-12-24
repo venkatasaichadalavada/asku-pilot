@@ -103,7 +103,9 @@ export class Agent {
   stop(): void { this.stopper?.abort(new Error('stopped')); this.resume(); }
 
   /** Something said or typed while the task is running. It is read before the next step. */
-  add(words: string): void { this.talked = true; this.added.push(words); this.resume(); }
+  /** They said no to something he asked about, and nothing since. Until they speak again he touches nothing. */
+  private refused = false;
+  add(words: string): void { this.talked = true; this.refused = false; this.added.push(words); this.resume(); }
 
   /** The person took the mouse or keyboard: nothing more happens until they hand it back. */
   pause(): void {
@@ -147,7 +149,7 @@ export class Agent {
     // What one provider wrote for itself means nothing to another, so only the words and calls go along.
     if (this.speaker !== provider) { for (const t of this.turns) if (t.role === 'assistant') delete t.raw; this.speaker = provider; }
     this.was = { turns: this.turns.slice(), last: this.last };
-    this.stopper = stopper; this.hands = false; this.added = []; this.pass = null; this.drafting = this.talked = false; this.draft = null; this.halted = ''; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = ''; this.changed = false; this.trail = []; this.acted = null; this.sent = false;
+    this.stopper = stopper; this.hands = false; this.refused = false; this.added = []; this.pass = null; this.drafting = this.talked = false; this.draft = null; this.halted = ''; this.trusted.clear(); this.task = task; this.known = `${task} ${this.last?.task ?? ''} ${system}`; this.leftAlone = ''; this.changed = false; this.trail = []; this.acted = null; this.sent = false;
     const steps: LogStep[] = [];
     let input = 0, output = 0, billed = 0;
     const end = (outcome: Outcome['outcome'], reply: string, problem?: ProviderProblem): Outcome =>
@@ -382,6 +384,7 @@ export class Agent {
     switch (call.name) {
       case 'act': {
         this.trail = [];
+        if (this.refused) return { text: 'They said no a moment ago. Do nothing more on the computer. Say in one sentence that you left it as it is.', acted: false };
         const read = readSteps(a), problem = read.problem, steps = c.rules.small ? untangle(read.steps, c.shot.elements, this.task) : read.steps;
         if (problem && !steps.length) return { text: problem, acted: false };
         const words = String(a.say ?? '').trim() || 'Working', say = c.rules.small ? underway(words) : words;
@@ -412,6 +415,8 @@ export class Agent {
         }
         const r = await this.approve({ guard, title: String(a.title || guardNames[guard]), detail: String(a.detail ?? ''), preview: String(a.preview ?? '') }, c.signal);
         c.steps.push({ text: r.yes ? 'You said yes' : 'You said no', ms: Date.now() - t });
+        // A plain no ends it. Without this, a model that tries the press anyway would get through wherever the button's name is not on a list.
+        if (!r.yes && !r.words) this.refused = true;
         return { text: r.yes ? 'Yes. Do it now.' : `No.${r.words ? ` They said: "${r.words}"` : ' Leave it as it is and finish.'}`, acted: false };
       }
       case 'one_time_code': {
@@ -523,6 +528,7 @@ export class Agent {
 
   /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
   private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
+    if (this.refused && step.do !== 'wait') throw new StepProblem('They said no a moment ago. Do nothing more on the computer. Say in one sentence that you left it as it is.');
     const auto = !!c.rules.autoSend && c.rules.askFor.send;
     // Return in an assistant's box sends as well. With the setting on, it goes the same way as in a chat.
     const enters = step.do === 'key' ? /^(?:(?:cmd|ctrl)\+)?(?:enter|return)$/i.test(step.keys ?? '') : (step.do === 'type' || step.do === 'fill') && (step.enter === true || /\n/.test(step.text ?? ''));
