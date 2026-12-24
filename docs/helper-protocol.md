@@ -11,7 +11,7 @@ Windows. Both speak the protocol on this page, so the rest of the app does not k
 * Reply: `{"id": 7, "result": {...}}` or `{"id": 7, "error": {"code": "not_found", "message": "..."}}`
 * Event (no id): `{"event": "user_input", "kind": "mouse"}`
 * Requests run one at a time in the order they arrive, except `ping`, `speech_start`, `speech_stop` and `film_stop`,
-  which are answered at once. The helper exits when stdin closes, so it can never outlive the app.
+  which are answered at once, and `notes_start` and `notes_stop`, which run beside whatever task is going on. The helper exits when stdin closes, so it can never outlive the app.
 
 ## Coordinates
 
@@ -24,7 +24,9 @@ points on macOS, physical pixels on Windows (the helper is per-monitor DPI aware
 does not let the helper control), `not_found` (no such app, element or window), `blocked` (a password field), `stale`
 (the element id is too old or unknown, or the element is gone), `moved` (another app came to the front, so nothing was
 pressed), `stopped` and `blind` (a `film` run that was ended, or that could not see the screen), `bad_request`,
-`failed`.
+`failed`. For notes also
+`permission_speech` (speech recognition is not allowed), `language` (this computer can't turn that language into text
+by itself) and `busy` (notes are already being taken).
 
 ## Methods
 
@@ -63,6 +65,11 @@ pressed), `stopped` and `blind` (a `film` run that was ended, or that could not 
 | `speech_hints` | `{hints}` | `{}` words likely to be said from now on (macOS; Windows takes the call and does nothing) |
 | `speech_next` | | `{}` the app has used the words so far; the next ones start a new phrase |
 | `speech_stop` | | `{}` |
+| `notes_start` | `{language, hints?, own?, pid?}` `own` is the app's own pid, so its sounds are left out; `pid` is the call's app | `{on: true, mic, window?}` then `notes` events. Listens to the sound the computer plays (ScreenCaptureKit, needs Screen Recording) and to the microphone, and turns both into text on this computer only, never through a speech service. `mic` is false when the microphone is not allowed, and then only the computer is heard. `window` is the front window of `pid`, for `window {id}` to tell when the call closes. Errors: `permission`, `permission_speech`, `language`, `busy`, `failed`. Ends by itself after a little over three hours and when the helper goes (macOS) |
+| `notes_stop` | | `{on: false, was}` what was still being said is sent as final `notes` events before the answer (macOS) |
+| `notes_probe` | `{own?}` | `{buffers, rate, silent}` opens the computer's sound for two seconds and counts what arrives, for checking a machine. Nothing is turned into text (macOS) |
+| `sound_watch` | `{on}` | `{on, mic}` while on, claps, finger snaps, knocks and whistles heard by the microphone that `speech_start` opened are sent as `sound` events. No microphone is opened for this: `mic` false means there is nothing to hear right now (macOS) |
+| `sound_selftest` | | `{ok, hits, missed, false, cases: [{name, want, got, ok}], known}` runs the sound detector on sounds made in code: claps, snaps, knocks, a whistle, talking, music, typing, a door. Needs no microphone. `known` lists weak spots that are shown and not counted (macOS) |
 
 ### `snapshot`
 
@@ -118,3 +125,6 @@ the picture in pixels, `quality` its JPEG quality from 0 to 1, `limit` the most 
 | `speech_level` | `{level}` 0 to 1 | About ten times a second while listening |
 | `film` | `{n, i, jpeg, w, h, sign}` | One place of a `film` run: `n` as given, `i` the stop, the picture at most 420 wide, and `sign` 144 gray values (16 by 9, row by row) to compare two pictures |
 | `speech_error` | `{code, message}` | Listening stopped because of a problem |
+| `notes` | `{who: "me" \| "them", text, final, at}` | While notes are taken. `them` is the computer's sound, `me` the microphone. `at` (milliseconds since 1970) names one stretch of speech: every event with the same `who` and `at` replaces the one before, and `final` closes it. A stretch ends at a pause of about 1.6 seconds, and before the system's limit for one request |
+| `notes_ended` | `{why: "person" \| "failed" \| "time"}` | Notes ended without `notes_stop`: from the system's sign in the menu bar, with an error, or after three hours |
+| `sound` | `{kind: "clap" \| "snap" \| "knock" \| "whistle", at, strength, rise, playing}` | While `sound_watch` is on. One sound, never a pattern: what two claps mean is decided by the app. `at` is when it began (milliseconds since 1970), `strength` 0 to 1, `rise` dB above what was heard just before, `playing` whether the computer itself was making sound. A whistle is sent when it ends |

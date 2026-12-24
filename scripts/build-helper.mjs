@@ -6,7 +6,7 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
 if (process.platform === 'darwin') {
   mkdirSync('native/mac/bin', { recursive: true });
   run('clang++', ['-fobjc-arc', '-std=c++17', '-O2', '-fvisibility=hidden', '-bundle', '-undefined', 'dynamic_lookup', '-mmacosx-version-min=14.0', '-arch', 'arm64', '-arch', 'x86_64', '-framework', 'AppKit', '-framework', 'QuartzCore', 'native/mac/Glass.mm', '-o', 'native/mac/bin/glass.node']);
-  const src = ['native/mac/main.swift', 'native/mac/Video.swift'], out = 'native/mac/bin/asku-helper';
+  const src = ['native/mac/main.swift', 'native/mac/Video.swift', 'native/mac/Notes.swift', 'native/mac/Sounds.swift'], out = 'native/mac/bin/asku-helper';
   if (!process.argv.includes('--force') && existsSync(out) && src.every((f) => statSync(out).mtimeMs > statSync(f).mtimeMs)) process.exit(0);
   mkdirSync('native/mac/bin', { recursive: true });
   const parts = ['arm64', 'x86_64'].map((arch) => { const o = `${out}-${arch}`; run('swiftc', ['-O', '-swift-version', '5', '-target', `${arch}-apple-macos14.0`, ...src, '-o', o]); return o; });

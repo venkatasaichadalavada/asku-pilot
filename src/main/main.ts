@@ -87,7 +87,7 @@ function start(): void {
   pilot.onState = (s) => sign?.show(s, store.settings.watches.length);
   app.on('activate', () => showBar(true)); app.on('second-instance', () => showBar(true));
   app.on('window-all-closed', () => { /* the bar keeps the app alive */ });
-  app.on('before-quit', () => { for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); engine.stop(); });
+  app.on('before-quit', () => { void pilot.notes.quit(); for (const w of [bar, overlay]) w.removeAllListeners('close'); helper.close(); engine.stop(); });
   for (const w of [bar, overlay]) w.webContents.on('did-finish-load', () => { w.webContents.send('look', look()); w.webContents.send('bar:state', pilot.state); });
   if (store.settings.ready) { placeBar(bar, screen.getPrimaryDisplay(), store.settings.position); bar.once('ready-to-show', () => showBar(false)); void needsAccess(); } else showHome('open');
 
@@ -213,6 +213,7 @@ function start(): void {
     if (now.position !== before.position || c.position) place();
     if (now.shortcut !== before.shortcut || now.keysFirst !== before.keysFirst || now.quitKeys !== before.quitKeys) { bindShortcut(); everyone('look', look()); }
     if (now.openAtLogin !== before.openAtLogin) app.setLoginItemSettings({ openAtLogin: now.openAtLogin });
+    if (now.triggers !== before.triggers) pilot.sounds.refresh();
   }
   const handle = (name: string, f: (...args: any[]) => unknown) => ipcMain.handle(name, async (_e, ...args) => {
     try { return { ok: await f(...args) }; } catch (e) { return { error: e instanceof Error ? e.message : String(e), kind: e instanceof ProviderProblem ? e.kind : 'failed' }; }
@@ -288,6 +289,7 @@ function start(): void {
   });
   handle('auto:set', (id: string, on: boolean) => { change({ automations: store.settings.automations.map((a) => (a.id === id ? { ...a, on: !!on, last: Date.now() } : a)) }); return store.settings; });
   handle('auto:delete', (id: string) => { change({ automations: store.settings.automations.filter((a) => a.id !== id) }); return store.settings; });
+  handle('sounds:try', (on: boolean) => pilot.sounds.try(!!on, (line) => { if (home && !home.isDestroyed()) home.webContents.send('sounds:heard', line); }));
   handle('watch:stop', (id: string) => { pilot.watcher.end(String(id)); return store.settings; });
   handle('auto:start', (id: string) => { const a = store.settings.automations.find((x) => x.id === id); if (a) { home?.hide(); showBar(false); void pilot.autorun(a); } });
   handle('route:delete', (id: string) => { change({ routes: store.settings.routes.filter((r) => r.id !== id) }); return store.settings.routes; });
