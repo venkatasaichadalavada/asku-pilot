@@ -72,7 +72,11 @@ const count = (s: string): number => (/^\d+$/.test(s) ? Number(s) : s === 'a' ||
 /** An exact time in a video, in seconds: "go to 1:20", "skip to 90 seconds", "go to one minute twenty". */
 export function at(words: string): number | null {
   const s = heard(core(words)).replace(new RegExp(` (?:in|of|on) (?:the |this |that )?${film}$`), '').replace(/ mark$/, ''), m = new RegExp(`^${move} (?:the )?(?:exactly |time |position )?(.+)$`).exec(s); if (!m) return null;
-  const t = m[1]!, clock = /^(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)$/.exec(t); if (clock) return Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+  const t = m[1]!.replace(/ in(?:to (?:it|the video))?$/, ''), clock = /^(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)$/.exec(t); if (clock) return Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+  // "A minute and a half", "two and a half minutes", "half a minute"
+  const half = /^(\d+|[a-z]+(?:[ -][a-z]+)?) and a half (minute|min|hour)s?$/.exec(t) ?? /^(an?|one|\d+|[a-z]+) (minute|min|hour) and a half$/.exec(t), part = /^half an? (minute|hour)$/.exec(t);
+  if (part) return part[1] === 'hour' ? 1800 : 30;
+  if (half) { const v = (count(half[1]!) + 0.5) * (half[2] === 'hour' ? 3600 : 60); return Number.isFinite(v) ? v : null; }
   const n = '(\\d+|[a-z]+(?:[ -][a-z]+)?)', said = new RegExp(`^(?:${n} (?:hours?|hrs?)(?: and)? ?)?(?:${n} (?:minutes?|mins?)(?: and)? ?)?(?:${n}(?: (seconds?|secs?))?)?$`).exec(t), named = new RegExp(`^(?:minute|minutes) ${n}$`).exec(t);
   if (named) { const v = count(named[1]!) * 60; return Number.isFinite(v) ? v : null; }
   // A bare number could be anything: a tab, a page, a channel.

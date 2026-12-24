@@ -1,5 +1,6 @@
 // "Connect my earphones", "turn off Wi-Fi", "play the sound through the speakers": what was asked, and where it is in
 // System Settings. Asku opens the page and presses what a person would press. Nothing here touches the computer.
+import { bare } from './everyday.ts';
 import type { ScreenElement } from './types.ts';
 
 export type DeviceAsk =
@@ -13,26 +14,39 @@ const tail = /(?:[, ]+(?:please|now|for me|right now|thanks|thank you))+[.!? ]*$
 /** Words for something worn on or in the ears, or a speaker. With no name said, the first such device is meant. */
 export const sounding = /\b(?:air ?pods?|ear ?(?:phones?|buds?|pods?)|head ?(?:phones?|sets?)|buds?|beats|speakers?|sound ?bar|jbl|bose|sony|homepod)\b/i;
 const mine = /^(?:my |the |a |our )+/i;
+/** Words that make it something else: "the speaker icon", "speaker notes", "headphones as a microphone". */
+const other = /\b(?:icon|button|settings?|app|mode|volume|notes?|effects?|phone|as|instead|is|are|was|not|website|review|price|battery|case|firmware|manual|joke|poem|essay|story|meaning|socks|shoes)\b/i;
 const thing = (t: string) => t.replace(mine, '').replace(/\b(?:bluetooth|wireless|device)\b/gi, ' ').replace(/[.!?]+$/, '').replace(/\s+/g, ' ').trim();
 
 export function deviceAsk(words: string): DeviceAsk | null {
-  const t = words.trim().replace(/[\u2018\u2019]/g, "'").replace(hello, '').replace(tail, '').replace(/[.!?]+$/, '').trim(), s = t.toLowerCase();
+  // Said the way people say things: "do one thing, kindly turn on the blue tooth for me right now".
+  const t = bare(bare(words).replace(hello, '').replace(tail, '')).replace(/[.!?]+$/, '').replace(/\bblue tooth\b/gi, 'bluetooth').replace(/\bwi[- ]fi\b|\bwify\b/gi, 'wifi').replace(/\b(air|ear|head) (pods?|phones?|buds?|sets?)\b/gi, '$1$2').trim(), s = t.toLowerCase();
   let m: RegExpExecArray | null;
   const net = (w: string): 'wifi' | 'bluetooth' => (/blue/.test(w) ? 'bluetooth' : 'wifi');
-  if ((m = /^(?:turn|switch|put) (on|off) (?:the |my )?(wi-?fi|wi fi|wireless|bluetooth|blue tooth)$/.exec(s))) return { do: 'switch', what: net(m[2]!), on: m[1] === 'on' };
-  if ((m = /^(?:turn|switch|put) (?:the |my )?(wi-?fi|wi fi|wireless|bluetooth|blue tooth) (on|off)$/.exec(s))) return { do: 'switch', what: net(m[1]!), on: m[2] === 'on' };
-  if ((m = /^(enable|disable|start|stop) (?:the |my )?(wi-?fi|wi fi|wireless|bluetooth|blue tooth)$/.exec(s))) return { do: 'switch', what: net(m[2]!), on: /enable|start/.test(m[1]!) };
+  const nets = '(wi-?fi|wi fi|wireless|bluetooth|blue tooth|internet)';
+  if ((m = new RegExp(`^(?:turn|switch|put) (on|off) (?:the |my )?${nets}$`).exec(s))) return { do: 'switch', what: net(m[2]!), on: m[1] === 'on' };
+  if ((m = new RegExp(`^(?:(?:turn|switch|put|keep) )?(?:the |my )?${nets} (on|off)$`).exec(s))) return { do: 'switch', what: net(m[1]!), on: m[2] === 'on' };
+  if ((m = new RegExp(`^(enable|disable|start|stop|activate|deactivate) (?:the |my )?${nets}$`).exec(s))) return { do: 'switch', what: net(m[2]!), on: /enable|start|^activate/.test(m[1]!) };
+  // "Disconnect from the Wi-Fi" is the switch too, and "connect to Wi-Fi" with no name turns it on.
+  if (/^(?:disconnect|get off|log off)(?: from)?(?: the| my)? (?:wifi|internet|wireless)$/.test(s)) return { do: 'switch', what: 'wifi', on: false };
+  if (/^(?:connect|get on|reconnect)(?: to)?(?: the| my)? (?:wifi|internet|wireless)$/.test(s)) return { do: 'switch', what: 'wifi', on: true };
+  // "Connect Bluetooth": the page, and whatever is waiting there.
+  if (/^(?:connect|pair)(?: to| with| via| the| my)* bluetooth(?: device)?$/.test(s)) return { do: 'connect', name: '' };
   // "Open Bluetooth settings and connect to my magic mouse": the page is named, so any device on it may be meant.
   if ((m = /^(?:open|go to|show)(?: the| my)? bluetooth(?: settings?| page| menu)?(?:,? and(?: then)?|,? then|,) (connect|disconnect|pair)(?: (?:to|with|from))?(?: (.{2,50}))?$/.exec(s))) return { do: m[1] === 'disconnect' ? 'disconnect' : 'connect', name: thing(m[2] ?? '') };
   if ((m = /^(connect|disconnect|pair)(?: (?:to|with|from))? (.{2,50}?) (?:on|in|from|via|over|through|using|with) bluetooth$/.exec(s))) return { do: m[1] === 'disconnect' ? 'disconnect' : 'connect', name: thing(m[2]!) };
   if ((m = /^(?:connect|pair)(?: to| with)? (?:my |the )?(.{2,50}?(?:mouse|keyboard|trackpad|controller|speaker|watch|tablet|pen))$/.exec(s))) return { do: 'connect', name: thing(m[1]!) };
   // Another network: "connect to the Home wifi", "switch wifi to Office", "join the network called Cafe".
-  if ((m = /^(?:connect|join|switch|change)(?: (?:to|me to|the wi-?fi to|wi-?fi to|my wi-?fi to|the network to))? (?:the |my |a )?(?:(?:wi-?fi|wireless|network)(?: network)? (?:called |named )?(.{2,40})|(.{2,40}?) (?:wi-?fi|wireless|network|hotspot)(?: network)?)$/.exec(s))) { const n = (m[1] ?? m[2] ?? '').replace(/^(?:to |called |named )+/, '').trim(); if (n && !/^(?:different|another|other|new|the|a|my)$/.test(n)) return { do: 'network', name: n }; }
-  if ((m = /^(?:disconnect|unpair from|turn off) (?:from )?(.{2,40})$/.exec(s)) && sounding.test(m[1]!)) return { do: 'disconnect', name: thing(m[1]!) };
+  if ((m = /^(?:connect|join|switch|change)(?: (?:to|me to|the wi-?fi to|wi-?fi to|my wi-?fi to|the network to))? (?:the |my |a )?(?:(?:wi-?fi|wireless|network)(?: network)? (?:called |named )?(.{2,40})|(.{2,40}?) (?:wi-?fi|wireless|network|hotspot)(?: network)?)$/.exec(s))) { const n = (m[1] ?? m[2] ?? '').replace(/^(?:to |called |named )+/, '').trim(); if (n && !/^(?:different|another|other|new|the|a|my|social|neural|professional|support|sales|computer|company|mobile|cellular|local|whole|same|settings?|preferences|password|name|speed|drive|share|printer|vpn|error|issue|problem|adapter|card|icon)\b/.test(n) && !/\b(?:settings?|password|speed|name)$/.test(n)) return { do: 'network', name: n }; }
+  if ((m = /^(?:disconnect|unpair|unpair from|turn off|remove) (?:from )?(.{2,40})$/.exec(s)) && sounding.test(m[1]!) && !other.test(m[1]!)) return { do: 'disconnect', name: thing(m[1]!) };
   // "Connect my earphones, let the audio come from my earphones": the first half says it all.
-  if ((m = /^(connect|pair|turn on|use)(?: to| with)? (.{2,40}?)(?:[, ]+(?:and |so |then |let |to |for |with ).*)?$/.exec(s)) && (sounding.test(m[2]!) || /^(?:connect|pair)/.test(m[1]!) && /^my /.test(m[2]!)) && !/\b(?:wi-?fi|internet|network|vpn|hotspot|printer|phone|server|account|email|calendar)\b/.test(m[2]!)) return { do: 'connect', name: thing(m[2]!) };
+  if ((m = /^(connect|reconnect|pair|turn on|use)(?: to| with)? (.{2,40}?)((?:[, ]+(?:and |so |then |let |to |for |with ).*)?)$/.exec(s)) && (sounding.test(m[2]!) && !/\b(?:wi-?fi|internet|network|vpn|hotspot|printer|i?phone|server|account|email|calendar|tv|television|monitor)\b/.test(m[2]!) || /^(?:connect|reconnect|pair)/.test(m[1]!) && /^my /.test(m[2]!) && m[2]!.split(' ').length <= 4 && !/\b(?:wi-?fi|internet|network|vpn|hotspot|printer|i?phone|ipad|tv|television|monitor|display|projector|drive|disk|camera|server|account|email|calendar|bank|wallet|card|domain|database|repo|github|google|slack|spotify|notion|dropbox|instagram|facebook|whatsapp|telegram|discord|outlook|gmail|website|site|laptop|computer|mac)\b/.test(m[2]!)) && !other.test(m[2]!)
+    // "Connect my laptop to the TV" joins two other things. "To this Mac" only says where.
+    && !/^[, ]+(?:to|with) (?!(?:this|the|my) (?:mac|macbook|laptop|computer|pc)\b|bluetooth\b|it\b)/.test(m[3]!)) return /^use/.test(m[1]!) && /\b(?:mac|laptop|computer|built)/.test(m[2]!) ? { do: 'output', name: thing(m[2]!) } : { do: 'connect', name: thing(m[2]!) };
   if ((m = /^(?:(?:play|send|put|route|let|get|switch|change|move|set)(?: the| my)? (?:sound|audio|music|output|volume)(?: output)?(?: come| go| play)?(?: to| through| from| on| via| in| out of) )(.{2,40})$/.exec(s))) return sounding.test(m[1]!) || /\b(?:mac|laptop|computer|built)/.test(m[1]!) ? { do: 'output', name: thing(m[1]!) } : null;
-  if ((m = /^(?:switch|change) (?:to|over to) (?:the |my )?(.{2,40})$/.exec(s)) && sounding.test(m[1]!)) return { do: 'output', name: thing(m[1]!) };
+  if ((m = /^(?:switch|change) (?:to|over to) (?:the |my )?(.{2,40})$/.exec(s)) && sounding.test(m[1]!) && !other.test(m[1]!)) return { do: 'output', name: thing(m[1]!) };
+  // "Play through the laptop speakers", "I want the sound from my earphones", "audio from earphones"
+  if ((m = /^(?:(?:play|output|hear)(?: it| everything| this)?|(?:i want|i need|give me|get me)(?: the| my)? (?:sound|audio|music)(?: to (?:come|play|go))?|(?:the |my )?(?:sound|audio|output)) (?:to|through|from|on|via|out of|in) (.{2,40})$/.exec(s)) && (sounding.test(m[1]!) && /(?:phones?|pods?|buds?|sets?|speakers?|bar|homepod|beats)$/.test(m[1]!) || /\b(?:mac|laptop|computer|built)[\w -]* speakers?$/.test(m[1]!)) && !other.test(m[1]!)) return { do: 'output', name: thing(m[1]!) };
   return null;
 }
 
@@ -95,4 +109,4 @@ export function outputRow(elements: ScreenElement[], name: string): ScreenElemen
 }
 
 /** "Clear all my notifications", "dismiss the notifications". */
-export const noticesAsk = (words: string) => /^(?:clear|dismiss|remove|delete|close|get rid of|wipe)(?: (?:all|out|away))*(?: of)?(?: (?:my|the|these|those))?(?: (?:all|pending|old))? notifications?(?: (?:away|now|please|for me|from (?:my |the )?(?:screen|mac|computer|notification cent(?:er|re))))*[.! ]*$/i.test(words.trim().replace(hello, ''));
+export const noticesAsk = (words: string) => /^(?:clear|dismiss|remove|delete|close|get rid of|wipe|empty)(?: (?:all|out|away|up))*(?: of)?(?: (?:my|the|these|those))?(?: (?:all|pending|old|unread))? (?:notifications?|notification cent(?:er|re))(?: (?:away|now|please|for me|from (?:my |the )?(?:screen|mac|computer|notification cent(?:er|re))))*[.! ]*$/i.test(bare(bare(words).replace(hello, '')));

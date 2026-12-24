@@ -38,7 +38,7 @@ function dayNamed(said: string, now: Date, from = today(now)): Date | null {
 
 function dates(s: string, now: Date): string | null {
   let m: RegExpExecArray | null;
-  if ((m = /^(?:whats |what is |what |tell me |is )?(?:the )?(?:current )?time(?: is it| it is)?(?: right)?(?: now)? in ([a-z ]+?)(?: right now| now| right| at the moment)?$/.exec(s))) {
+  if ((m = /^(?:whats |what is |what |what would be |what will be |what must be |is )?(?:the )?(?:current |local |exact )?time(?: is it| it is| would it be)?(?: right)?(?: now)?(?: there| over there| over| out there| back)? (?:in|at) ([a-z ]+?)(?: right now| now| right| at the moment| currently| at present| today)?$/.exec(s)) || (m = /^(?:whats |what is |what )?(?:the )?(?:current |local )?([a-z ]+?) time(?: right now| now| at the moment| currently)?$/.exec(s)) && zones[m[1]!]) {
     const zone = zones[m[1]!]; return zone ? `It’s **${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })}** in ${place(m[1]!)}, ${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: zone })}.` : null;
   }
   if ((m = /^(?:how many )?(days|weeks)(?: (?:are |is )?(?:there |left )?)? ?(?:until|till|til|to|before) (?:it is |its )?(.+)$/.exec(s)) || (m = /^(how long)(?: is it)? (?:until|till|til) (.+)$/.exec(s))) {
@@ -92,18 +92,47 @@ function chance(s: string): string | null {
   const m = /^(?:pick|choose|give me|tell me|generate) (?:a|any) (?:random )?number (?:between|from) (\d{1,6}) (?:and|to) (\d{1,6})$/.exec(s), a = Number(m?.[1]), b = Number(m?.[2]); return m && b > a ? `**${a + Math.floor(Math.random() * (b - a + 1))}**` : null;
 }
 
+const leadIn = /^(?:(?:hey |hi |ok |okay )?(?:asku|ask you|ask u),? |(?:please|kindly|just|so|and|also|well|now|ok|okay|hey|quickly|actually|by the way),? |(?:can|could|would|will) (?:you|u) (?:please |kindly |just |quickly )?(?:tell me|tell us|let me know|check|find out|work out|calculate)(?: (?:quickly|once|again))? |(?:tell me|tell us|let me know|may i know)(?: (?:quickly|once|again))? |do (?:you|u) (?:happen to )?know |(?:have you )?any idea |i (?:want|need|would like|wanna|wanted)(?: you)? to (?:know|check|find out|tell me) |id like to know |i was wondering |(?:to )?know (?=(?:the|what|whats|how|if|whether)\b)|what do (?:you|i|we) get (?:if|when) (?:you|i|we) )/i;
+const leadOut = /[, ]+(?:please|pls|for me|thanks|thank you|asku|exactly|only|by the way|if you can|can you|could you|do you know|tell me|quickly|once)$/i;
+/**
+ * A question without what is said around it: "Asku, can you tell me what's the time in Hyderabad right now please" is
+ * "whats the time in Hyderabad right now". The letters stay as they were. "Now" stays too: it is part of "3 days from now".
+ */
+export function asked(words: string): string {
+  let s = words.replace(/[’‘']/g, '').replace(/[?!.…]+$/, '').trim();
+  for (let was = ''; was !== s; ) { was = s; s = s.replace(leadIn, '').replace(leadOut, '').trim(); }
+  // "Do you know what 48 times 17 is": the way a question is put inside another one.
+  return s.replace(/^(?:if|whether) (?=\d{4} )/i, 'is ').replace(/^(what|how much) (?!is\b|s\b|are\b|time\b|day\b|date\b|percent|was\b|will\b)(.+) (is|are)$/i, '$1 $3 $2');
+}
+
+const tensSaid = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+/** Numbers that were said, as digits: "twelve times twelve" is "12 times 12", "five hundred" is "500". Only for sums, where every word has to be a number or a sign. */
+export function numerals(text: string): string {
+  const unit = counts.join('|'), ten = tensSaid.join('|'), word = `(?:${unit}|${ten}|hundred|thousand|lakh|million)`;
+  return text.replace(new RegExp(`\\b${word}(?:(?:[ -]| and )${word})*\\b`, 'gi'), (run) => {
+    let total = 0, part = 0;
+    for (const w of run.toLowerCase().split(/[ -]/)) {
+      if (w === 'and') continue;
+      if (counts.includes(w)) part += counts.indexOf(w); else if (tensSaid.includes(w)) part += (tensSaid.indexOf(w) + 2) * 10; else if (w === 'hundred') part = (part || 1) * 100;
+      else { total += (part || 1) * (w === 'thousand' ? 1000 : w === 'lakh' ? 100_000 : 1_000_000); part = 0; }
+    }
+    return String(total + part);
+  });
+}
+
 export function facts(words: string, now: Date): string | null {
-  if (words.length > 120) return null;
-  const s = words.toLowerCase().replace(/[’‘']/g, '').replace(/%/g, ' percent').replace(/,(?!\d{2,3}\b)|[?!]|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^what s /, 'whats ').replace(/^(?:tell me|do you know) (?=what|how)/, '');
+  if (words.length > 140) return null;
+  const s = asked(words.toLowerCase().replace(/[’‘']/g, '').replace(/%/g, ' percent').replace(/,(?!\d{2,3}\b)|[?!]|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().replace(/^what s /, 'whats '));
   const m = /^(?:how (?:do|would|can) (?:you|i|we) spell|spell|what is the spelling of|whats the spelling of|(?:the )?spelling of|how is) (?:the word )?([a-z]+)(?: spelled| spelt)?$/.exec(s), word = m && !(/^how is/.test(s) && !/spel/.test(s)) && spellings.find((x) => x.includes(m[1]!) || x[0] === m[1]);
   if (word) return `**${word[0]}**: ${[...word[0]!.toUpperCase()].join(' ')}`;
-  return dates(s, now) ?? sums(s) ?? converted(s) ?? chance(s);
+  const n = numerals(s);
+  return dates(s, now) ?? sums(s) ?? converted(s) ?? chance(s) ?? (n !== s ? sums(n) ?? converted(n) ?? chance(n) : null);
 }
 
 const coins: Record<string, string> = { dollar: 'dollars', dollars: 'dollars', 'us dollar': 'US dollars', 'us dollars': 'US dollars', usd: 'US dollars', bucks: 'dollars', rupee: 'rupees', rupees: 'rupees', inr: 'rupees', 'indian rupees': 'rupees', rs: 'rupees', euro: 'euros', euros: 'euros', eur: 'euros', pound: 'pounds', pounds: 'pounds', gbp: 'British pounds', 'british pounds': 'British pounds', yen: 'yen', 'canadian dollars': 'Canadian dollars', 'australian dollars': 'Australian dollars', dirhams: 'dirhams', aed: 'dirhams', yuan: 'yuan', bitcoin: 'bitcoin', bitcoins: 'bitcoin' };
 /** "100 dollars in rupees". The rate changes all day, so it is looked up and never guessed. Two pounds or two kinds of the same coin are not money here. */
 export function exchange(words: string): { search: string; say: string } | null {
-  const s = words.toLowerCase().replace(/[’']/g, '').replace(/[?.!]+$/, '').trim(), C = Object.keys(coins).sort((a, b) => b.length - a.length).join('|');
+  const s = asked(words.toLowerCase()), C = Object.keys(coins).sort((a, b) => b.length - a.length).join('|');
   const m = new RegExp(`^(?:convert |how much is |how much are |what is |whats )?${N} (${C}) (?:in|to|into) (${C})$`).exec(s), t = m ? null : new RegExp(`^how many (${C}) (?:is|are|in|for)(?: there in)? ${N} (${C})$`).exec(s);
   const from = coins[(m?.[2] ?? t?.[3]) ?? ''], to = coins[(m?.[3] ?? t?.[1]) ?? ''], n = m?.[1] ?? t?.[2];
   const one = amount(n ?? '') === 1 && from ? from.replace(/s$/, '') : from;

@@ -9,14 +9,41 @@ import { repaired } from './words.ts';
  */
 const small = 'hey|hi|ok|okay|alright|all right|so|well|yeah|yes|and|then|also|now|um+|uh+|hmm+|er|actually|just|simply|please|pls|kindly|quickly|asku|buddy|bro|man|sir|dude|yaar|arre';
 /** Ways into a request. "Can I" and "I can" are what dictation makes of "can you". "Should I" and "how do I" are real questions and stay. */
-const before = new RegExp(`^(?:${small}|do one thing|one thing|listen|(?:can|could)(?: (?:just|please))* (?:you|u|i|we)|(?:will|would)(?: (?:just|please))* (?:you|u)|(?:you|u|i|we) (?:can|could)|i (?:ask|asked|told|am asking|am telling|want|need|would like)(?: you| u)?(?: to)?|i'(?:m asking|m telling|d like)(?: you)?(?: to)?|i said|try to|go ahead and|help me(?: to)?|let'?s|let us|let me)(?= )`);
-const after = / (?:please|pls|now|right now|for me|quickly|fast|asap|immediately|once|na|yaar|bro|buddy|man|sir|dude|asku|thanks|thank you|ok|okay|(?:will|can|could|would) (?:you|u)|if you can|if possible|real quick)$/;
+const before = new RegExp(`^(?:${small}|(?:please )?do one thing|one thing|listen|do me a favou?r(?: and)?|ask (?:you|u)(?: to)?(?= (?:to|open|close|play|pause|what|whats|what's|when|where|who|how|can|could|please|is|tell)\\b)|(?:can|could)(?: (?:just|please))* (?:you|u|i|we)|(?:will|would)(?: (?:just|please))* (?:you|u)|(?:you|u|i|we) (?:can|could)|i (?:ask|asked|told|am asking|am telling|want|need|would like)(?: you| u)?(?: to)?|i'(?:m asking|m telling|d like)(?: you)?(?: to)?|i said|try to|go ahead and|help me(?: to)?|let'?s|let us|let me)(?= )`);
+const after = / (?:please|pls|now|right now|for me|quickly|fast|asap|immediately|once|only|itself|na|yaar|bro|buddy|man|sir|dude|asku|thanks|thank you|ok|okay|(?:will|can|could|would) (?:you|u)|if you can|if possible|real quick)$/;
+
+/** An amount that was said: "10", "ten", "a", "half". */
+const said = '(?:\\d+(?:\\.\\d+)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty five|fifty|sixty|seventy|eighty|ninety|hundred|half|few|couple)';
+const measure = '(?:seconds?|secs?|minutes?|mins?|percent|times|steps?|notch(?:es)?)';
+/**
+ * Words that soften a request and change nothing: "forward a little bit, like 10 seconds" is "forward 10 seconds",
+ * "kind of a lot" is "a lot". With `all`, "about 10 seconds" is "10 seconds" too, which a search must never lose.
+ */
+export function unhedged(s: string, all = true): string {
+  return s.replace(/\b(?:like|kind of|sort of|kinda|sorta|just|maybe|only) (?=a (?:little|bit|lot|tad|touch|few|couple|notch)\b)/gi, '')
+    .replace(new RegExp(`\\b(?:${all ? 'like|maybe|say|about|around|roughly|approximately|some' : 'like'}) (?=${said} (?:and a half )?(?:more )?${measure}\\b)`, 'gi'), '')
+    .replace(new RegExp(`\\b(?:a (?:little bit|little|bit|tad|touch)|slightly|somewhat)(?: more)?,? (?=(?:by |for |of )?${said} (?:and a half )?${measure}\\b)`, 'gi'), '');
+}
 
 /** The command itself, without greetings, politeness and fillers, in small letters and American spelling. */
 export function core(words: string): string {
   let s = repaired(words).toLowerCase().replace(/[’‘]/g, "'").replace(/%/g, ' percent').replace(/[.,!?…;:"“”]+(?=\s|$)/g, ' ').replace(/(m(?:in|ax)im)ise/g, '$1ize').replace(/\bcentre\b/g, 'center').replace(/\s+/g, ' ').trim();
   for (let was = ''; was !== s; ) { was = s; s = s.replace(before, '').replace(after, '').trim(); }
-  return s;
+  return unhedged(s).replace(/\s+/g, ' ').trim();
+}
+
+const beforeKept = new RegExp(`${before.source.replace(/\(\?= \)$/, '')}[,:]? +`, 'i'), afterKept = new RegExp(`[, ]+${after.source.replace(/^ /, '').replace(/\$$/, '')}[.!?…]*$`, 'i');
+/**
+ * The request with its own letters and marks, without the words people say around it: "Do one thing, open YouTube
+ * right now only" is "open YouTube". For the files that read names, searches and sums, which core() would spoil.
+ */
+export function bare(words: string): string {
+  const text = repaired(words).replace(/[’‘]/g, "'").trim();
+  // "Can I open an account without a card" is a real question.
+  if (/^(?:can|could|will|would) (?:i|we)\b/i.test(text) && /\b(?:without|legally|if|or|when|while|offline|still|safely|ever|online)\b/i.test(text)) return text;
+  let s = text.replace(/[.!?…]+$/, '');
+  for (let was = ''; was !== s; ) { was = s; s = s.replace(beforeKept, '').replace(afterKept, '').trim(); }
+  return unhedged(s, false).replace(/\s+/g, ' ').trim();
 }
 
 const verbs = /^(?:open|close|play|pause|stop|resume|continue|rewind|skip|forward|mute|unmute|minimize|maximize|enlarge|shrink|scroll|click|press|tap|hit|type|fill|send|add|delete|remove|rename|move|copy|paste|cut|save|print|undo|redo|turn|set|switch|go|refresh|reload|zoom|lock|quit|exit|launch|start|restart|increase|decrease|raise|lower|download|upload|make (?:it|this|the \w+) (?:full|big|small|loud|quiet|bright|dim|fast|slow)\w*|put (?:it|this|the \w+) (?:in|on|to)|take (?:a )?screenshot|full ?screen|new tab)\b/;
@@ -38,6 +65,25 @@ const num = (w: string) => (/^\d+$/.test(w) ? Number(w) : count[w] ?? tens[w] ??
 const tubeOf = (k: Known) => k.site === 'youtube';
 const film = '(?:video|trailer|movie|film|clip|song|episode|teaser|short)';
 
+const ones = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+/** A number as it was said: "45", "ten", "twenty five". */
+const heardNumber = (w: string): number => { if (/^\d+$/.test(w)) return Number(w); const [a, b] = w.split(/[ -]/); return ones.includes(a!) && !b ? ones.indexOf(a!) : tens[a!] && !b ? tens[a!]! : tens[a!] && ones.indexOf(b!) > 0 && ones.indexOf(b!) < 10 ? tens[a!]! + ones.indexOf(b!) : NaN; };
+const digitsOr = '(?:\\d+|[a-z]+(?:[ -][a-z]+)?)';
+/** How far to go in a video, once "a", "an" and "the" are gone: "10 seconds", "minute and half", "few seconds", "bit". */
+const much = `(?:${digitsOr} (?:seconds?|secs?)|\\d+s|(?:${digitsOr} )?(?:and half )?(?:minutes?|mins?)(?: and half)?(?: (?:and )?${digitsOr} (?:seconds?|secs?))?|half minute|(?:very |tiny )?(?:little bit|little|bit|few seconds|some seconds|few secs|couple of seconds|couple seconds)(?: more)?)`;
+/** The seconds in it, or null when it is no length of time. */
+function span(text: string): number | null {
+  let m: RegExpExecArray | null;
+  if (/^(?:very |tiny )?(?:little bit|little|bit|few seconds|some seconds|few secs|couple of seconds|couple seconds)(?: more)?$/.test(text)) return 10;
+  if (text === 'half minute') return 30;
+  if ((m = /^(\d+)s$/.exec(text)) || (m = new RegExp(`^(${digitsOr}) (?:seconds?|secs?)$`).exec(text))) { const n = heardNumber(m[1]!); return Number.isFinite(n) ? n : null; }
+  if ((m = new RegExp(`^(?:(${digitsOr}) )??(and half )?(?:minutes?|mins?)( and half)?(?: (?:and )?(${digitsOr}) (?:seconds?|secs?))?$`).exec(text))) {
+    const n = m[1] ? heardNumber(m[1]) : 1, more = m[4] ? heardNumber(m[4]) : 0; if (m[1] === 'half' && !m[2] && !m[3] && !m[4]) return 30;
+    return Number.isFinite(n) && Number.isFinite(more) && !(m[2] && m[3]) ? n * 60 + (m[2] || m[3] ? 30 : 0) + more : null;
+  }
+  return null;
+}
+
 export function everyday(words: string, k: Known): Quick[] | null {
   if (words.length > 120) return null;
   const s = core(words), t = s.replace(/\b(?:the|this|that|my|a|an|current)\b/g, ' ').replace(/\s+/g, ' ').trim();   // t: without the little words that change nothing
@@ -52,10 +98,10 @@ export function everyday(words: string, k: Known): Quick[] | null {
   };
 
   // Tabs and windows
-  const make = '(?:(?:open|create|start|make|get|give|add|launch|show)(?: up)?(?: me)? )?', fresh = '(?:brand )?(?:new|another|one more|one new|fresh|extra)';
+  const make = '(?:(?:open|create|start|make|get|give|add|launch|show)(?: up)?(?: me)? )?', fresh = '(?:brand )?(?:new|another|one more|one new|fresh|extra|blank|empty)';
   if ((m = new RegExp(`^${make}${fresh}(?: (${named}))?(?: browser)? (tab|window)(?: (?:in|on) (?:(${named})|browser))?$`).exec(t))) return inThe(m[1] ?? m[3], () => `${c}+${m![2] === 'tab' ? 't' : 'n'}`, m[2] === 'tab' ? 'New tab' : 'New window', true);
   if (/^(?:open|create|add) (?:up )?(?:one )?tab$/.test(t)) return key(`${c}+t`, 'New tab');
-  if ((m = new RegExp(`^${make}(?:${fresh} )?(?:(${named}) )?(?:private|incognito|in ?private)(?: browsing)?(?: (?:window|tab|mode))?(?: (?:in|on) (${named}))?$`).exec(t)) && /window|tab|mode|browsing|incognito/.test(t)) return inThe(m[1] ?? m[2], (a) => `${c}+shift+${firefox(a) ? 'p' : 'n'}`, 'New private window', false);
+  if ((m = new RegExp(`^(?:go |switch to |${make})(?:${fresh} )?(?:(${named}) )?(?:private|incognito|in ?private)(?: browsing)?(?: (?:window|tab|mode))?(?: (?:in|on) (${named}))?$`).exec(t)) && /window|tab|mode|browsing|incognito/.test(t)) return inThe(m[1] ?? m[2], (a) => `${c}+shift+${firefox(a) ? 'p' : 'n'}`, 'New private window', false);
   if (/^(?:close|shut)(?: down)? (?:one )?tab$/.test(t)) return key(`${c}+w`, 'Closed the tab');
   if ((m = /^(?:close|shut)(?: down)? (?:all )?(?:of )?(?:(?:the )?other tabs|(?:the )?tabs (?:except|except for|but|other than|apart from) (.+))$/.exec(s)) || /^(?:keep only|only keep) (?:this|the current) tab(?: open)?$/.test(s)) {
     // Only Safari has a key for it. "Except the YouTube" is this tab only while YouTube is in front.
@@ -69,12 +115,16 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (inBrowser && ((m = /^(?:(?:go|move|switch|change|jump) to |open |show(?: me)? )tab (?:number |no )?(\w+)$/.exec(t)) || (m = /^(?:(?:go|move|switch|change|jump) to |open |show(?: me)? )?(\w+) tab$/.exec(t)) || (m = /^tab (?:number |no )?(\d)$/.exec(t)))) { const n = num(m[1]!); if (n >= 1 && n <= 8) return key(`${c}+${n}`, `Tab ${n}`); }
 
   // The page
-  if (/^(?:(?:go|move|take me|take) (?:one )?(?:page )?back(?: (?:one|to (?:previous|last)) page)?|(?:go to )?previous page|one page back)$/.test(t)) return key(k.mac ? 'cmd+[' : 'alt+left', 'Went back');
+  if (/^(?:(?:go|move|take me|take) (?:one )?(?:page )?back(?: (?:(?:one |to (?:previous|last) )?page))?|(?:go to )?previous page|one page back)$/.test(t)) return key(k.mac ? 'cmd+[' : 'alt+left', 'Went back');
   if (/^(?:go|move|take me) (?:one page )?forward(?: one page)?$/.test(t)) return key(k.mac ? 'cmd+]' : 'alt+right', 'Went forward');
+  if (/^(?:hard|force|full) (?:refresh|reload)(?: (?:it|page|tab|website|site))?$/.test(t) && inBrowser) return key(`${c}+shift+r`, 'Refreshed');
   if (/^(?:refresh|reload)(?: (?:it|page|tab|website|web page|webpage|site|browser))?(?: again)?$/.test(t)) return key(`${c}+r`, 'Refreshed');
   if ((m = /^(?:(?:go|scroll|jump|move|take me|get)(?: all way)?(?: back)?(?: (?:up|down))? to (?:very )?)?(top|bottom|end)(?: of (?:page|screen|website|site|article|document))?$/.exec(t)) && t.includes(' ')) { const up = m[1] === 'top'; return key(k.mac ? (up ? 'cmd+up' : 'cmd+down') : up ? 'ctrl+home' : 'ctrl+end', up ? 'At the top' : 'At the bottom'); }
   if ((m = /^(?:scroll|go) all way (up|down)$/.exec(t))) return key(k.mac ? `cmd+${m[1]}` : m[1] === 'up' ? 'ctrl+home' : 'ctrl+end', m[1] === 'up' ? 'At the top' : 'At the bottom');
-  if ((m = /^page (up|down)$/.exec(t)) || (m = /^(?:scroll|move|go) (?:(?:page|little|bit|little bit|further) )?(up|down)(?: page)?(?: (?:little|bit|little bit|some|more|further))*$/.exec(t))) return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/\b(?:little|bit)\b/.test(t) ? 5 : 12) }];
+  if ((m = /^page (up|down)$/.exec(t)) || (m = /^(?:(?:scroll|move|go)(?: back)?) (?:(?:page|little|bit|little bit|further|slowly|slightly) )?(up|down)(?: page)?(?: (?:little|bit|little bit|some|more|further|lot|slowly|slightly|again|(?:\w+) times|twice|once))*$/.exec(t)) || (m = /^(?:scroll|scroll page)()(?: (?:little|bit|little bit|more|further|lot|slowly))*$/.exec(t))) {
+    const times = /\btwice\b/.test(t) ? 2 : num(/(\w+) times$/.exec(t)?.[1] ?? 'one'); if (!(times >= 1 && times <= 5)) return null;
+    return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/\b(?:little|bit|slowly|slightly)\b/.test(t) ? 5 : /\blot\b/.test(t) ? 30 : 12) * times }];
+  }
   if ((m = /^zoom (?:(?:page|screen|it) )?(in|out)(?: (?:on )?(?:page|screen|it))?(?: (?:little|bit|little bit|more|again))*$/.exec(t))) return key(m[1] === 'in' ? `${c}+=` : `${c}+-`, m[1] === 'in' ? 'Zoomed in' : 'Zoomed out');
   if (/^(?:make|do) (?:it|text|letters|page|font|words) (?:bit |little |little bit )?(?:bigger|larger)$/.test(t) && inBrowser && !/ it /.test(t)) return key(`${c}+=`, 'Zoomed in');
   if (/^(?:make|do) (?:text|letters|page|font|words) (?:bit |little |little bit )?smaller$/.test(t) && inBrowser) return key(`${c}+-`, 'Zoomed out');
@@ -97,43 +147,53 @@ export function everyday(words: string, k: Known): Quick[] | null {
   if (tube) {
     if (new RegExp(`^(?:(?:go|jump|skip|move|take(?: me)?|take it|seek|put it|play)(?: ${it})? (?:to|from|in|at) )?(?:exact )?(?:middle|center|half|half ?way|half way point|mid|50 percent)(?: (?:of|in) ${it})?$`).test(t) || /^(?:go|jump|skip) half ?way(?: through (?:it|video|trailer|movie))?$/.test(t)) return on('5', 'In the middle');
     if ((m = new RegExp(`^(?:go|jump|skip|seek) to ([1-9])0 percent(?: of ${it})?$`).exec(t))) return on(m[1]!, `At ${m[1]}0 percent`);
-    if (new RegExp(`^(?:(?:go|jump|skip|move|take(?: me)?|take it)(?: back)? to (?:very )?(?:start|starting|beginning|begining)(?: of ${it})?|(?:play|start|run)(?: ${it})? (?:again )?from (?:(?:very )?(?:start|starting|beginning|begining)|first)|(?:restart|replay)(?: ${it})?|(?:play|start) ${it} (?:again|over|all over again)|start ${film} over)$`).test(t)) return on('0', 'From the start');
-    if ((m = new RegExp(`^(?:(?:go|skip|jump|move|take|play|fast|bring)(?: ${it})? )?(?:fast )?(back|backwards?|forwards?|ahead|rewind)(?: ${it})?(?:(?: by| for)? (?:(\\w+) (?:seconds?|secs?)|(?:little|bit|little bit|few seconds|some seconds)))?$`).exec(t)) && !/^(?:go|move|take|bring)?(?: it)? ?(?:back|forward|ahead)$/.test(t) || (m = /^(skip)(?: ahead| forward)? (\w+) (?:seconds?|secs?)$/.exec(t))) {
-      const back = /back|rewind/.test(m[1]!), n = m[2] ? num(m[2]) : 10;
-      return n >= 10 && n <= 120 && n % 10 === 0 ? on(back ? 'j' : 'l', `${back ? 'Back' : 'Forward'} ${n} seconds`, n / 10) : null;
+    if (new RegExp(`^(?:(?:go|jump|skip|move|take(?: me)?|take it)(?: back)? to (?:very )?(?:start|starting|beginning|begining)(?: of ${it})?|(?:play|start|run)(?: ${it})? (?:again )?from (?:(?:very )?(?:start|starting|beginning|begining)|first)|(?:restart|replay)(?: ${it})?|(?:play|start) ${it} (?:again|over|all over again)|start ${film} over|start (?:all )?over(?: again)?|(?:play|start) (?:all over )?again|from (?:very )?(?:start|beginning)|once more from (?:start|beginning))$`).test(t)) return on('0', 'From the start');
+    // "Forward 10 seconds", "skip ten seconds ahead", "go a bit back", "forward a minute and a half". Five seconds is an arrow key, ten a letter.
+    const mover = `(?:(?:go|skip|jump|move|take|play|bring|push|seek|scrub|wind|put|fast)(?: ${it})? )?`, way = '(back|backwards?|forwards?|ahead|rewind)', by = '(?:(?:by|for) )?';
+    if ((m = new RegExp(`^${mover}(?:fast )?${way}(?: ${it})?(?: ${by}(${much}))?$`).exec(t)) && !/^(?:go|move|take|bring|put|push|play|wind|seek|scrub)?(?: it)? ?(?:back|forward|ahead)$/.test(t) || (m = new RegExp(`^${mover}${by}(${much}) ${way}$`).exec(t)) && (m = [m[0], m[2]!, m[1]!] as unknown as RegExpExecArray) || (m = new RegExp(`^(skip|jump)(?: ahead| forward)? (${much})$`).exec(t))) {
+      const back = /back|rewind/.test(m[1]!), n = m[2] ? span(m[2]) : 10, tens = n === null ? 0 : Math.floor(n / 10);
+      if (n === null || n < 5 || n > 120 || n % 5) return null;
+      const say = `${back ? 'Back' : 'Forward'} ${n < 60 ? `${n} seconds` : `${Math.floor(n / 60)} minute${n < 120 ? '' : 's'}${n % 60 ? ` ${n % 60} seconds` : ''}`}`;
+      return [...on(back ? 'j' : 'l', say, tens), ...(n % 10 ? on(back ? 'left' : 'right', say) : [])];
     }
-    if (/^(?:faster|speed (?:it )?up|speed up (?:video|trailer|movie)|speed (?:video|trailer|movie) up|(?:play|make|run) (?:it|video|trailer|movie) (?:bit |little |little bit )?faster|increase (?:playback |video )?speed)$/.test(t)) return on('shift+.', 'Faster');
-    if (/^(?:slower|slow (?:it )?down|slow down (?:video|trailer|movie)|slow (?:video|trailer|movie) down|(?:play|make|run) (?:it|video|trailer|movie) (?:bit |little |little bit )?slower|(?:decrease|reduce|lower) (?:playback |video )?speed)$/.test(t)) return on('shift+,', 'Slower');
+    if (/^(?:faster|speed (?:it )?up|speed up (?:video|trailer|movie)|speed (?:video|trailer|movie) up|(?:play|make|run) (?:it|video|trailer|movie) (?:bit |little |little bit )?faster|(?:increase|raise) (?:playback |video )?speed)(?: (?:little bit|little|bit|more|slightly))*$/.test(t)) return on('shift+.', 'Faster');
+    if (/^(?:slower|slow (?:it )?down|slow down (?:video|trailer|movie)|slow (?:video|trailer|movie) down|(?:play|make|run) (?:it|video|trailer|movie) (?:bit |little |little bit )?slower|(?:decrease|reduce|lower) (?:playback |video )?speed)(?: (?:little bit|little|bit|more|slightly))*$/.test(t)) return on('shift+,', 'Slower');
+    if (/^(?:(?:turn on|turn off|switch to|go to|open|enter|exit|leave|use|put it in|play in) )?(?:theater|theatre|cinema) mode(?: (?:on|off))?$/.test(t)) return on('t', 'Switched theater mode');
     if (/^(?:(?:turn|switch|put) (?:on|off) (?:captions?|subtitles?|sub titles|cc|closed captions?)|(?:turn|switch|put) (?:captions?|subtitles?|sub titles|cc|closed captions?) (?:on|off)|(?:show|hide|enable|disable|add|remove)(?: me)? (?:captions?|subtitles?|sub titles|cc)|captions?|subtitles?|(?:captions?|subtitles?) (?:on|off))$/.test(t)) return on('c', 'Switched the captions');
     if (new RegExp(`^(?:un)?mute ${film}$`).test(t)) return on('m', t.startsWith('un') ? 'Sound on' : 'Muted');
     if (new RegExp(`^(?:continue|resume|(?:continue|resume|keep) (?:playing|watching|${it})(?: ${it})?)$`).test(t)) return on('k', 'Playing');
-    if (/^(?:play |go to |skip to |show |open )?next (?:video|one|song|trailer|short)$/.test(t) && !/short|one/.test(t)) return on('shift+n', 'Next');
+    if (/^(?:play |go to |skip to |show |open )?next (?:video|one|song|trailer|short)$/.test(t) && !/short|one/.test(t) || /^skip (?:video|song|trailer)$/.test(t)) return on('shift+n', 'Next');
     if (/^(?:play |go to |go back to )?previous (?:video|song)$/.test(t)) return on('shift+p', 'Previous');
   }
   // Music and videos anywhere, with the keys every player listens to.
   const tune = `(?:${film}|music|songs|audio|track|playback)`;
-  if (new RegExp(`^(?:pause(?: (?:it|${tune}))?|(?:stop|hold)(?: playing)? ${tune})$`).test(t)) return key('playpause', 'Paused');
+  if (new RegExp(`^(?:pause(?: (?:it|${tune}))?|(?:stop|hold)(?: playing)? ${tune})(?: for (?:second|sec|moment|minute|bit|while|one second|one minute|few seconds))?$`).test(t)) return key('playpause', 'Paused');
   if (/^(?:play|play it)$/.test(s) || new RegExp(`^(?:resume|unpause|un pause|continue)(?: playing)? (?:it|${tune})$|^(?:play|start|put on) (?:some )?(?:music|video)$|^(?:resume|unpause)$|^continue playing$`).test(t)) return seen || !/^(?:continue|resume)/.test(t) || /music|song/.test(t) || t === 'resume' ? key('playpause', 'Playing') : null;
   if (/^(?:(?:play|go to|skip to|change to) )?next (?:song|track|music)$|^skip (?:song|track|music)$|^change song$/.test(t)) return key('nexttrack', 'Next');
   if (/^(?:(?:play|go to|go back to) )?(?:previous|last) (?:song|track)(?: again)?$/.test(t)) return key('prevtrack', 'Previous');
 
   // Sound and light
-  const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|touch|notch|little|little bit|some|more|slightly))*';
+  const snd = '(?:volume|sound|audio|music)', bit = '(?: (?:by )?(?:lot|bit|touch|notch|little|little bit|tiny bit|tad|some|more|slightly|again))*';
   // A video may have its own switch, so the page in front is looked at first.
   if (new RegExp(`^(?:mute(?: (?:it|${snd}|computer|laptop|mac|pc|system))?|turn off ${snd}|turn ${snd} off|(?:sound|volume) off|(?:make it )?silent|silence)$`).test(t) || seen && new RegExp(`^mute ${film}$`).test(t)) return key('mute', 'Muted');
   if (new RegExp(`^(?:unmute(?: (?:it|${snd}|computer|laptop|mac|pc))?|un mute|turn on (?:volume|sound|audio)|turn (?:volume|sound|audio) (?:back )?on|(?:sound|volume) (?:back )?on)$`).test(t)) return key('volumeup', 'Sound on');
   const lot = /\b(?:lot|way)\b/.test(t) ? 6 : 2;
-  if (new RegExp(`^(?:(?:turn|crank|put) up ${snd}${bit}|(?:turn|crank|bring|put|bump|nudge|push) (?:it|${snd}) (?:way |right )?up${bit}|(?:it's|it is|its|${snd} is) too (?:quiet|low)|(?:increase|raise|boost|up) ${snd}${bit}|${snd} (?:up|increase|high|higher)${bit}|(?:make it |(?:play )?it |bit |little |little bit |more )*(?:louder)${bit}|(?:more|bit more|little more) volume)$`).test(t)) return key('volumeup', 'Louder', lot);
-  if (new RegExp(`^(?:turn down ${snd}${bit}|(?:turn|bring|put|knock|nudge) (?:it|${snd}) (?:way |right )?down${bit}|(?:decrease|lower|reduce|down|less) ${snd}${bit}|${snd} (?:down|decrease|low|lower|less)${bit}|(?:make it |bit |little |little bit |more )*(?:quieter|softer)${bit}|(?:it's|it is|its|${snd} is) too loud)$`).test(t)) return key('volumedown', 'Quieter', lot);
+  if (new RegExp(`^(?:(?:turn|crank|put|bump|pump|push|bring|take) up ${snd}${bit}|(?:turn|crank|bring|put|bump|nudge|push) (?:it|${snd}) (?:way |right )?up${bit}|(?:it's|it is|its|${snd} is) too (?:quiet|low)|(?:increase|raise|boost|up) ${snd}${bit}|${snd} (?:up|increase|high|higher)${bit}|(?:make it |(?:play )?it |bit |little |little bit |more )*(?:louder)${bit}|(?:more|bit more|little more) volume)$`).test(t)) return key('volumeup', 'Louder', lot);
+  if (new RegExp(`^(?:(?:turn|bring|take|put|tone) down ${snd}${bit}|(?:turn|bring|put|knock|nudge) (?:it|${snd}) (?:way |right )?down${bit}|(?:decrease|lower|reduce|down|less) ${snd}${bit}|${snd} (?:down|decrease|low|lower|less)${bit}|(?:make it |bit |little |little bit |more )*(?:quieter|softer)${bit}|(?:it's|it is|its|${snd} is) too loud)$`).test(t)) return key('volumedown', 'Quieter', lot);
   // Sixteen presses go all the way on a Mac, so any level can be reached by going down first and then up.
-  if (k.mac && (m = /^(?:(?:set|put|make|turn|change|keep|increase|decrease|reduce|raise|lower|bring)(?: up| down)? (?=.* (?:to|at) |.*(?:full|max|half))|(?:set|put|make|keep) )?(?:volume|sound)(?: up| down)?(?: level)? (?:to |at )?(?:(\d{1,3}|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?: percent)|(half|full|max|maximum))$/.exec(t) ?? /^(full|max|maximum|half) volume$/.exec(t) ?? /^(?:set|put|turn|change|keep|bring) (?:volume|sound)(?: up| down)? (?:to|at) ([1-9]\d|100)$/.exec(t))) {
+  if (k.mac && (m = /^(?:(?:set|put|make|turn|change|keep|increase|decrease|reduce|raise|lower|bring)(?: up| down)? (?=.* (?:to|at) |.*(?:full|max|half))|(?:set|put|make|keep) )?(?:volume|sound)(?: up| down)?(?: level)? (?:to |at )?(?:(\d{1,3}|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)(?: percent)|(half|full|max|maximum))$/.exec(t) ?? /^(full|max|maximum|half) volume$/.exec(t) ?? /^(?:set|put|turn|change|keep|bring|make) (?:volume|sound)(?: up| down)? (?:to|at) ([1-9]\d|100)$/.exec(t) ?? /^(?:volume|sound) ([1-9]\d|100)$/.exec(t))) {
     const w = m[1] && !/^(?:max|full|half)/.test(m[1]) ? num(m[1]) : (m[2] ?? m[1]) === 'half' ? 50 : 100, ups = Math.round(w * 16 / 100); if (w > 100) return null;
     return w === 100 ? key('volumeup', 'As loud as it goes', 16) : [...key('volumedown', 'Volume at the lowest', 16), ...key('volumeup', `Volume at about ${w} percent`, ups)];
   }
   if (k.mac) {
     const lit = '(?:brightness|screen brightness|display brightness)', shown = '(?:it|screen|display)', by = /\blot\b/.test(t) ? 6 : 3;
-    if (new RegExp(`^(?:turn up ${lit}${bit}|turn ${lit} up${bit}|(?:increase|raise|up) ${lit}${bit}|${lit} (?:up|increase|higher|high)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?brighter${bit}|${shown} is too (?:dark|dim))$`).test(t)) return key('brightnessup', 'Brighter', by);
-    if (new RegExp(`^(?:turn down ${lit}${bit}|turn ${lit} (?:right |way )?down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
+    // Sixteen steps here too, so a level is reached from the bottom.
+    if ((m = new RegExp(`^(?:(?:set|put|make|turn|change|keep|bring|increase|decrease|reduce|raise|lower) )?${lit}(?: up| down)?(?: level)? (?:to |at )?(?:(\\d{1,3}|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred) percent|(half|full|max|maximum))$`).exec(t) ?? new RegExp(`^(full|max|maximum|half) ${lit}$`).exec(t))) {
+      const w = m[1] && !/^(?:max|full|half)/.test(m[1]) ? num(m[1]) : (m[2] ?? m[1]) === 'half' ? 50 : 100; if (!(w >= 0 && w <= 100)) return null;
+      return w === 100 ? key('brightnessup', 'As bright as it goes', 16) : [...key('brightnessdown', 'Brightness at the lowest', 16), ...key('brightnessup', `Brightness at about ${w} percent`, Math.round(w * 16 / 100))];
+    }
+    if (new RegExp(`^(?:(?:turn|bring|take|put|bump) up ${lit}${bit}|turn ${lit} up${bit}|(?:increase|raise|up) ${lit}${bit}|${lit} (?:up|increase|higher|high)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?brighter${bit}|${shown} is too (?:dark|dim))$`).test(t)) return key('brightnessup', 'Brighter', by);
+    if (new RegExp(`^(?:(?:turn|bring|take|tone) down ${lit}${bit}|turn ${lit} (?:right |way )?down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
   }
 
   // The computer

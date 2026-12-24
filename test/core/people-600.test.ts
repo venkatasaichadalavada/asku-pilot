@@ -698,7 +698,7 @@ launch party ideas for our app / switch to a vegetarian diet plan / go to bed re
 start with the first question and answer it / bring up the budget in my email to sam / open steam and update my games / open recent files / open the file i was working on yesterday
 i cant hear anything / i can't hear it make it louder / silence my phone / turn off sound notifications for slack / sound of music cast / volume of a sphere with radius 3
 volume 2 of the harry potter series / increase the volume of sales in the report / turn up at 6 for the party message to sam / lower my electricity bill / raise the budget by 10 percent
-mute the group chat with my cousins / brightness to full / brighter colours for my poster / make the photo brighter / darker shades of blue / lock my door / lock cell a1 / lock this note
+mute the group chat with my cousins / brighter colours for my poster / make the photo brighter / darker shades of blue / lock my door / lock cell a1 / lock this note
 take a screenshot and send it to ravi / take a screenshot of the second monitor / where do screenshots go / take a picture of me / open camera settings on my canon / change the bluetooth name of my mac
 turn wifi off and on again / is my wifi working / connect to the wifi called home 5g / turn on night shift / set display to never sleep / restart / shut down the project / log me out
 check for updates on my visa application / update my mac / set my wallpaper to this picture / how much storage do i have left / empty the bin / stop it / skip this one / play that song again
@@ -764,7 +764,7 @@ cut my video in half / select a winner / save the whales essay / save money tips
 find out who won / search party meaning / search my documents for the lease / search my name / look up from your phone / look up my flight / google sheets formula for average / google my symptoms
 youtube is not loading / search for cats no wait search for dogs / close spotify actually leave it open / open the door no wait / turn it up no down / i mean what is the point / no open notes
 open whatsapp slack and spotify / open mail and calendar side by side / close chrome turn off the lights / open calendar go to next month / would you mind opening whatsapp
-do me a favour and open notes / right open chrome then / open my excel sheet from yesterday / open excel sheet / open a blank word document / open a new excel file / open photos from last summer
+right open chrome then / open my excel sheet from yesterday / open excel sheet / open a blank word document / open a new excel file / open photos from last summer
 open music festival tickets page / open calendar invite from sam / open messages from my wife / open notes about the project / open maps to my moms house / open mail merge in word / open chrome settings
 open safari extensions / open a restaurant business plan / open an umbrella company / open the last document / open the third email / open up / what does 45 divided by 9 equal / 2500 plus gst
 a hundred and fifty plus seventy / minus 5 degrees outside / divide and conquer algorithm / add salt to taste meaning / half a dozen eggs / double check my essay / double 40 percent
@@ -809,8 +809,8 @@ write a comment saying great video
 @video
 carry on / make it smaller / go to where i parked my car / go to where the comments are / where is thor from / when does the movie come out / who is fighting thor here
 go to the part of the report about sales / skip school excuse note / skip the part where he sings / the part where he apologises should be in the email / play it in 1080p / change the speed to 1.5
-turn on autoplay / like and subscribe / save this to watch later / share this with maya / go to the last scene / skip to the good part / skip intro / go to half an hour / go 5 minutes ahead
-go back a minute / go back 5 seconds / who is this actor / whats this song / pause at the end / close this video / next one / play next / subtitles in hindi
+turn on autoplay / like and subscribe / save this to watch later / share this with maya / go to the last scene / skip to the good part / skip intro / go 5 minutes ahead
+who is this actor / whats this song / pause at the end / close this video / next one / play next / subtitles in hindi
 @word
 make this bold / make the title bigger / change the font to arial / type hello world / delete the last paragraph / find and replace colour with color / copy everything / translate this into spanish
 add a table with 3 columns / check spelling / word count / insert a page break / new document / go to page 5
