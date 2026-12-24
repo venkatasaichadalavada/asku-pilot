@@ -878,7 +878,8 @@ export class Pilot {
     try {
       let cog = gear(shot.elements);
       // The player hides its buttons until the pointer is over the film.
-      if (!cog) { const film = shot.elements.find((e) => /video|player/i.test(e.role + ' ' + e.name) && e.rect[2] > 300 && e.rect[3] > 160); if (film) { await h.call('hover', { x: Math.round(film.rect[0] + film.rect[2] / 2), y: Math.round(film.rect[1] + film.rect[3] * 0.8) }).catch(() => {}); cog = await until((s) => gear(s.elements), 1500); } }
+      // A page that was opened a moment ago is still loading: give it a few seconds before giving up.
+      for (const until2 = Date.now() + 7000; !cog && Date.now() < until2 && !stopped(); ) { const film = shot.elements.find((e) => /video|player/i.test(e.role + ' ' + e.name) && e.rect[2] > 300 && e.rect[3] > 160); if (film) { await h.call('hover', { x: Math.round(film.rect[0] + film.rect[2] / 2), y: Math.round(film.rect[1] + film.rect[3] * 0.8) }).catch(() => {}); cog = await until((s) => gear(s.elements), 1200); } if (!cog) { await sleep(500); shot = await look(); cog = gear(shot.elements); } }
       if (!cog) return false;
       await press(cog); did.push('Opened the video’s settings');
       let line = await until((s) => qualityLine(s.elements));

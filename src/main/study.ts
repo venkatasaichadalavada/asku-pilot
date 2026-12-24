@@ -58,7 +58,8 @@ export class Study {
     const l = this.lesson; if (!l || !l.up && Date.now() - l.when > 600_000) return false;
     const say = boardSays(words); if (!say) return false;
     if (say === 'save' || say === 'notes') { if (this.h.busy()) return false; void this.keep(words, say); return true; }
-    if (!l.up || this.h.busy() && say === 'close') return false;
+    // While he works, a bare "stop" or "done" is for the task. Naming the board always closes it.
+    if (!l.up || this.h.busy() && say === 'close' && !/\b(?:board|whiteboard|lesson|drawing|explanation)\b/i.test(words)) return false;
     if (say === 'close') this.close(); else this.board?.webContents.send('board:do', say);
     return true;
   }
