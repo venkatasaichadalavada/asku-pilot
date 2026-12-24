@@ -44,7 +44,7 @@ function words(): string {
     case 'more': return `<div class="say card" role="alertdialog" aria-label="Keep going?"><h3>This is taking a while. Keep going?</h3><p class="q">${esc(s.status)}</p><div class="row"><button class="b p" data-act="more">Keep going</button><button class="b" data-act="enough">Stop</button></div></div>`;
     case 'problem': return `<div class="say card" role="alert"><h3>${esc(s.problem?.title)}</h3><p class="q">${esc(s.problem?.text)}</p><div class="row"><button class="b p" data-page="${esc(s.problem?.page)}">${s.problem?.page.startsWith('allow:') ? 'Turn it on' : 'Open settings'}</button><button class="b" data-act="again">Try again</button><button class="b" data-act="close">Close</button></div></div>`;
     case 'reply': {
-      if (naming) return `<div class="say card"><h3>Name this route</h3><p class="q">Say or type its name to run it again.</p><div class="name"><input id="name" maxlength="60" placeholder="Morning tabs" aria-label="Route name"><button class="b p" data-act="name">Save</button></div></div>`;
+      if (naming) return `<div class="say card"><button class="x" data-act="unname" aria-label="Cancel" title="Cancel">${I.x}</button><h3>Name this route</h3><p class="q">Say or type its name to run it again.</p><div class="name"><input id="name" maxlength="60" placeholder="Morning tabs" aria-label="Route name"><button class="b p" data-act="name">Save</button></div></div>`;
       const meta = [s.steps.length ? seconds(s.ms) : '', s.steps.length ? money(s.cost) : ''].filter(Boolean).join(', ');
       return `<div class="say answer" role="status"><button class="x" data-act="close" aria-label="Close" title="Close">${I.x}</button><p>${bold(esc(s.reply))}</p>${s.steps.length ? `<div class="foot"><button data-act="steps" aria-expanded="${showSteps}">${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, ${meta}</button>${s.canSave ? '<button data-act="save">Save as a route</button>' : ''}</div>` : ''}${showSteps ? `<ul>${s.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}</div>`;
     }
@@ -116,7 +116,9 @@ document.addEventListener('click', (e) => {
     case 'settings': return pilot.send('bar:settings', 'General');
     case 'hide': return pilot.send('bar:hide');
     case 'steps': showSteps = !showSteps; return draw();
-    case 'save': naming = true; pilot.send('bar:open'); return draw();
+    // The keyboard only: the answer stays, because the name is asked for on top of it.
+    case 'save': naming = true; pilot.send('bar:open', true); return draw();
+    case 'unname': naming = false; return draw();
     case 'name': return void saveName();
   }
 });

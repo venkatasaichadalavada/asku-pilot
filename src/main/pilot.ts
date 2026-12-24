@@ -249,6 +249,8 @@ export class Pilot {
     const last = this.lastWords; this.rounding = true; try { await this.run(task); } finally { this.rounding = false; this.lastWords = last; }
     return this.state.mode === 'reply' ? this.state.reply : null;
   }
+  /** Nothing is being done and nothing is being watched. */
+  private get idle(): boolean { return !this.agent.running && !this.starting && !this.teach; }
   get busy(): boolean { return this.agent.running || !!this.starting || !!this.teach || !!this.settleApproval || !!this.settleSoon || !!this.settleQuestion || !!this.settleMore || this.typing || this.state.mode === 'type'; }
   /** Its time has come. The person hears about it first, because Asku is about to use their mouse and keyboard. */
   async autorun(a: Automation): Promise<void> {
@@ -298,6 +300,8 @@ export class Pilot {
   }
   answerApproval(ok: boolean, words = ''): void {
     const s = this.settleApproval;
+    // A card that nothing waits behind any more, pressed once too often: the bar must not say "On it" forever.
+    if (!s && this.idle) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     // "Make it shorter" is neither yes nor no: it goes back to the model as a no with words.
     this.settleApproval = null; this.set({ mode: 'work', approval: null, status: ok ? 'On it' : 'Leaving it' });
     s?.({ yes: ok, words: ok || no.test(words) && words.split(/\s+/).length < 3 ? '' : words });
@@ -324,7 +328,7 @@ export class Pilot {
     const after = await this.inFront(), plain = (t: string) => t.replace(/[^\p{L}]+/gu, ' ').trim();
     return !signal.aborted && after.app === before.app && plain(after.window) === plain(before.window);
   }
-  answerQuestion(text: string): void { const s = this.settleQuestion; this.settleQuestion = null; this.set({ mode: 'work', question: '', choices: [], status: this.state.soon ? 'Starting' : 'Thanks', soon: '' }); s?.(text); }
+  answerQuestion(text: string): void { const s = this.settleQuestion; this.settleQuestion = null; if (!s && this.idle) return this.set({ ...structuredClone(restingBar), listening: this.state.listening }); this.set({ mode: 'work', question: '', choices: [], status: this.state.soon ? 'Starting' : 'Thanks', soon: '' }); s?.(text); }
   more(go: boolean): void { const s = this.settleMore; this.settleMore = null; s?.(go); }
   resume(): void { this.agent.resume(); this.set({ mode: 'work', status: 'Carrying on' }); }
   stop(): void {
@@ -956,7 +960,8 @@ export class Pilot {
       const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = bought ?? (w.by === 'fit' ? `**Opened “${title}” on ${name}**, ${top.offer.shown}.` : `**Opened “${title}” on ${name}.** Of the ${list.length} I compared, it has ${top.why}.`);
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared ${list.length} and opened “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost, canSave: false });
-      setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
+      // A page that was only opened leaves by itself. What happened to their cart stays until they have read it.
+      if (!bought) setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
       return true;
     } catch { return false; }
   }
@@ -1382,7 +1387,8 @@ export class Pilot {
     const shown = this.shownWay(words); if (shown === false) return;
     const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words; this.seen = null;
     const aloud = this.byVoice;
-    try { await this.start(shown ?? words, note); } finally { this.starting = null; this.shownAs = null; void this.helper.call('watch', { on: false }).catch(() => {}); this.lookAround(1500); }
+    // Whatever goes wrong on the way is said. Without this the bar would go on saying that he is working, for nothing.
+    try { await this.start(shown ?? words, note); } catch (e) { console.error('[task]', e); this.cursor(null); if (now.stopped) this.set({ ...structuredClone(restingBar), listening: this.state.listening }); else if (this.state.mode === 'work') this.tell('**That didn’t work.** Please ask me again.'); } finally { this.starting = null; this.shownAs = null; void this.helper.call('watch', { on: false }).catch(() => {}); this.lookAround(1500); }
     const again = this.rejoined; this.rejoined = '';
     if (again) { this.byVoice = true; return this.run(again, this.quick(again) ? '' : pausedNote); }
     // Said while the first part was being done, too quickly for a model to hear it: that part is still to do.
@@ -1434,11 +1440,12 @@ export class Pilot {
     }
     if (isMac && !seen && noticesAsk(words) && !findRoute(this.store.settings.routes, words)) {
       const started = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Clearing notifications' });
-      const r = await this.helper.call<{ cleared: number; found: boolean }>('clear_notices').catch(() => null);
+      const r = await this.helper.call<{ cleared: number; found: boolean }>('clear_notices', {}, 40_000).catch(() => null);   // up to forty groups, half a second each
       if (r?.found) { const reply = r.cleared ? '**Cleared your notifications.**' : '**There were no notifications to clear.**', ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: r.cleared ? `Cleared ${r.cleared} ${r.cleared === 1 ? 'group' : 'groups'} in Notification Center` : 'Opened Notification Center', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply); }
     }
     const device = seen || !isMac || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
     if (device && await this.devices(words, device)) return;
+    if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     let quick = seen ? null : this.quick(words), site: Site | null = null;
     if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'window' && q.app ? against(mine, q.app) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
@@ -1587,7 +1594,8 @@ export class Pilot {
       return route ? go(route, r.change) : this.tell(`**I have no route called “${said.slice(0, 60)}”.** You have ${listedNames(r.names)}.`);
     }
     // "Save this as a route" right after a task: that task is the route. Otherwise he watches them do it.
-    if (!r.kept || this.state.mode !== 'reply' || !this.state.canSave) return this.beginLesson(r.name);
+    // Typed, the field has taken the answer's place by now, and it is the same answer still.
+    if (!r.kept || !this.state.canSave || !(this.state.mode === 'reply' || this.state.mode === 'type' && this.state.reply)) return this.beginLesson(r.name);
     const last = this.lastTask(), said = await this.wonder('What should I call this route?'), wanted = !said || teachDrop(said) ? '' : nameSaid(said);
     if (!wanted) return this.tell('Okay, I did not save it.');
     const routes = this.store.settings.routes, taken = (n: string) => routes.some((x) => x.name.toLowerCase() === n.toLowerCase()), id = randomUUID();
