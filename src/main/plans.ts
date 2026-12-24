@@ -10,6 +10,7 @@ import { arrangeName, didSay, displayAsk, displayPane, displaySwitch, displayTil
 import { ics, remindersScript, scriptProblem, scriptSays, systemReminder, todoBox, todoHas, todoLine, wentSays, type Went } from '../core/reminders.ts';
 import { airdropOpen, airdropPane, airdropScript, airdropTargets, bluetoothIsOn, chooseShared, finderSelectionScript, frontDocumentScript, pathOf, pickTarget, receiveBox, receiveChoice, receiveIs, receiveSays, sendState, sentSays, shareAsk, shareCard, wifiIsOn, wifiPort, winNearbySays, winPhoneSays, type ShareAsk, type Target } from '../core/sharing.ts';
 import { computerSays, findCommand, findShortcut, firstRunCard, homeAsk, homeNote, parseShortcuts, rememberOffer, remembers, shortcutSays, webSays, addressProblem, type HomeAsk, type HomeCommand } from '../core/smarthome.ts';
+import { isBlockedApp } from '../core/safety.ts';
 import type { Settings } from '../core/state.ts';
 import type { Approval, ScreenElement, Snapshot } from '../core/types.ts';
 import { addDays, dayText, startOf } from '../core/when.ts';
@@ -46,6 +47,9 @@ const run = (file: string, args: string[], timeout = 20_000): Promise<Ran> => ne
 /** A script for another app on the Mac. What the person said goes in as arguments, never into the script. */
 const osa = (script: string, args: string[] = [], timeout = 25_000) => run('/usr/bin/osascript', ['-e', script, ...args], timeout);
 const failed = (appName: string, r: Ran) => scriptSays(appName, scriptProblem(r.err, r.slow));
+/** An app the person told him to stay out of, in Settings under Safety. */
+const barred = (host: PlanHost, ...apps: string[]) => apps.find((a) => isBlockedApp(a, host.settings().blockedApps));
+const barredSays = (a: string) => `**I left that alone.** ${a} is on your list of apps I stay out of, in Settings under Safety.`;
 
 type Result = true | false | { note: string };
 /**
@@ -81,7 +85,7 @@ async function until<T>(host: PlanHost, find: (s: Snapshot) => T | undefined | n
 
 /** Puts a reminder into the system's own list as well. The end of his answer says where it went, or why it did not. Empty when there is nothing to add. */
 export async function alsoInSystem(when: When, task: string, host: PlanHost): Promise<string> {
-  const r = host.settings().alsoRemind ? systemReminder(when, task) : null; if (!r || r.at.getTime() <= Date.now()) return '';
+  const r = host.settings().alsoRemind ? systemReminder(when, task) : null; if (!r || r.at.getTime() <= Date.now() || barred(host, isMac ? 'Reminders' : 'Microsoft To Do')) return '';
   let went: Went;
   try {
     if (isMac) { const did = await osa(remindersScript(r.at), [r.title]); went = did.ok ? { to: 'reminders' } : { to: 'none', why: `It is not in Reminders: ${failed('Reminders', did)}` }; }
@@ -109,6 +113,7 @@ async function windowsReminder(title: string, at: Date, host: PlanHost): Promise
 
 async function calendar(words: string, a: CalendarAsk, host: PlanHost): Promise<Result> {
   const started = Date.now(), did: string[] = [], now = new Date(), end = (reply: string, ok = true): true => { host.end(words, reply, did, ok, started); return true; };
+  const no = barred(host, 'Calendar', ...(a.do === 'notes' ? [isMac ? 'Notes' : 'Notepad'] : [])); if (no) return end(barredSays(no), false);
   host.status(a.do === 'read' ? 'Reading your calendar' : 'Opening your calendar');
   if (!isMac) return calendarOnWindows(words, a, host, end, did);
   const read = async (from: Date, to: Date): Promise<CalEvent[] | string> => { const r = await osa(readScript(from, to), [], 45_000); if (!r.ok) return failed('Calendar', r); did.push('Read the calendar'); return parseEvents(r.out); };
@@ -326,6 +331,7 @@ async function radioOn(what: 'wifi' | 'bluetooth', host: PlanHost): Promise<bool
 async function share(words: string, a: ShareAsk, host: PlanHost, state: PlanState): Promise<Result> {
   const started = Date.now(), did: string[] = [], end = (reply: string, ok = true): true => { host.end(words, reply, did, ok, started); return true; };
   const h = host.helper, press = presser(h), look = looker(h);
+  const no = barred(host, 'AirDrop', 'Finder'); if (no && a.do === 'send') return end(barredSays(no), false);
   host.status(a.do === 'send' ? 'Finding the file' : 'Opening Settings');
   try {
     if (!isMac) {
