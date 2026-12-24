@@ -1,12 +1,20 @@
 # Changelog
 
-## 1.0.0
+Asku Pilot is at version 1.0.0. Until the next number, each update of 1.0.0 is listed here by its date, newest first, with what is
+new and what was fixed. The downloads on GitHub are always the newest update.
 
-The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
-the screen, routes, instructions and memory, a logbook, and Asku in any color.
+## 1.0.0, update of December 24, 2026
 
+### New
+
+- "Open Bluetooth and connect to my mouse": any Bluetooth device by its name, also when the name was heard a little wrong. With no
+  name, Asku asks which one (macOS).
 - "Connect my earphones", "turn off Wi-Fi", "play the sound through the speakers" (macOS): Asku opens the page in System
   Settings and presses the switch, the Connect button or the output himself. No model is needed.
+- "Connect to the Home wifi": Asku opens the Wi-Fi page and presses Connect on that network. A password stays yours (macOS).
+- "Clear all my notifications": Asku opens Notification Center and clears every group (macOS).
+- "Write this prompt in Claude: …", "open ChatGPT and type …", "ask Gemini …": the words go into that app. Without the app, its website
+  opens in your browser with the words filled in.
 - "Order a pizza for me": with no shop named, Asku opens the places that deliver it nearby at once and asks which one.
 - "Watch me": do a task once yourself and say "done". Asku shows what he saw in plain words and keeps it as a route. He does it
   again by finding each button and box by its name, asks before anything that sends or deletes, never pays, and leaves passwords,
@@ -14,12 +22,24 @@ the screen, routes, instructions and memory, a logbook, and Asku in any color.
   model while he watches.
 - Benchmarks: the same 30 real tasks with a Claude key and with a model on this computer. Time, cost and mistakes are in
   `docs/benchmarks.md`.
-- Polish: keyboard focus stays where it was in Settings, the close button no longer covers an answer, long choices stay inside
-  their card, and the shortcut opens the typing box over a question.
 - Ads on YouTube: Asku presses "Skip" the moment YouTube offers it, for any video he puts on.
-- Shops: he presses the product's own cart button, not one for something sold beside it, and says "it is in your cart" only after the
+
+### Fixed
+
+- "Can you watch me" starts Watch me, like "watch me" does.
+- The offline model no longer answers "I can't connect your earphones": such requests are done in System Settings without a model.
+- Windows: the README says why Windows warns about the download and how to get past it. See `docs/code-signing.md`.
+- Settings and the bar: keyboard focus stays where it was in Settings, the close button no longer covers an answer, long choices stay inside
+  their card, and the shortcut opens the typing box over a question.
+- Shops: Asku presses the product's own cart button, not one for something sold beside it, and says "it is in your cart" only after the
   cart page itself shows it. A shop that is slow to load is waited for, and he says so plainly when its products never come.
 - "When was he born", "how much is this": questions about the page in front are answered from the page's own words.
+
+## 1.0.0, first release, December 23, 2026
+
+The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
+the screen, routes, instructions and memory, a logbook, and Asku in any color.
+
 - "Sign me up here", "create an account on example.com" and "fill this in with my details": Asku finds the form, fills in what he
   knows, asks for what is missing and leaves the password, the terms and any captcha to you. The last button waits for your yes.
   Your details are in Settings, under Instructions, and stay on your computer.

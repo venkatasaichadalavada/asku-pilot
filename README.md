@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icon.png" width="128" alt=""></p>
 <h1 align="center">Asku Pilot</h1>
-<p align="center">Say it or type it, and Asku does it on your computer.<br>The free, open source alternative to ChatGPT Skydive, for macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
+<p align="center">Say it or type it, and Asku does it on your computer.<br>A free, open source assistant that uses your computer for you, on macOS and Windows. By <a href="https://www.rentuku.com">Rentuku</a>.</p>
 
 <p align="center">
   <a href="https://github.com/venkatasaichadalavada/asku-pilot/releases/latest/download/Asku-Pilot-Mac.dmg"><img src="docs/images/download-mac.svg" height="44" alt="Download for Mac"></a>
@@ -150,9 +150,8 @@ them and Smart App Control blocks them. Who signs what, and how a release is mad
 
 ## Questions
 
-**Is Asku Pilot a free alternative to ChatGPT Skydive?** Yes. Like Skydive, it sees your screen and works in your apps when you say or type what you
-want. Asku Pilot is free, its code is open under the MIT license, and it needs no ChatGPT plan or account. It is made by Rentuku and has no connection
-to OpenAI. ChatGPT and Skydive are names of OpenAI.
+**Is it really free?** Yes. The app is free and its code is open under the MIT license. It needs no account and no plan. With a model on
+your computer nothing is paid to anyone. With your own API key you pay that provider for what you use.
 
 **Does it work without the internet?** Yes, with a model on your computer. Websites still need the internet, of course.
 
