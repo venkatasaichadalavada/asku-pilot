@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceAsk, deviceNames, deviceRow, networkRow, isOn, mainSwitch, outputRow, connected, lineButton } from '../../src/core/devices.ts';
+import { noticesAsk, deviceAsk, deviceNames, deviceRow, networkRow, isOn, mainSwitch, outputRow, connected, lineButton } from '../../src/core/devices.ts';
 import type { ScreenElement } from '../../src/core/types.ts';
 
 let n = 0;
@@ -51,3 +51,4 @@ test('where the sound goes', () => {
   assert.equal(outputRow(sound, 'sony headphones'), null);
 });
 test('a network by its name', () => { const wifi = [el('text', 'Home 5G', 300, 200), el('text', 'Cafe Blue Guest', 300, 240), el('text', 'Other Networks', 300, 170)]; assert.equal(networkRow(wifi, 'cafe blue')!.value, 'Cafe Blue Guest'); assert.equal(networkRow(wifi, 'office'), null); });
+test('clearing notifications', () => { for (const t of ['clear all my notifications', 'Can you clear the notifications', 'dismiss all notifications please', 'clear notifications']) assert.ok(noticesAsk(t), t); for (const t of ['turn off notifications', 'open notification settings', 'clear my downloads', 'show my notifications']) assert.ok(!noticesAsk(t), t); });

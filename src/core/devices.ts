@@ -93,3 +93,6 @@ export function outputRow(elements: ScreenElement[], name: string): ScreenElemen
   const hit = lines.find((l) => words.length > 0 && words.every((w) => low(said(l.name)).includes(w))) ?? (!words.length ? lines.find((l) => /bluetooth/i.test(l.kind) && /head|ear|pod|bud|beats/i.test(said(l.name))) ?? lines.find((l) => /bluetooth/i.test(l.kind)) : undefined);
   return hit?.name ?? null;
 }
+
+/** "Clear all my notifications", "dismiss the notifications". */
+export const noticesAsk = (words: string) => /^(?:clear|dismiss|remove|delete|close|get rid of|wipe)(?: (?:all|out|away))*(?: of)?(?: (?:my|the|these|those))?(?: (?:all|pending|old))? notifications?(?: (?:away|now|please|for me|from (?:my |the )?(?:screen|mac|computer|notification cent(?:er|re))))*[.! ]*$/i.test(words.trim().replace(hello, ''));

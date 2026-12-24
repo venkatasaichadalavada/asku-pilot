@@ -31,6 +31,48 @@ enum Out {
 
 // MARK: - Accessibility tree
 
+/// "Clear my notifications": Notification Center is opened with the clock, the way a person does it, and every group is cleared.
+enum Notices {
+    private static func app(_ id: String) -> AXUIElement? {
+        guard let a = NSRunningApplication.runningApplications(withBundleIdentifier: id).first else { return nil }
+        let ax = AXUIElementCreateApplication(a.processIdentifier); AXUIElementSetMessagingTimeout(ax, 0.8); return ax
+    }
+    /// Notification Center, opened or closed. It says so itself where it can; else the clock in the corner is pressed, as a person does.
+    private static func show(_ nc: AXUIElement, _ yes: Bool) {
+        let now = (nc.value("AXExpanded") as? Bool) ?? !nc.elements(kAXWindowsAttribute).isEmpty
+        if now == yes { return }
+        if AXUIElementSetAttributeValue(nc, "AXExpanded" as CFString, yes as CFBoolean) == .success { usleep(350_000); if ((nc.value("AXExpanded") as? Bool) ?? yes) == yes { return } }
+        let b = CGDisplayBounds(CGMainDisplayID()), at = CGPoint(x: b.maxX - 46, y: b.minY + 12)
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(40_000) }
+    }
+    /// The first thing that can be cleared: a whole group before a single notice.
+    private static func next(_ nc: AXUIElement) -> (AXUIElement, String)? {
+        var all: (AXUIElement, String)?, one: (AXUIElement, String)?, seen = 0
+        func walk(_ e: AXUIElement, _ d: Int) {
+            if all != nil || d > 14 || seen > 600 { return }; seen += 1
+            var names: CFArray?; AXUIElementCopyActionNames(e, &names)
+            for n in (names as? [String] ?? []) {
+                let low = n.lowercased()
+                if low.contains("name:clear all") || low.hasPrefix("clear all") { all = (e, n); return }
+                if one == nil, low.contains("name:close") || low.contains("name:clear") || low == "close" { one = (e, n) }
+            }
+            for c in e.elements(kAXChildrenAttribute) { walk(c, d + 1) }
+        }
+        for w in nc.elements(kAXWindowsAttribute) { walk(w, 0) }
+        return all ?? one
+    }
+    static func clear(look: Bool = false) -> JSON {
+        guard let nc = app("com.apple.notificationcenterui") else { return ["cleared": 0, "found": false] }
+        var opened = false
+        if next(nc) == nil { show(nc, true); opened = true; for _ in 0..<12 { usleep(150_000); if next(nc) != nil { break } } }
+        if look { let n = next(nc), w = nc.elements(kAXWindowsAttribute).count; if opened { usleep(300_000); show(nc, false) }; return ["cleared": 0, "found": true, "opened": opened, "windows": w, "would": n?.1.split(separator: "\n").first.map(String.init) ?? ""] }
+        var cleared = 0
+        while cleared < 40, let (e, action) = next(nc) { if AXUIElementPerformAction(e, action as CFString) != .success { break }; cleared += 1; usleep(450_000) }
+        if opened { usleep(200_000); show(nc, false) }
+        return ["cleared": cleared, "found": true, "opened": opened]
+    }
+}
+
 extension AXUIElement {
     func value(_ name: String) -> CFTypeRef? {
         var out: CFTypeRef?
@@ -1341,6 +1383,7 @@ final class Server {
         case "video_about": return try VideoMaker.about(p["file"] as? String ?? "")
         case "messages": return ["rows": try hands.messages()]
         case "quit_app": return try hands.quit(app: p["name"] as? String ?? "")
+        case "clear_notices": try Allowed.needControl(); return Notices.clear(look: p["look"] as? Bool ?? false)
         case "focus": try hands.focus(pid_t(p["pid"] as? Int ?? 0)); return [:]
         default: throw Failure(code: "bad_request", message: "Unknown method \(method).")
         }

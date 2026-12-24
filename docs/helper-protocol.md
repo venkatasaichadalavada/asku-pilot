@@ -39,6 +39,7 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
 | `open_app` | `{name}` | `{app}` the name that was opened |
 | `quit_app` | `{name}` | `{app}` asks the app to quit, so it can still ask about unsaved work (macOS) |
+| `clear_notices` | `{look?}` | `{cleared, found}` opens Notification Center with the clock and clears every group. `look` only says what would be cleared (macOS) |
 | `video` | `{clips: [{file, from?, to?, speed?, mute?}], titles?, music?, shape?, fill?, fade?, out}` | `{file, seconds, width, height}` makes a new video; the originals are only read (macOS) |
 | `video_about` | `{file}` | `{seconds, width, height, sound}` (macOS) |
 | `messages` | | `{rows}` the newest chats in Messages, one line each with sender, last message and time, read without bringing it to the front. Only used to find a one-time code; the lines never leave the app (macOS) |

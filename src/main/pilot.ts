@@ -9,7 +9,7 @@ import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { promptAsk } from '../core/prompts.ts';
-import { connected, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, type DeviceAsk } from '../core/devices.ts';
+import { connected, noticesAsk, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, type DeviceAsk } from '../core/devices.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, cartOpen, checkoutButton, emptyCart, inBag, inCart, known, offers, onBadge, onPage, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
@@ -1428,6 +1428,11 @@ export class Pilot {
       if (await this.signUp(words, own ?? on!.w, on)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       if (own) note += `\n\n(${own.goal === 'account' ? 'They want an account on this site. Find where one signs up and open that form' : 'They want this form filled in with their own details'}. You don’t have their details: tell them to say “${own.goal === 'account' ? 'sign me up here' : 'fill this in with my details'}” once the form is in front. Never make any up, never type a password, and leave the boxes with terms to them.)`;
+    }
+    if (isMac && !seen && noticesAsk(words) && !findRoute(this.store.settings.routes, words)) {
+      const started = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Clearing notifications' });
+      const r = await this.helper.call<{ cleared: number; found: boolean }>('clear_notices').catch(() => null);
+      if (r?.found) { const reply = r.cleared ? '**Cleared your notifications.**' : '**There were no notifications to clear.**', ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: r.cleared ? `Cleared ${r.cleared} ${r.cleared === 1 ? 'group' : 'groups'} in Notification Center` : 'Opened Notification Center', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply); }
     }
     const device = seen || !isMac || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
     if (device && await this.devices(words, device)) return;
