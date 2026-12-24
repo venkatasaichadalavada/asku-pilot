@@ -5,6 +5,10 @@
 The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
 the screen, routes, instructions and memory, a logbook, and Asku in any color.
 
+- Ads on YouTube: Asku presses "Skip" the moment YouTube offers it, for any video he puts on.
+- Shops: he presses the product's own cart button, not one for something sold beside it, and says "it is in your cart" only after the
+  cart page itself shows it. A shop that is slow to load is waited for, and he says so plainly when its products never come.
+- "When was he born", "how much is this": questions about the page in front are answered from the page's own words.
 - "Sign me up here", "create an account on example.com" and "fill this in with my details": Asku finds the form, fills in what he
   knows, asks for what is missing and leaves the password, the terms and any captcha to you. The last button waits for your yes.
   Your details are in Settings, under Instructions, and stay on your computer.
