@@ -43,11 +43,13 @@ export class Voice {
 /** Only a beginning, such as "can you open", said and then left. "Press play" is short but whole. */
 export const abandoned = (said: string) => dangling.test(said) && said.trim().split(/\s+/).length <= 3 && !/^(press|hit|click|tap)\b/i.test(said.trim());
 
-const verb = /\b(?:open|close|play|pause|stop|search|find|look|show|write|type|send|make|create|add|delete|remove|clear|move|put|keep|change|fill|call|message|email|remind|go|scroll|click|press|copy|paste|save|undo|turn|mute|start|run|read|tell|help|take|draw|translate|summari[sz]e|explain|check|set|book|order|buy|download|print|zoom|switch|restart|lock|calculate|asku|what|who|when|where|why|how|which|can|could|is|are|do|does)\b/i;
+/** What one tells a computer to do. */
+const does = 'open|close|play|pause|stop|search|find|look|show|write|type|send|make|create|add|delete|remove|clear|move|put|keep|change|fill|call|message|email|remind|go|scroll|click|press|copy|paste|save|undo|turn|mute|start|run|read|tell|help|take|draw|translate|summari[sz]e|explain|check|set|book|order|buy|download|print|zoom|switch|restart|lock|calculate|unmute|minimi[sz]e|maximi[sz]e|select|cancel|continue|resume|skip|hide|quit|exit|refresh|reload|rename|share|record|connect|disconnect|install|update|enable|disable|reply|forward|repeat|edit|insert|sort|highlight|convert|upload|attach|schedule|google|text|dial|facetime|snooze|dismiss|increase|decrease|shuffle|rewind|replay';
+const verb = new RegExp(`\\b(?:${does}|asku|what|who|when|where|why|how|which|can|could|is|are|do|does)\\b`, 'i');
 /** Asking in Hindi or Telugu, the way the recognizer writes it: "message karo", "song pettu", "batao". */
 const indian = /\b(?:kar(?:o|do|na|ke|iye|dijiye)?|khol(?:o|na|do|iye)?|bata(?:o|na|iye)?|dikha(?:o|na|iye)?|bhej(?:o|na|do|iye)?|likh(?:o|na|do|iye)?|chala(?:o|na|iye)?|baja(?:o|na|iye)?|suna(?:o|na|iye)?|laga(?:o|na|iye)?|hata(?:o|na)?|dhoond(?:o|na)?|chahiye|band|kya|kaise|kahan?|kitn[aei]|kaun|che(?:y+i?|yandi|yyandi|yava|yyu|ppu|ppandi)|chepp\w*|chup\w*|chudu|chudandi|pett(?:u|andi)?|pamp(?:u|inchu|andi)?|teru|teruv\w*|terich\w*|raa?yi|raayandi|aapu|aapandi|vethuku|vetuku|kavali|enti|ela|ekkada|eppudu|entha|evaru)\b/i;
 /** Things people name when they ask for them without a verb: "Telugu songs", "dark mode", "volume up". */
-const wish = /\b(?:please|songs?|music|videos?|movies?|news|weather|map|directions?|posters?|pictures?|photos?|drawings?|logos?|modes?|volume|brightness|sound|louder|quieter|next|previous|back|again|tabs?|windows?|pages?|screen|files?|folders?|downloads|settings|notes?|sheets?|rows?|columns?|cells?|e-?mails?|timers?|alarms?|reminders?|calendar|wi-?fi|bluetooth|camera|website|app|browser|youtube|google|amazon|netflix|spotify|whatsapp|instagram|facebook|gmail|\w+\.(?:com|org|in|net)|near me|percent|times|plus|minus|divided)\b/i;
+const wish = /\b(?:please|songs?|music|videos?|movies?|news|weather|map|directions?|posters?|pictures?|photos?|drawings?|logos?|modes?|volume|brightness|sound|louder|quieter|bigger|smaller|faster|slower|next|previous|back|again|tabs?|windows?|pages?|screen|files?|folders?|downloads|settings|notes?|sheets?|rows?|columns?|cells?|e-?mails?|timers?|alarms?|reminders?|calendar|wi-?fi|bluetooth|camera|website|app|browser|youtube|google|amazon|netflix|spotify|whatsapp|instagram|facebook|gmail|\w+\.(?:com|org|in|net)|near me|percent|times|plus|minus|divided)\b/i;
 /** Small words of English. A sentence of four words or more without any of them was not English. */
 const english = /\b(?:the|an?|to|in|of|for|with|without|and|or|not|no|yes|it|its|this|that|these|those|my|me|i|you|your|we|us|he|she|his|her|they|them|their|on|at|from|as|by|about|but|if|so|because|was|were|be|been|am|have|has|had|will|would|should|all|some|any|one|two|three|first|second|third|last|more|less|bigger|smaller|longer|shorter|better|other|same|red|blue|green|black|white|yellow|orange|pink|dark|light|today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|am|pm)\b/i;
 
@@ -70,16 +72,52 @@ export const asks = (said: string) => [verb, wish, indian].some((r) => r.test(sa
  * The microphone stays on, so it also hears the room. What people say to each other or to themselves is not a request:
  * a swear word, a sentence in another language, a story, or a lone "no" or "okay" long after Asku last said something.
  */
-/** "Ask you, what's the time": the recognizer wrote his name as two words. At the start of what was said, it is his name. */
-export const hearName = (said: string) => said.replace(/^((?:(?:hey|hi|hello|ok|okay|so|and|yo)[, ]+)*)(?:ask you|ask u|askoo|asko|as ku|ask who|askew|a ?sku)(?=[,.!? ]|$)[,.!? ]*(?=\S)/i, '$1Asku, ');
+/**
+ * His name the way a recognizer writes it. The first kind is no English, so it is his name wherever a sentence begins or
+ * ends. The second kind is English too ("ask you", "a school", "ASCII"), so it is his name only where a name stands and
+ * words for him follow: "Ask you what's the time", never "ask you later" or "ASCII table".
+ */
+const odd = 'askoo|ascoo|as ?koo|as coo|ask ?koo|oscue|ask ?cue|ascue|as ku|ask ku|ascu|askyou', wordy = 'ask you|ask u|ask your|ask q|askew|asko|asco', rare = 'ask who|a school|a sku|ascii';
+const hails = '(?:(?:hey|hi|hello|ok|okay|so|and|yo|yeah|yes|no|now|please|alright|all right)[, ]+)*', asked = 'what|what\'s|whats|who|who\'s|when|where|where\'s|why|how|how\'s|which|can|could|please';
+const heardAtStart = new RegExp(`^(${hails})(?:(?:${odd})(?=[,.!? ]|$)|(?:${wordy})(?=[,.!? ]+(?:${does}|${asked}|is|are|was|do|does|did|will|would|have|has|i|i'm|you|there)\\b)|(?:${rare})(?=[,.!? ]+(?:${does}|${asked})\\b))[,.!? ]*(?=\\S)`, 'i');
+const heardAtEnd = new RegExp(`(^|[\\s,.!?])(?:${odd}|asko|asco)((?:[, ]+(?:please|now|thanks|thank you))?[.!?]*)$`, 'i');
+/** "What's the time, ask you": at the end it is his name after a comma, or where nobody is said to ask anybody. */
+const askYouAtEnd = /^(.*?)([,.!?]?)\s+ask (?:you|u)((?:[, ]+(?:please|now))?[.!?]*)$/i, someoneAsks = /\b(?:i|we|they|he|she|to|will|would|can|could|did|do|does|just|not|never|always|should|may|might|must|gonna|wanna|me|and|or|then|also|let|lemme|only|ever|still|please|[a-z]+'(?:ll|d|t))$/i;
+/** "Ask you, what's the time": the recognizer wrote his name as other words. Where his name stands, it is his name. */
+export function hearName(said: string): string {
+  let t = said.replace(heardAtStart, '$1Asku, ').replace(heardAtEnd, '$1Asku$2');
+  const m = askYouAtEnd.exec(t);
+  if (m && m[1]!.trim() && !/\basku\b/i.test(m[1]!) && (m[2] || !m[1]!.trim().split(/\s+/).slice(-4).some((w) => someoneAsks.test(w.replace(/’/g, "'"))))) t = `${m[1]}${m[2] || ','} Asku${m[3]}`;
+  return t;
+}
 /** Said with his name in it, also the ways a recognizer writes it down. */
-export const named = (said: string) => /\b(?:asku|askoo|asko|ask you|as ku|ascii pilot|asku pilot)\b/i.test(said) && !/\b(?:i|we|they|he|she) (?:will |would |can |could |did |do |just )?ask you\b/i.test(said);
-const filler = /^(?:(?:yeah|yes|yep|yup|ok|okay|hmm+|mm+|uh+|um+|oh|right|sure|fine|cool|nice|great|no|nope|nah|bye|hello|hi|hey|thanks|thank you|sorry|what|really|exactly|true|correct|wait|one sec|one second|hold on|never ?mind|forget it|leave it|let it be)[, ]*){1,3}$/;
+export const named = (said: string) => /\b(?:asku|ascii pilot)\b/i.test(hearName(said.trim()));
+const filler = /^(?:(?:yeah|yes|yep|yup|ok|okay|alright|all right|hmm+|mm+|mhm|uh huh|uh+|um+|oh|ah+|ha+|(?:ha ?){2,}|wow|ugh|oops|right|sure|fine|cool|nice|great|no|nope|nah|bye|hello|hi|hey|thanks|thank you|sorry|what|really|exactly|true|correct|wait|one sec|one second|hold on|never ?mind|forget it|leave it|let it be|i see|i know|i guess|i know right|got it|makes sense|no way|of course|not really|not again|never again|maybe|maybe later|no idea|same here|same|good (?:morning|afternoon|evening|night)|see you(?: later| soon| tomorrow)?|take care|bless you|excuse me|pardon|after you|you too|you first|you take care|my bad|oh well|whatever|anyway|so anyway|by the way|guess what|you know what|long story short|to be honest|honestly|literally|basically|i swear|trust me|believe me|no problem|no worries|all good|sounds good|good idea|good job|well done|give me a (?:minute|second|sec|moment)|come here|sit down|wake up|hurry up|love you(?: too)?|miss you(?: too)?|(?:talk to|call|catch) you later|speak soon|have a (?:good|nice|great) (?:day|night|evening|one|weekend)|have fun|drive safe|sleep well|happy birthday|congratulations|congrats|all the best|best of luck|a+c+h+a+|haan|ji|theek hai|thik hai|sare|sari|avunu|ledu|kaadu)[, ]*){1,3}$/;
+/** Said to oneself while working. */
+const toSelf = /^(?:(?:okay|ok|so|now|right|and|oh|ah)[, ]+)*(?:there we go|here we go|that should do it|where was i|what was i (?:saying|doing)|one thing at a time|almost (?:there|done)|so (?:tired|boring|sleepy)|too much)$/;
+const starts = '(?:(?:yeah|yes|yep|no|nah|so|and|but|oh|okay|ok|well|actually|bro|man|dude|sir|madam|mom|dad|see|look|listen|hello|hi|hey|never ?mind)[, ]+)*';
 /** Words to a person: "you can call me directly", "I'll fix that", "was it restarted", "he said he would come". */
-const toSomeone = /^(?:(?:yeah|yes|yep|no|nah|so|and|but|oh|okay|ok|well|actually|bro|man|dude|sir|madam|mom|dad|see|look|listen|never ?mind)[, ]+)*(?:you (?:can|could|should|may|might|must|have to|need to|know|said|told|always|never)|i'(?:ll|m|d|ve)|i (?:will|am|was|have|had|did|think|thought|guess|know|told|said|mean|just|already|can|could|should|don't|didn't)|we(?:'(?:re|ll|ve|d))?\b|(?:he|she|they)(?:'(?:s|re|ll|d|ve))?\b|it'?s (?:like|just|not|so|too|a|the)|(?:was|were|did|has|have|had) (?:it|he|she|they|you|we|that|this)\b|(?:call|tell|ask|text|ping|meet|see) (?:him|her|them)\b|call your\b)/;
-const wants = /\b(?:please|i (?:want|need|would like|wish)|i (?:have|got) to|i gotta|i'd like|can you|could you|will you|would you|for me)\b/;
+const toSomeone = new RegExp(`^${starts}(?:you (?:can|could|should|may|might|must|have to|need to|know|said|told|always|never)|you(?:'re| are) (?:on mute|muted|breaking up|frozen|not audible)|i'(?:ll|m|d|ve)|i (?:will|am|was|have|had|gotta|did|think|thought|guess|know|told|said|mean|meant|just|already|can|could|should|don't|didn't)|we(?:'(?:re|ll|ve|d))?\\b|(?:he|she|they)(?:'(?:s|re|ll|d|ve))?\\b|it'?s (?:like|just|not|so|too|a|the)|(?:was|were|did|has|have|had) (?:it|he|she|they|you|we|that|this)\\b|(?:is|are|does|do|will|would) (?:he|she|they)\\b|(?:call|tell|ask|text|ping|meet|see) (?:him|her|them)\\b|call your\\b)`);
+const wants = /\b(?:please|i (?:(?:just|only|also|really|still|actually) )?(?:want|need|would like|wish)|i (?:have|got) to|i gotta|i'd like|we (?:need|want|would like)|can you|could you|will you|would you|for me)\b/;
+/** "I have to go" wants nothing from him. */
+const leaving = /\bi (?:have to|got to|gotta|need to|want to) (?:go|leave|run|head out|get going|hang up|take this)(?: now| soon| home| back)?$/;
+/** Stuck with the computer, which is asking for help: "I can't find my resume", "I'm looking for the invoice". */
+const stuck = /\bi (?:can't|cannot|can not|couldn't|could not) (?:find|open|access|connect|log ?in|sign ?in|figure out|see (?:the|my|any))\b|\bi(?:'m| am) (?:not able to|unable to|stuck|getting an? (?:error|message|warning))\b|\bi (?:have|got) an error\b|\bi(?:'ll| will|'m going to| am going to) (?:dictate|tell you what to)\b|\bi (?:don't|do not) know (?:how to|where (?:my|the|it|i))\b|\bi(?:'m| am) (?:looking for|searching for|trying to)\b|\bi have a (?:question|doubt|problem|request)\b|\bi was (?:wondering|asking)\b|\bi (?:had )?(?:told|asked) you to\b/;
+/** About what the computer shows or plays: "it's too loud", "that's not right", "it's the wrong one". */
+const complaint = /^(?:it'?s|it is|this is|that'?s|that is) (?:(?:still|way|a bit|a little|much) )?(?:(?:too|so|very) (?:loud|quiet|bright|dark|dim|small|big|large|tiny|fast|slow|low|high|soft|long|short)|(?:the )?wrong|not (?:working|playing|loading|opening|connecting|sending|showing|saving|responding|right|correct|what i|the (?:right|one))|still (?:loading|playing|open|running|downloading))\b/;
+/** "You can close it now": told to him the polite way. With "me" or "him" in it, it is for a person. */
+const youDo = new RegExp(`^${starts}you (?:can|could|should|may|need to|have to|must) (?:now |just |also )?(?:open|close|stop|send|scroll|delete|save|continue|play|pause|skip|remove|type|click|press|submit|post|print|mute|unmute|cancel|undo|search|show|turn|switch|restart|download|copy|paste)\\b`), aPerson = /\b(?:me|him|her|them|us|he|she|they|his|their|we|your|yourself)\b/;
+/** "Call him on WhatsApp" names where, which only he can do. */
+const through = /^(?:call|tell|ask|text|ping|message) (?:him|her|them)\b.*\b(?:whatsapp|e-?mail|gmail|mail|sms|imessage|slack|teams|telegram|signal|facetime|instagram|messenger|linkedin|notes?|zoom|skype|discord)\b/;
+/** "I'm late, text Maya": what follows the comma is the request. */
+const thenDoes = new RegExp(`^(?:(?:so|and|then|please|just|now)\\s+)*(?:${does})\\b`);
+/** Asking how it went, which he may be asked any time: "did you send the email", "has it finished downloading". */
+const checksUp = /^(?:(?:so|and|but|okay|ok|hey)[, ]+)*(?:(?:did|have) you (?:send|sent|find|found|save|saved|open|opened|finish|finished|do it|done it|book|booked|order|ordered|download|downloaded|reply|replied|email|emailed|message|messaged|delete|deleted|post|posted|pay|paid|check|checked)\b|(?:did|has|is) it (?:work|worked|go through|gone through|send|sent|save|saved|finish|finished|done|ready|download|downloaded|downloading|upload|uploaded)\b)/;
+const forHim = (t: string) => wants.test(t) && !leaving.test(t) || stuck.test(t) || checksUp.test(t) || complaint.test(t) || youDo.test(t) && !aPerson.test(t) || through.test(t) || t.split(/[,;.?!]\s+/).slice(1).some((c) => thenDoes.test(c) && !toSomeone.test(c));
 /** Words that are plainly for another person, or for nobody. With his name in them they are for him after all. */
-export const aside = (said: string) => { const t = bare(said); return !named(t) && (filler.test(t) || toSomeone.test(t) && !wants.test(t)); };
+export const aside = (said: string) => { const t = bare(said); return !named(t) && (filler.test(t) || toSelf.test(t) || toSomeone.test(t) && !forHim(t)); };
+/** Asked or put right a moment after he did something: "did you send it", "I said Hyderabad", "I meant the other one". */
+const followUp = /^(?:(?:so|and|but|okay|ok|wait|hey|no|yes|yeah)[, ]+)*(?:(?:did|have|were|are) you|(?:did|has|is) it|was that|i (?:said|meant|mean(?! (?:it|i|he|she|we|they|you|if|like|come on|seriously)\b)|think (?:it|you|this|that)|did(?:n't| not) (?:ask|say|mean)|asked for|told you|already told you))\b/;
 /**
  * In a call the person talks to the other side all the time. There, only what names him is for him.
  */
@@ -91,11 +129,11 @@ export function chatter(said: string, sinceAnswer: number, asked = false, call =
   if (recent && asked) return false;
   if (call && !named(t)) return true;
   // Seconds after he did something, a "no" or a remark is about that. Later, words to a person are words to a person.
-  if (sinceAnswer > 8_000 && aside(t)) return true;
+  if (sinceAnswer > 8_000 && aside(t) && !(recent && followUp.test(t) && !/\b(?:him|her|them|he|she|they|his|their)\b/.test(t))) return true;
   if (gibberish(t)) return true;
   // Right after he did something, "what the hell is this" is about that.
   if (recent) return false;
-  return grumbling.test(t) || telling.test(t) && !asks(t) && !/\b(?:want|need|would like|wish|prefer)\b/.test(t) || t.split(/\s+/).length <= 2 && !verb.test(t) && !indian.test(t);
+  return grumbling.test(t) || telling.test(t) && !asks(t) && !/\b(?:want|need|would like|wish|prefer)\b/.test(t) && !forHim(t) || t.split(/\s+/).length <= 2 && !asks(t);
 }
 /** Goes along with what an open microphone heard, for models that can judge it. */
 export const heardNote = '\n\n(An open microphone heard this. If it is clearly not meant for you, such as part of a talk with someone else or a fragment that asks for nothing, do nothing and answer with the one word NOTHING. If it makes sense as a request, do it.)';
