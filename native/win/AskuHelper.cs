@@ -1848,6 +1848,7 @@ namespace AskuPilot
             // With the desktop or the taskbar in front there is nothing to move. Moving those would spoil the whole screen.
             if (w == IntPtr.Zero || Apps.IsShell(w)) throw new HelperError("not_found", "There is no window in front.");
             Apps.RequireAccess(w);
+            Forget();
             if (how == "minimize") { last = w; Native.ShowWindowAsync(w, 6); return; }
             if (how == "maximize" || how == "full") { Native.ShowWindowAsync(w, 3); return; }
             if (how == "leave" || (how == "restore" && Native.IsZoomed(w))) { Native.ShowWindowAsync(w, 9); return; }
@@ -1871,6 +1872,14 @@ namespace AskuPilot
             if (!before.ContainsKey(w)) before[w] = now;
             Put(w, x - (seen.Left - now.Left), y - (seen.Top - now.Top), wide + (now.Width - seen.Width), high + (now.Height - seen.Height));
         }
+        // Windows hands the number of a closed window to a new one, which must not get the old one's place.
+        static void Forget()
+        {
+            List<IntPtr> gone = new List<IntPtr>();
+            foreach (IntPtr h in before.Keys) if (!Native.IsWindow(h)) gone.Add(h);
+            foreach (IntPtr h in gone) before.Remove(h);
+        }
+
         static void Put(IntPtr w, int x, int y, int wide, int high)
         {
             // 0x14: keeps its place among the other windows and does not take the keyboard.
@@ -1964,6 +1973,7 @@ namespace AskuPilot
             {
                 IEnumerable<Found> found = new Scan(Apps.WithPopups(window), display).Collect(limit);
                 // Chrome and apps built on it only start listing a page when first asked, and need a moment for it.
+                if (awake.Count > 64) awake.RemoveWhere(delegate(IntPtr h) { return h != window && !Native.IsWindow(h); });
                 if (awake.Add(window) && Native.ClassOf(window).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal))
                 {
                     List<Found> list = new List<Found>(found);
