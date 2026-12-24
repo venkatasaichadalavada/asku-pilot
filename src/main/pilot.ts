@@ -22,6 +22,7 @@ import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, asks, chatter, dictated, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { asAsku, hintsWith, readNaming, type Naming } from '../core/name.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -156,7 +157,7 @@ export class Pilot {
 
   /** Words typed or spoken. What they mean depends on what Asku is waiting for. */
   submit(words: string): void {
-    const text = hearRoute(hearName(words.trim()), this.store.settings.routes.map((r) => r.name));
+    const text = hearRoute(hearName(asAsku(words.trim(), this.store.settings.name)), this.store.settings.routes.map((r) => r.name));
     if (!text) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
@@ -206,6 +207,7 @@ export class Pilot {
       if (/^(stop|cancel|stop it|cancel that)[.!]?$/i.test(text)) return this.stop();
       this.starting.words.push(text); return;
     }
+    const naming = readNaming(text, this.store.settings.name, this.installed.names); if (naming) return this.rename(naming);
     if (/automations?\b/i.test(text) && /^(?:delete|cancel|stop|remove|turn off|change|edit)\b/i.test(text)) return this.onSettings('Automations');
     if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
     if (/^(?:show|open|see|list) (?:me )?(?:my |the )?automations[.!?]?$/i.test(text)) { this.set({ mode: 'rest' }); return this.onSettings('Automations'); }
@@ -222,6 +224,11 @@ export class Pilot {
     const fact = readFact(text);
     if (fact) { this.store.set({ memory: keepFact(this.store.settings.memory, fact.fact) }); this.onDone(); return this.tell(fact.reply); }
     void this.run(text);
+  }
+  /** His own name for Asku, given, taken back or asked about (src/core/name.ts). The recognizer hears of it at once. */
+  private rename(n: Naming): void {
+    if ('set' in n || 'clear' in n) { const s = this.store.set({ name: 'set' in n ? n.set : '' }); this.onDone(); if (this.state.listening) void this.helper.call('speech_hints', { hints: hintsWith(s.name, hintsFor(s.words, s.memory, this.installed.names, s.language)) }).catch(() => {}); }
+    this.tell(n.reply);
   }
   private tell(reply: string): void { this.answeredAt = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply }); }
 
@@ -351,7 +358,7 @@ export class Pilot {
     if (this.wait) { clearTimeout(this.wait); this.wait = null; } this.unfinished = '';
     this.set({ listening: on, heard: '' });
     if (on) { this.prepare(); this.lookAround(); }
-    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
+    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsWith(this.store.settings.name, hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language)), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
   }
   setTyping(on: boolean): void { this.typing = on; if (on) this.answerSoon(false); }
   clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
@@ -360,7 +367,7 @@ export class Pilot {
   private heard(text: string, final: boolean): void {
     if (!this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; }
-    const all = `${this.unfinished} ${text}`.trim();
+    const all = asAsku(`${this.unfinished} ${text}`.trim(), this.store.settings.name);
     // Two seconds are short: "stop" counts as soon as it is heard, not when the sentence has ended.
     if (this.settleSoon && /\b(?:stop|no|nope|wait|don['’]?t|do not|cancel|hold on|never ?mind)\b/i.test(all)) {
       this.unfinished = ''; this.began = 0; this.set({ heard: '' }); void this.helper.call('speech_next').catch(() => {}); return this.answerSoon(false);
@@ -426,7 +433,7 @@ export class Pilot {
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
     const call = !!this.seen && inCall(this.seen.it.app, this.seen.it.window), clear = hearRoute(hearName(said), this.store.settings.routes.map((r) => r.name)), mine = !call || byName(said);
-    if (!waiting && !busy && !this.teach && !(mine && teachAsk(clear)) && !(mine && routeSaid(this.store.settings.routes, clear, this.lastRoute)) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply), !!this.seen && inCall(this.seen.it.app, this.seen.it.window))) { void this.inFront().catch(() => {}); return; }
+    if (!waiting && !busy && !this.teach && !(mine && teachAsk(clear)) && !(mine && routeSaid(this.store.settings.routes, clear, this.lastRoute)) && !this.quick(said) && !seenProduct(said) && !(mine && this.meant(clear)) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply), !!this.seen && inCall(this.seen.it.app, this.seen.it.window))) { void this.inFront().catch(() => {}); return; }
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
     if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
       const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;
@@ -441,6 +448,8 @@ export class Pilot {
     }
     this.submit(words);
   }
+  /** Words that are for him although they sound like talk in the room: "I'll call you Jarvis". */
+  private meant(said: string): boolean { return !!readNaming(said, this.store.settings.name, this.installed.names); }
   /** Titles on the public page in front, such as videos. They are the likeliest names to hear next, and never leave this computer. */
   private titles: string[] = []; private around: NodeJS.Timeout | null = null;
   private lookAround(wait = 700): void {
@@ -450,7 +459,7 @@ export class Pilot {
       const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 200, excludePids: [process.pid] }).catch(() => null), s = this.store.settings;
       const site = shot && !isBlockedApp(shot.app, s.blockedApps) ? siteInFront(shot) : null; if (!shot || !site || site === 'new tab' || site === 'web' || site === 'linkedin') return;
       this.titles = [shot.window, ...shot.elements.filter((e) => e.role === 'tab' || (e.role === 'link' && e.name.length > 12)).map((e) => e.name)].slice(0, 80);
-      void this.helper.call('speech_hints', { hints: [...namesOn(this.titles), ...hintsFor(s.words, s.memory, this.installed.names, s.language)].slice(0, 100) }).catch(() => {});
+      void this.helper.call('speech_hints', { hints: hintsWith(s.name, [...namesOn(this.titles), ...hintsFor(s.words, s.memory, this.installed.names, s.language)].slice(0, 100)) }).catch(() => {});
     }, wait);
   }
   /** Learns a name from a correction or from saying it again, then reads the words the way this person means them. */
