@@ -102,3 +102,9 @@ test('"remember that"', () => {
   for (const said of ['remember that', 'Remember that.', 'yes, remember it', 'yes', 'yes please', 'save it as a home command', 'remember this as a home command', 'ok remember that', 'keep that']) assert.equal(remembers(said), true, said);
   for (const said of ['no', 'no thanks', 'remember that I like tea', 'turn off my lights', 'remember to call Maya', 'what did you remember', 'forget that']) assert.equal(remembers(said), false, said);
 });
+test('the two settings: on by default, and only well-formed commands are kept', async () => {
+  const { readSettings, defaults } = await import('../../src/core/state.ts');
+  assert.equal(defaults.alsoRemind, true); assert.deepEqual(defaults.homeCommands, []); assert.equal(readSettings({}).alsoRemind, true); assert.equal(readSettings({ alsoRemind: false }).alsoRemind, false); assert.equal(readSettings({ alsoRemind: 'no' }).alsoRemind, true);
+  const s = readSettings({ homeCommands: [cmd('my lights off', 'shortcut', 'Lights Off'), cmd('fan on', 'web', 'file:///x'), { phrase: 'no id' }] });
+  assert.deepEqual(s.homeCommands, [cmd('my lights off', 'shortcut', 'Lights Off')]); assert.deepEqual(readSettings({ homeCommands: 'x' }).homeCommands, []);
+});
