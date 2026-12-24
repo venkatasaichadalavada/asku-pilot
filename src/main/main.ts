@@ -40,10 +40,11 @@ function start(): void {
     else { const w = home = makeHome(page, hasGlass()); w.webContents.prependOnceListener('did-finish-load', () => w.webContents.send('look', look())); home.on('closed', () => { home = null; }); }
     if (isMac) void app.dock?.show();
   };
-  const showBar = (type: boolean) => {
+  /** `stay` keeps what the bar shows, for a card that only needs the keyboard: a name for a route. */
+  const showBar = (type: boolean, stay = false) => {
     if (!store.settings.ready) return showHome('open');
     if (!bar.isVisible()) placeBar(bar, screen.getDisplayNearestPoint(screen.getCursorScreenPoint()), store.settings.position);
-    if (type && pilot.state.mode !== 'approve' && pilot.state.mode !== 'ask' && !pilot.state.listening && ['rest', 'reply', 'problem'].includes(pilot.state.mode)) pilot.set({ mode: 'type' });
+    if (type && !stay && pilot.state.mode !== 'approve' && pilot.state.mode !== 'ask' && !pilot.state.listening && ['rest', 'reply', 'problem'].includes(pilot.state.mode)) pilot.set({ mode: 'type' });
     if (type) { pilot.prepare(); bar.show(); bar.focus(); bar.webContents.focus(); } else bar.showInactive();
     void resumeMic();
   };
@@ -98,7 +99,7 @@ function start(): void {
   on('bar:submit', (t: string) => pilot.typed(String(t)));
   on('bar:glass', (pieces: string) => placeGlass(bar, String(pieces)));
   on('home:glass', (pieces: string) => placeGlass(home, String(pieces)));
-  on('bar:open', () => showBar(true));
+  on('bar:open', (stay?: boolean) => showBar(true, stay === true));
   on('bar:close', () => { pilot.set({ mode: 'rest', reply: '' }); });
   on('bar:hide', hideBar);
   on('bar:mic', () => void toggleMic());
