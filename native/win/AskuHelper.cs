@@ -735,8 +735,30 @@ namespace AskuPilot
 
         // On a busy computer Windows can skip the mouse hook, so the pointer itself is looked at as well.
         public static volatile int OursAt = Environment.TickCount - 100000;
+        // Where the helper last put the pointer. Far off every screen until it has moved it once.
+        public static volatile int OursX = -1000000, OursY = -1000000;
         static Native.POINT seen;
         static bool haveSeen;
+
+        // Until when input that a program made counts as ours, see Acting.
+        static volatile int actingUntil = Environment.TickCount - 100000;
+
+        // Windows presses some old controls (menus, toolbar buttons, list headers) for UI Automation by moving and
+        // clicking the mouse itself, from inside this program. That input does not carry our mark. So while such a press
+        // runs, and for this long after, input that a program made is not the person's. What comes from their own mouse
+        // and keyboard is never marked as made by a program, and is still told.
+        public static void Acting(int ms)
+        {
+            actingUntil = unchecked(Environment.TickCount + ms);
+            OursAt = Environment.TickCount;
+        }
+
+        static bool StillActing() { return unchecked(actingUntil - Environment.TickCount) > 0; }
+
+        static bool Ours(IntPtr mark, bool madeByProgram)
+        {
+            return mark == Native.OurMark || (madeByProgram && StillActing());
+        }
 
         static void LookAtPointer()
         {
@@ -746,7 +768,9 @@ namespace AskuPilot
             bool had = haveSeen;
             seen = now;
             haveSeen = true;
-            if (!had || unchecked(Environment.TickCount - OursAt) < 400) return;
+            if (!had || StillActing() || unchecked(Environment.TickCount - OursAt) < 400) return;
+            // On a computer that stood still for a moment this look can come late. A pointer that rests where we put it was not moved by the person.
+            if (Math.Abs((long)now.X - OursX) <= 1 && Math.Abs((long)now.Y - OursY) <= 1) return;
             double dx = now.X - was.X, dy = now.Y - was.Y;
             if (dx * dx + dy * dy >= 24 * 24) Report("mouse", ref lastMouse, now.X, now.Y);
         }
@@ -767,8 +791,10 @@ namespace AskuPilot
             {
                 Native.MSLLHOOKSTRUCT m = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
                 int message = wParam.ToInt32();
-                if (Teach.On && m.dwExtraInfo != Native.OurMark && message != 0x0200) Teach.Mouse(message, m.pt.X, m.pt.Y, m.mouseData);
-                if (m.dwExtraInfo == Native.OurMark)
+                // 1 in the flags: made by a program.
+                bool ours = Ours(m.dwExtraInfo, (m.flags & 1) != 0);
+                if (Teach.On && !ours && message != 0x0200) Teach.Mouse(message, m.pt.X, m.pt.Y, m.mouseData);
+                if (ours)
                 {
                     // Our own jump must not count as distance the person moved.
                     if (message == 0x0200) trail.Clear();
@@ -803,7 +829,8 @@ namespace AskuPilot
             if (code >= 0)
             {
                 Native.KBDLLHOOKSTRUCT k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.KBDLLHOOKSTRUCT));
-                if (k.dwExtraInfo != Native.OurMark)
+                // 0x10 in the flags: made by a program.
+                if (!Ours(k.dwExtraInfo, (k.flags & 0x10) != 0))
                 {
                     int message = wParam.ToInt32();
                     bool down = message == 0x0100 || message == 0x0104;
@@ -2644,6 +2671,8 @@ namespace AskuPilot
             int w = Math.Max(1, Native.GetSystemMetrics(78)), h = Math.Max(1, Native.GetSystemMetrics(79));
             // Aim at the middle of the pixel so that Windows' rounding lands on it exactly.
             int nx = (int)Math.Floor((x - left + 0.5) * 65536.0 / w), ny = (int)Math.Floor((y - top + 0.5) * 65536.0 / h);
+            Hooks.OursX = x;
+            Hooks.OursY = y;
             return Mouse(0x0001 | 0x8000 | 0x4000, nx, ny, 0);
         }
 
@@ -2795,10 +2824,13 @@ namespace AskuPilot
         // False only when the control refused, so that a press is never done twice.
         static bool Did(Action act)
         {
+            // Windows may press an old control with the mouse itself. That is our doing, not the person's.
+            bool late = false;
+            Hooks.Acting(2500);
             try
             {
                 // Some buttons answer only after the dialog they opened is closed. Running late means it worked.
-                Timed.Run(act, 1500);
+                late = !Timed.Run(act, 1500);
                 return true;
             }
             catch (ElementNotEnabledException) { throw new HelperError("failed", "That control is disabled."); }
@@ -2807,6 +2839,7 @@ namespace AskuPilot
             catch (InvalidOperationException) { return false; }
             catch (NotSupportedException) { return false; }
             catch (NotImplementedException) { return false; }
+            finally { if (!late) Hooks.Acting(200); }
         }
 
         // Makes sure a pointer click lands in the element's window and not in one above it.
