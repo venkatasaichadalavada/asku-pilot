@@ -2027,8 +2027,8 @@ export class Pilot {
           };
         } catch (e) { await pointerBack(); check(); if (e instanceof Error && /^(?:gone|blind)$/.test(e.message)) throw e; return null; }
       };
-      /** On a Mac the helper goes through a whole list by itself, about five times as fast as one question at a time. */
-      let quickly = isMac && !!bar && !!await h.call<{ count?: number }>('film', { stops: [] }).then((r) => r?.count === 0, () => false), reel = 0;
+      /** The helper goes through a whole list by itself, about five times as fast as one question at a time. */
+      let quickly = !!bar && !!await h.call<{ count?: number }>('film', { stops: [] }).then((r) => r?.count === 0, () => false), reel = 0;
       const film = async (times: number[]): Promise<((t: number) => Promise<Cell>) | null> => {
         if (!quickly || !bar) return null; const b = bar, r = p!.rect, n = ++reel, wait = times.map(() => { let done!: (c: Cell) => void, fail!: (e: Error) => void; const it = new Promise<Cell>((d, f) => { done = d; fail = f; }); it.catch(() => {}); return { it, done, fail }; });
         // Keys where they land close enough: they need no pointer. Otherwise a press on the seek bar.
@@ -2037,7 +2037,7 @@ export class Pilot {
         await look(true, false); check();   // stopped by now, nobody would tell the helper any more
         const got = (e: { n: number; i: number; jpeg: string; w: number; h: number; sign: number[] }) => { if (e.n === n) wait[e.i]?.done({ t: at[e.i]!, jpeg: e.jpeg, w: e.w, h: e.h, sign: e.sign }); };
         const quit = () => { void h.call('film_stop').catch(() => {}); }; h.on('film', got); now.quit.signal.addEventListener('abort', quit, { once: true });
-        h.call('film', { n, pid, stops: ways, y: Math.round(b[1] + b[3] / 2), rect: r, display, rest: [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 3)], excludePids: [process.pid], hideApps: hiddenApps(blocked) }, 90_000)
+        h.call('film', { n, pid, own: process.pid, stops: ways, y: Math.round(b[1] + b[3] / 2), rect: r, display, rest: [Math.round(r[0] + r[2] / 2), Math.round(r[1] + r[3] / 3)], excludePids: [process.pid], hideApps: hiddenApps(blocked) }, 90_000)
           .then(() => { here = at.at(-1)!; for (const w of wait) w.fail(new Error('missed')); }, (e) => { const why = e instanceof HelperProblem && e.code === 'moved' ? 'gone' : e instanceof HelperProblem && e.code === 'stopped' ? 'over' : 'missed'; here = -1; quit(); for (const w of wait) w.fail(new Error(why)); })
           .finally(() => { h.off('film', got); now.quit.signal.removeEventListener('abort', quit); });
         return async (t) => { try { return await wait[times.indexOf(t)]!.it; } catch (e) { check(); if (e instanceof Error && e.message === 'missed') { quickly = false; return see(t); } throw e; } };

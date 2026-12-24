@@ -344,9 +344,11 @@ namespace AskuPilot
 
         public bool Has(string key) { return Raw(key) != null; }
 
-        public double Num(string key)
+        public double Num(string key) { return ToNumber(Raw(key), key); }
+
+        // Any number the JSON reader may hand over, whatever it was written as.
+        public static double ToNumber(object v, string key)
         {
-            object v = Raw(key);
             double d;
             if (v is int) d = (int)v;
             else if (v is long) d = (long)v;
@@ -355,6 +357,34 @@ namespace AskuPilot
             else throw Bad(key, "a number");
             if (double.IsNaN(d) || Math.Abs(d) > 1e9) throw Bad(key, "a sensible number");
             return d;
+        }
+
+        // A list of exactly this many numbers, such as a rectangle.
+        public double[] Numbers(string key, int count)
+        {
+            object v = Raw(key);
+            IEnumerable list = v as IEnumerable;
+            if (list == null || v is string) throw Bad(key, "a list of " + count + " numbers");
+            List<double> all = new List<double>();
+            foreach (object o in list) all.Add(ToNumber(o, key));
+            if (all.Count != count) throw Bad(key, "a list of " + count + " numbers");
+            return all.ToArray();
+        }
+
+        // A list of objects, each with its own names.
+        public List<Dictionary<string, object>> Objects(string key)
+        {
+            object v = Raw(key);
+            IEnumerable list = v as IEnumerable;
+            if (list == null || v is string) throw Bad(key, "a list");
+            List<Dictionary<string, object>> all = new List<Dictionary<string, object>>();
+            foreach (object o in list)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                if (d == null) throw Bad(key, "a list of objects");
+                all.Add(d);
+            }
+            return all;
         }
 
         // A window handle: may be far above what Num calls sensible.
@@ -493,8 +523,11 @@ namespace AskuPilot
             r.Id = id;
             r.Method = (string)method;
             r.P = new Params(map != null ? map : new Dictionary<string, object>());
-            // These three never wait behind a slow click or snapshot.
-            if (r.Method == "ping" || r.Method == "speech_start" || r.Method == "speech_stop") Answer(r);
+            // A new look through a video begins unstopped. Stopping one must not wait behind the look it stops.
+            if (r.Method == "film") Film.Begin();
+            if (r.Method == "film_stop") Film.Stop();
+            // These never wait behind a slow click or snapshot.
+            if (r.Method == "ping" || r.Method == "speech_start" || r.Method == "speech_stop" || r.Method == "film_stop") Answer(r);
             else queue.Add(r);
         }
 
@@ -553,6 +586,8 @@ namespace AskuPilot
                 case "open_app": return Wire.Obj("app", Apps.Open(p.Str("name")));
                 case "quit_app": return Apps.Quit(p.Str("name"), p.Has("own") ? (uint)p.Int("own") : 0);
                 case "clear_notices": return Notices.Clear(p.BoolOr("look", false));
+                case "film": return Film.Run(p);
+                case "film_stop": return nothing;   // done the moment it arrived, see Receive
                 case "open_url": Apps.OpenUrl(p.Str("url")); return nothing;
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
@@ -718,6 +753,8 @@ namespace AskuPilot
 
         static void Report(string kind, ref long last, int x, int y)
         {
+            // Whoever uses their mouse or keys ends a look through a video at once.
+            Film.Took();
             long now = clock.ElapsedMilliseconds;
             if (now - last < 200) return;
             last = now;
@@ -773,7 +810,7 @@ namespace AskuPilot
                     if (k.vkCode == 0x1B)
                     {
                         // Holding Escape repeats; one event is enough.
-                        if (down && !escapeDown) { Wire.Event("escape"); if (Teach.On) Teach.Key(k.vkCode); }
+                        if (down && !escapeDown) { Film.Took(); Wire.Event("escape"); if (Teach.On) Teach.Key(k.vkCode); }
                         escapeDown = down;
                     }
                     else if (down && !IsModifier(k.vkCode))
@@ -1944,7 +1981,7 @@ namespace AskuPilot
         }
 
         /// Paints over the windows of apps that must never be in a picture, such as password managers.
-        static void Cover(Bitmap shot, Native.RECT r, List<string> hidden)
+        public static void Cover(Bitmap shot, Native.RECT r, List<string> hidden)
         {
             if (hidden.Count == 0) return;
             using (Graphics g = Graphics.FromImage(shot))
@@ -1982,7 +2019,7 @@ namespace AskuPilot
             }
         }
 
-        static Dictionary<string, object> Jpeg(Bitmap picture, double quality)
+        public static Dictionary<string, object> Jpeg(Bitmap picture, double quality)
         {
             ImageCodecInfo codec = null;
             foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders())
@@ -2697,6 +2734,13 @@ namespace AskuPilot
             PointerClick(x, y, true, 1, restore);
         }
 
+        // Moves the pointer and nothing else.
+        public static void PointTo(int x, int y)
+        {
+            RequireOnScreen(x, y);
+            MoveTo(x, y);
+        }
+
         // Where the element is now, cut to its window. Throws stale when it is gone.
         static Native.RECT LiveRect(Found f)
         {
@@ -2856,7 +2900,7 @@ namespace AskuPilot
         {
             if (p.Has("pid")) Stay((uint)p.Int("pid"), p.Has("own") ? (uint)p.Int("own") : 0);
         }
-        static void Stay(uint pid, uint own)
+        public static void Stay(uint pid, uint own)
         {
             IntPtr front = Native.GetForegroundWindow();
             uint now = front == IntPtr.Zero ? 0 : Apps.RealPid(front);
@@ -3372,6 +3416,199 @@ namespace AskuPilot
             if (look) result["would"] = seen.Button != null ? "Clear all" : "";
             if (left) result["left"] = true;
             return result;
+        }
+    }
+
+    // ------------------------------------------------------------------ Looking through a video
+
+    // Many places of a video, one after the other: keys or a press on its seek bar, then the picture as soon as it has
+    // come and stays. All of it happens here, so nothing is packed, sent and opened again between two looks. Each
+    // picture is told as a "film" event before the answer itself.
+    static class Film
+    {
+        // Stopped ends a run. Taken says it was the person's own hand: then the pointer is theirs and stays where they have it.
+        static volatile bool stopped, taken, running;
+
+        public static void Begin() { stopped = false; taken = false; }
+        public static void Stop() { stopped = true; }
+        public static void Took() { if (running) { taken = true; stopped = true; } }
+
+        static HelperError Over() { return new HelperError("stopped", "Stopped."); }
+        static HelperError Blind() { return new HelperError("blind", "The screen can't be seen."); }
+
+        public static object Run(Params p)
+        {
+            List<Dictionary<string, object>> stops = p.Objects("stops");
+            if (stops.Count == 0) return Wire.Obj("count", 0);   // only asked whether this is known here
+            int y = p.Int("y"), n = p.IntOr("n", 0);
+            double[] r = p.Numbers("rect", 4), d = p.Numbers("display", 4), rest = p.Numbers("rest", 2);
+            List<string> hidden = p.Words("hideApps");
+            uint pid = p.Has("pid") ? (uint)p.Int("pid") : 0, own = p.Has("own") ? (uint)p.Int("own") : 0;
+
+            // The part of the film that is on its display.
+            Native.RECT rect = new Native.RECT();
+            rect.Left = (int)Math.Round(Math.Max(r[0], d[0]));
+            rect.Top = (int)Math.Round(Math.Max(r[1], d[1]));
+            rect.Right = (int)Math.Round(Math.Min(r[0] + r[2], d[0] + d[2]));
+            rect.Bottom = (int)Math.Round(Math.Min(r[1] + r[3], d[1] + d[3]));
+            if (rect.Width < 16 || rect.Height < 9) throw new HelperError("bad_request", "\"rect\" must lie on its display.");
+
+            Native.POINT before;
+            bool known = Native.GetCursorPos(out before), pointed = false;
+            running = true;
+            try
+            {
+                if (stopped) throw Over();
+                int[] last = Sign(rect, hidden);
+                bool awake = false;
+                for (int i = 0; i < stops.Count; i++)
+                {
+                    if (stopped) throw Over();
+                    if (pid != 0) Hands.Stay(pid, own);
+                    Dictionary<string, object> stop = stops[i];
+                    object keys, x;
+                    stop.TryGetValue("keys", out keys);
+                    stop.TryGetValue("x", out x);
+                    if (keys is IEnumerable && !(keys is string))
+                    {
+                        foreach (object k in (IEnumerable)keys)
+                            if (k is string && ((string)k).Length > 0) Hands.Key((string)k);
+                    }
+                    else if (x != null)
+                    {
+                        int at = (int)Math.Round(Params.ToNumber(x, "x"));
+                        pointed = true;
+                        // The bar shows itself only once the pointer is there, and a press before that would play the video.
+                        if (!awake) { Hands.PointTo(at - 3, y); Thread.Sleep(320); awake = true; }
+                        if (stopped) throw Over();
+                        Hands.PressAt(at, y, false);
+                        Hands.PointTo((int)Math.Round(rest[0]), (int)Math.Round(rest[1]));
+                    }
+
+                    // The new picture has to be another one than before, and the same twice. A still scene gets a little less time.
+                    int[] now = last;
+                    int calm = 0;
+                    Dictionary<string, object> shown = null;
+                    Stopwatch from = Stopwatch.StartNew();
+                    while (shown == null)
+                    {
+                        Thread.Sleep(16);
+                        using (Bitmap part = Grab(rect, hidden))
+                        {
+                            int[] sign = Signature(part);
+                            bool moved = Far(sign, last) > 3;
+                            calm = Far(sign, now) < 1.2 ? calm + 1 : 0;
+                            now = sign;
+                            // Black all over is most likely a place that is still loading.
+                            bool black = Dark(sign);
+                            double spent = from.ElapsedMilliseconds / 1000.0;
+                            bool enough = (moved && calm >= 2 && !black) || spent > (black ? 1.0 : moved ? 0.6 : 0.42) || stopped;
+                            if (enough) shown = Small(part, 420);
+                        }
+                    }
+                    last = now;
+                    // Straight out, so the picture is there before the answer that ends the run.
+                    Wire.EventNow(Wire.Obj("event", "film", "n", n, "i", i, "jpeg", shown["jpeg"], "w", shown["w"], "h", shown["h"], "sign", now));
+                }
+            }
+            finally
+            {
+                running = false;
+                if (pointed && known && !taken)
+                {
+                    try { Hands.PointTo(before.X, before.Y); }
+                    catch (Exception) { }
+                }
+            }
+            return Wire.Obj("count", stops.Count);
+        }
+
+        static Bitmap Grab(Native.RECT r, List<string> hidden)
+        {
+            Bitmap shot = new Bitmap(r.Width, r.Height, PixelFormat.Format32bppRgb);
+            try
+            {
+                using (Graphics g = Graphics.FromImage(shot))
+                    g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(r.Width, r.Height), CopyPixelOperation.SourceCopy);
+                Eyes.Cover(shot, r, hidden);
+                return shot;
+            }
+            catch (Exception e)
+            {
+                shot.Dispose();
+                Wire.Log("film: " + e.Message);
+                throw Blind();
+            }
+        }
+
+        static int[] Sign(Native.RECT r, List<string> hidden)
+        {
+            using (Bitmap part = Grab(r, hidden)) return Signature(part);
+        }
+
+        // 16 by 9 gray points, row by row from the top: enough to tell two pictures apart.
+        static int[] Signature(Bitmap part)
+        {
+            int[] sign = new int[16 * 9];
+            using (Bitmap small = new Bitmap(16, 9, PixelFormat.Format24bppRgb))
+            {
+                using (Graphics g = Graphics.FromImage(small))
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(part, new Rectangle(0, 0, 16, 9), 0, 0, part.Width, part.Height, GraphicsUnit.Pixel);
+                }
+                BitmapData data = small.LockBits(new Rectangle(0, 0, 16, 9), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                try
+                {
+                    byte[] row = new byte[16 * 3];
+                    for (int y = 0; y < 9; y++)
+                    {
+                        Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), row, 0, row.Length);
+                        // Stored as blue, green, red.
+                        for (int x = 0; x < 16; x++) sign[y * 16 + x] = (row[x * 3 + 2] * 30 + row[x * 3 + 1] * 59 + row[x * 3] * 11) / 100;
+                    }
+                }
+                finally { small.UnlockBits(data); }
+            }
+            return sign;
+        }
+
+        // How far two pictures are apart, from 0 to 255.
+        static double Far(int[] a, int[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length || a.Length == 0) return 255;
+            long sum = 0;
+            for (int i = 0; i < a.Length; i++) sum += Math.Abs(a[i] - b[i]);
+            return (double)sum / a.Length;
+        }
+
+        static bool Dark(int[] sign)
+        {
+            if (sign.Length == 0) return false;
+            int[] sorted = (int[])sign.Clone();
+            Array.Sort(sorted);
+            return sorted[sorted.Length * 9 / 10] < 14;
+        }
+
+        // The picture itself, at most this wide.
+        static Dictionary<string, object> Small(Bitmap part, int width)
+        {
+            double scale = Math.Min(1.0, (double)width / part.Width);
+            if (scale >= 1.0) return Eyes.Jpeg(part, 0.8);
+            int w = Math.Max(1, (int)Math.Round(part.Width * scale)), h = Math.Max(1, (int)Math.Round(part.Height * scale));
+            using (Bitmap small = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+            {
+                using (Graphics g = Graphics.FromImage(small))
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(part, new Rectangle(0, 0, w, h), 0, 0, part.Width, part.Height, GraphicsUnit.Pixel);
+                }
+                return Eyes.Jpeg(small, 0.8);
+            }
         }
     }
 

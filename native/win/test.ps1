@@ -188,6 +188,16 @@ try {
     $r = Call 'element_at' @{ x = $box[0] + [int]($box[2] / 2); y = $box[1] + [int]($box[3] / 2) }
     Check 'element_at' ($r.result.role -eq 'button' -and $r.result.name -eq 'Press me' -and -not $r.result.secure) ($r.result | ConvertTo-Json -Compress)
 
+    # ---- Looking through a video. The test window stands in for the film, and Shift for a key that moves nothing.
+    $r = Call 'film' @{ stops = @() }
+    Check 'film says that it is known here' ($r.PSObject.Properties['result'] -and $r.result.count -eq 0) (Failure $r)
+    $r = Call 'film' @{ n = 7; stops = @(@{ keys = @('shift') }); y = $y; rect = @($box[0], $box[1], $box[2], $box[3]); display = @($s.display); rest = @($x, $y) }
+    $shown = @($script:events | Where-Object { $_.event -eq 'film' -and $_.n -eq 7 })
+    $picture = if ($shown.Count -gt 0) { "$($shown[0].w)x$($shown[0].h), $(@($shown[0].sign).Count) points" } else { 'no picture' }
+    Check 'film shows a place before it answers' ($r.PSObject.Properties['result'] -and $r.result.count -eq 1 -and $shown.Count -eq 1 -and $shown[0].i -eq 0 -and "$($shown[0].jpeg)".Length -gt 200 -and @($shown[0].sign).Count -eq 144) "$(Failure $r)$picture"
+    Check 'film without a place to look gives bad_request' ((Code (Call 'film' @{ stops = @(@{ keys = @('shift') }) })) -eq 'bad_request')
+    Check 'film_stop answers' ((Call 'film_stop').PSObject.Properties['result'])
+
     # ---- Refusals
     if ($secret) {
         $r = Call 'type' @{ element = $secret.id; text = 'x' }
