@@ -103,7 +103,9 @@ export function pointScale(model: string): 'pixels' | 'thousand' {
   return /qwen3|qwen4|gemini|gemma/i.test(model) ? 'thousand' : 'pixels';
 }
 
+/** List prices in dollars per million tokens, for models people pick by name that are not among the suggestions. */
+const listed: Record<string, { input: number; output: number }> = { 'claude-opus-5-6': { input: 4, output: 20 }, 'claude-opus-5-5': { input: 4, output: 20 }, 'claude-fable-5-2': { input: 8, output: 40 }, 'claude-sonnet-5-5': { input: 2, output: 10 } };
 export function costOf(model: string, input: number, output: number): number | null {
-  const p = suggestions.find((s) => s.model === model)?.price;
+  const p = suggestions.find((s) => s.model === model)?.price ?? listed[model];
   return p ? (input * p.input + output * p.output) / 1e6 : null;
 }

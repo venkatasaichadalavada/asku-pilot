@@ -32,18 +32,20 @@ export function readUsage(raw: unknown): Usage {
   return u;
 }
 
-export interface Spent { today: Tally; week: Tally; month: Tally; last: Tally; all: Tally; /** This month, by model, most expensive first. */ models: [string, Tally][]; /** The last 14 days, oldest first. */ days: [string, number][]; /** This month at the pace so far. */ pace: number; }
+export interface Spent { today: Tally; week: Tally; month: Tally; last: Tally; all: Tally; /** This month, by model, most expensive first. */ models: [string, Tally][]; /** The last 14 days, oldest first. */ days: [string, number][]; /** This month at the pace so far. */ pace: number; /** The last 14 days, oldest first, each split by model. */ byDay: { day: string; models: [string, Tally][] }[]; /** Tokens that went through any model this month, for comparing prices. */ work: { input: number; output: number }; }
 /** The sums the page shows. A week is the last 7 days, today included. */
 export function spent(usage: Usage, now = new Date()): Spent {
   const today = day(now.getTime()), month = today.slice(0, 7), lastMonth = day(new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime()).slice(0, 7);
   const back = (n: number) => day(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n).getTime()), week = new Set(Array.from({ length: 7 }, (_, i) => back(i)));
-  const s: Spent = { today: none(), week: none(), month: none(), last: none(), all: none(), models: [], days: [], pace: 0 }, by = new Map<string, Tally>();
+  const s: Spent = { today: none(), week: none(), month: none(), last: none(), all: none(), models: [], days: [], pace: 0, byDay: [], work: { input: 0, output: 0 } }, by = new Map<string, Tally>();
   for (const [k, models] of Object.entries(usage)) for (const [m, t] of Object.entries(models)) {
     add(s.all, t); if (k === today) add(s.today, t); if (week.has(k)) add(s.week, t); if (k.startsWith(lastMonth)) add(s.last, t);
     if (k.startsWith(month)) { add(s.month, t); by.set(m, add(by.get(m) ?? none(), t)); }
   }
   s.models = [...by].sort((a, b) => b[1].cost - a[1].cost || b[1].tasks - a[1].tasks);
   s.days = Array.from({ length: 14 }, (_, i) => back(13 - i)).map((k) => [k, Object.values(usage[k] ?? {}).reduce((n, t) => n + t.cost, 0)]);
+  s.byDay = Array.from({ length: 14 }, (_, i) => back(13 - i)).map((k) => ({ day: k, models: Object.entries(usage[k] ?? {}) }));
+  for (const [, t] of s.models) { s.work.input += t.input; s.work.output += t.output; }
   const length = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(); s.pace = now.getDate() >= 3 ? (s.month.cost / now.getDate()) * length : 0;
   return s;
 }

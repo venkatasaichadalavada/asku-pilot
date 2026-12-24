@@ -11,6 +11,7 @@ test('tasks add up by day and model, and the sums follow the calendar', () => {
   near(s.week.cost, 0.255); near(s.month.cost, 0.755); near(s.last.cost, 0.01); assert.equal(s.all.tasks, 8);
   assert.equal(s.models[0]![0], 'claude-sonnet-5-6'); assert.equal(s.days.length, 14); assert.equal(s.days.at(-1)![0], '2026-12-24');
   near(s.pace, (0.755 / 24) * 31);
+  assert.equal(s.byDay.length, 14); assert.deepEqual(s.byDay.at(-1)!.models.map(([m]) => m).sort(), ['claude-haiku-5-5', 'my-own-model', 'no model needed', 'qwen3-vl-4b']); assert.deepEqual(s.work, { input: 6000, output: 600 });
   assert.deepEqual(readUsage(JSON.parse(JSON.stringify(u))), u);
 });
 test('a broken file reads as nothing, and old days fall off', () => {
