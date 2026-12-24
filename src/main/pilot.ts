@@ -1043,10 +1043,19 @@ export class Pilot {
     const wait = async () => { let moved = false;
       for (const from = Date.now(); Date.now() - from < 5000 && !stopped(); await sleep(90)) { shot = await look(); sure = safe(shot) && shot.elements.some((e) => added.test(e.name)); if (!sure && had !== null && safe(shot) && (onBadge(shot.elements) ?? 0) > had) { moved = true; await sleep(250); shot = await look(); break; } if (sure || Date.now() - from > 1000 && safe(shot) && shot.elements.some((e) => told.test(e.name))) { moved = true; break; } }
       return moved || sure; };
-    await wait();
-    if (stopped()) return ''; this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); let there = false;
+    const seen = await wait();
+    const toBag = async () => { this.set({ status: 'Opening the cart' }); const bag = safe(shot) ? find(shot, viewCart) : undefined; if (w.store.cart) await this.openPage(w.store.cart); else if (bag) await this.helper.call('click', { element: bag.id, button: 'left', count: 1, restorePointer: true }); };
+    if (stopped()) return ''; await toBag(); let there = false;
     // The page of the product has its name too, so it counts only in the cart, or in the panel a shop slides in after "Added".
-    for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); const way = !!find(shot, checkoutButton); there = safe(shot) && !emptyCart(shot.elements) && inBag(o.title, shot.elements) && (shot.window !== page ? way || cartOpen(shot.window, o.title) : sure && way && !w.store.cart); }
+    const inIt = async () => { for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); there || await sleep(90)) { shot = await look(); const way = !!find(shot, checkoutButton); there = safe(shot) && !emptyCart(shot.elements) && inBag(o.title, shot.elements) && (shot.window !== page ? way || cartOpen(shot.window, o.title) : sure && way && !w.store.cart); } };
+    await inIt();
+    // The cart is open and it is not there, and the page gave no sign either: the press went nowhere, as on a page that was not ready.
+    // Now that the cart itself says so, the button can be pressed once more, this time with the pointer, without putting in two.
+    if (!there && !seen && !stopped() && safe(shot) && shot.window !== page && cartOpen(shot.window, o.title) && shot.elements.length > 40 && !inBag(o.title, shot.elements)) {
+      this.set({ status: 'Trying once more' }); await this.helper.call('key', { keys: isMac ? 'cmd+[' : 'alt+left', pid: shot.pid, own: process.pid }).catch(() => {});
+      let again: ReturnType<typeof toAdd<Snapshot['elements'][number]>>['add']; for (const until = Date.now() + 12_000; !again && Date.now() < until && !stopped(); again || await sleep(250)) { shot = await look(); if (safe(shot) && shot.window === page) again = toAdd(o.title, shot.elements, Date.now() > until - 9000).add; }
+      if (again && !stopped()) { await sleep(1200); shot = await look(); const now = safe(shot) && shot.window === page ? toAdd(o.title, shot.elements, true).add : undefined; if (now) { await this.helper.call('click', { x: now.rect[0] + now.rect[2] / 2, y: now.rect[1] + now.rect[3] / 2, pid: shot.pid, button: 'left', count: 1, restorePointer: true }); await wait(); if (!stopped()) { await toBag(); await inIt(); } } }
+    }
     if (stopped()) return ''; if (!there) return `**Opened “${title}” on ${name}**${said} I pressed “Add to cart”, but I don’t see it in the cart, so please look there. It may need a size, a color or a sign-in first.`;
     // The title is there before the rest of the cart. The way to the checkout needs its button and the count.
     for (const until = Date.now() + 1000; w.buy === 'order' && (inCart(shot.elements) === null || !find(shot, checkoutButton)) && Date.now() < until && !stopped();) { await sleep(90); const now = await look(); if (safe(now) && inBag(o.title, now.elements)) shot = now; }
@@ -1560,7 +1569,7 @@ export class Pilot {
       await this.releaseKeyboard(); this.place = pid; void h.call('watch', { on: true }).catch(() => {});
       for (const until = Date.now() + 60_000; p?.ad && Date.now() < until; await sleep(400)) { check(); status('Waiting for the ad to end'); shot = await look(false); if (!still(shot)) check(); p = player(shot.elements, shot.display) ?? p;
         // YouTube's own button for it, once it is offered.
-        const past = p.ad && shot.elements.find((e) => e.role === 'button' && e.enabled !== false && /^skip(?: ads?)?$/i.test(e.name.trim())); if (past) await h.call('click', { element: past.id, button: 'left', count: 1, restorePointer: true });
+        const skips = p.ad ? shot.elements.filter((e) => e.enabled !== false && /^skip(?: ads?| video)?$/i.test(e.name.trim()) && e.rect[2] > 0) : [], past = skips.find((e) => e.role === 'button') ?? skips[0]; if (past) await h.call('click', { element: past.id, button: 'left', count: 1, restorePointer: true });
       }
       if (p.ad) return finish('**An ad is still playing.** Ask me again when the video is on.', 'failed');
       check(); here = was = p.at; bar = p.bar ?? bar; ran = p.playing !== false; of ||= p.of;
