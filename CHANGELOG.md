@@ -28,6 +28,8 @@ version.
 
 ### Fixed
 
+- Windows: Asku now opens with Ctrl + Shift + Space and closes completely with Alt + Shift + Space, so Excel, code editors,
+  input methods and other launchers keep their own keys. You can change the keys in Settings.
 - Windows: apps from the Microsoft Store (Calculator, Photos, WhatsApp, Spotify) are found by name, "open Chrome" brings the
   open window forward instead of starting a second one, "open Microsoft Word" finds Word, and "open Word and write a letter"
   no longer waits several seconds before it goes on.

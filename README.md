@@ -25,7 +25,7 @@ point at him.
 
 <p align="center"><img src="docs/images/buttons.webp" width="760" alt="Asku alone, and with his buttons for typing, the microphone, settings and hiding"></p>
 
-* **Speak or type.** Press <kbd>Control</kbd> <kbd>Space</kbd> on a Mac or <kbd>Ctrl</kbd> <kbd>Space</kbd> on Windows, and he is listening. <kbd>Option</kbd> <kbd>Space</kbd>, or <kbd>Alt</kbd> <kbd>Space</kbd> on Windows, closes the app.
+* **Speak or type.** Press <kbd>Control</kbd> <kbd>Space</kbd> on a Mac or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> on Windows, and he is listening. <kbd>Option</kbd> <kbd>Space</kbd>, or <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>Space</kbd> on Windows, closes the app.
 * **Your model.** Use your own API key, or a model that runs on your computer and needs no internet.
 * **Fast.** Opening apps, folders and sites, searching, scrolling, tabs and sums need no model and happen at once. For the
   rest, Asku plans several steps at once and uses an app's own controls and shortcuts before the mouse.

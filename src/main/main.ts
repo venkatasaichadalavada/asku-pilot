@@ -63,10 +63,11 @@ function start(): void {
   /** The first free shortcut wins, because another app may already own the usual one. */
   const bindShortcut = () => {
     globalShortcut.unregisterAll(); shortcut = '';
-    for (const k of [store.settings.shortcut, ...(isMac ? ['Control+Space', 'Control+Shift+Space', 'Alt+Shift+Space'] : ['Control+Space', 'Control+Shift+Space', 'Control+Alt+Space'])]) {
+    for (const k of [store.settings.shortcut, ...(isMac ? ['Control+Space', 'Control+Shift+Space', 'Alt+Shift+Space'] : ['Control+Shift+Space', 'Control+Alt+Space', 'Control+Space'])]) {
       try { if (k && globalShortcut.register(k, toggle)) { shortcut = k; break; } } catch { /* not a shortcut this system knows */ }
     }
-    const quit = store.settings.quitKeys && shortcut !== 'Alt+Space' ? 'Alt+Space' : '';
+    // On Windows Alt+Space opens every window's own menu and belongs to other launchers, and Ctrl+Space is used by Excel, editors and input methods.
+    const quitWith = isMac ? 'Alt+Space' : 'Alt+Shift+Space', quit = store.settings.quitKeys && shortcut !== quitWith ? quitWith : '';
     try { if (quit) globalShortcut.register(quit, goodbye); } catch { /* another app has it */ }
     // On a Mac several apps can hold the same keys, and the first one gets them. The helper takes them for Asku when it may.
     const keys = shortcut;
