@@ -551,6 +551,7 @@ namespace AskuPilot
                 case "type": Hands.Stay(p); Hands.Type(p); return nothing;
                 case "key": Hands.Stay(p); Hands.Key(p.Str("keys")); return nothing;
                 case "open_app": return Wire.Obj("app", Apps.Open(p.Str("name")));
+                case "quit_app": return Apps.Quit(p.Str("name"), p.Has("own") ? (uint)p.Int("own") : 0);
                 case "open_url": Apps.OpenUrl(p.Str("url")); return nothing;
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
@@ -1375,6 +1376,65 @@ namespace AskuPilot
         public static void Close(IntPtr h)
         {
             if (h != IntPtr.Zero && Native.IsWindow(h)) Native.PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        // ---- Closing an app
+
+        // Windows itself, and what it needs to show the desktop. These are never asked to close.
+        static readonly string[] keptOpen =
+        {
+            "explorer", "dwm", "csrss", "winlogon", "wininit", "services", "lsass", "smss", "svchost", "fontdrvhost", "sihost",
+            "taskhostw", "ctfmon", "runtimebroker", "applicationframehost", "shellexperiencehost", "startmenuexperiencehost",
+            "searchhost", "searchapp", "searchui", "textinputhost", "lockapp", "logonui", "systemsettingsbroker", "dllhost",
+            "conhost", "securityhealthsystray", "widgets", "asku-helper"
+        };
+
+        // Asks every window of that app to close, as its X does, so unsaved work still gets its own question.
+        // Nothing is ever ended by force.
+        public static object Quit(string wanted, uint own)
+        {
+            string name = wanted.Trim();
+            if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+            string query = Plain(name);
+            if (query.Length == 0 || name.Length > 200) throw new HelperError("bad_request", "\"name\" must be the name of an app.");
+
+            uint me = (uint)Process.GetCurrentProcess().Id;
+            List<IntPtr> windows = new List<IntPtr>();
+            List<string> labels = new List<string>();
+            List<int> scores = new List<int>();
+            string best = null;
+            int top = 0;
+            foreach (IntPtr h in AppWindows())
+            {
+                uint pid = RealPid(h), outer = Native.PidOf(h);
+                // Never Asku himself, whichever of his windows it is.
+                if (pid == me || outer == me || (own != 0 && (pid == own || outer == own))) continue;
+                string exe = "";
+                try { exe = Path.GetFileNameWithoutExtension(PathOf(pid)); }
+                catch (ArgumentException) { }
+                if (exe == null) exe = "";
+                if (Array.IndexOf(keptOpen, exe.ToLowerInvariant()) >= 0) continue;
+                string label = NameOf(pid, h);
+                if (label == null) label = "";
+                if (Plain(label).IndexOf("asku pilot", StringComparison.Ordinal) >= 0) continue;
+                int score = Math.Max(Score(query, label), Score(query, exe));
+                if (score < 50) continue;
+                windows.Add(h);
+                labels.Add(label.Length > 0 ? label : exe);
+                scores.Add(score);
+                if (score > top) { top = score; best = label.Length > 0 ? label : exe; }
+            }
+            if (best == null) throw new HelperError("not_found", name + " is not open.");
+
+            // Only the app that fits best, and every window it has.
+            int asked = 0;
+            for (int i = 0; i < windows.Count; i++)
+            {
+                if (scores[i] != top || !string.Equals(labels[i], best, StringComparison.OrdinalIgnoreCase)) continue;
+                if (Native.IsWindow(windows[i]) && Native.PostMessage(windows[i], 0x0010, IntPtr.Zero, IntPtr.Zero)) asked++;
+            }
+            if (asked == 0) throw new HelperError("failed", best + " did not take the request to close.");
+            return Wire.Obj("app", best, "asked", asked);
         }
 
         // ---- Administrator windows

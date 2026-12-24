@@ -75,13 +75,23 @@ test('what the Windows helper lacks is only asked for on a Mac', () => {
   const cs = read('native/win/AskuHelper.cs'), known = methods(cs.slice(cs.indexOf('static object Run(string method, Params p)')));
   assert.ok(known.has('snapshot'), 'this test no longer finds the Windows helper’s methods');
   const missing = [...new Set(asked().map((c) => c.method).filter((m) => !known.has(m)))].sort();
-  // Each of these was checked by hand: the call sits behind isMac, or behind words that are only understood on a Mac
-  // (instant.ts gives “quit” only with mac: true). A new name here needs the same look before it is added.
-  assert.deepEqual(missing, ['clear_notices', 'film', 'film_stop', 'messages', 'quit_app', 'video', 'video_about']);
+  // Each of these was checked by hand: the call sits behind isMac. A new name here needs the same look before it is added.
+  assert.deepEqual(missing, ['clear_notices', 'film', 'film_stop', 'messages', 'video', 'video_about']);
   const text = Object.fromEntries(main.map((f) => [f.name, f.text]));
   // On the same line, or the condition right above it.
   const guarded = (file: string, at: RegExp) => { const lines = text[file]!.split('\n'), i = lines.findIndex((l) => at.test(l)); assert.ok(i >= 0 && /\bisMac\b/.test(lines.slice(Math.max(0, i - 2), i + 1).join('\n')), `${file}: ${at} is no longer behind isMac`); };
   guarded('src/main/pilot.ts', /'clear_notices'/); guarded('src/main/pilot.ts', /'film', \{ stops: \[\] \}/); guarded('src/main/pilot.ts', /'messages'/);
   assert.match(text['src/main/studio.ts']!, /export async function editVideo\([^)]*\): Promise<string> \{\s*if \(!isMac\) return/, 'editVideo no longer stops on Windows before it asks the helper');
-  assert.match(read('src/core/instant.ts'), /if \(k\.mac && [^\n]*do: 'quit'/, '“quit” is no longer a Mac-only word in instant.ts');
+});
+
+test('what both helpers do is asked of both, and the Windows helper reads what it is given', () => {
+  const cs = read('native/win/AskuHelper.cs'), known = methods(cs.slice(cs.indexOf('static object Run(string method, Params p)')));
+  for (const m of ['quit_app']) assert.ok(known.has(m), `native/win/AskuHelper.cs no longer has “${m}”`);
+  const text = Object.fromEntries(main.map((f) => [f.name, f.text])), lines = text['src/main/pilot.ts']!.split('\n');
+  // Nothing may shut these out on Windows again: not on the line of the call, nor in the condition above it.
+  for (const at of [/'quit_app'/]) { const i = lines.findIndex((l) => at.test(l)); assert.ok(i >= 0 && !/\bisMac &&|&& isMac\b/.test(lines.slice(Math.max(0, i - 2), i + 1).join('\n')), `src/main/pilot.ts: ${at} is behind isMac again`); }
+  assert.doesNotMatch(read('src/core/instant.ts'), /k\.mac && [^\n]*do: 'quit'/, '“quit” is a Mac-only word in instant.ts again');
+  // What the app hands to these methods has to be read on Windows too.
+  const reads = new Set([...all(cs, /p\.(?:Str|StrOr|Int|IntOr|Num|NumOr|BoolOr|Has|Handle|Words|Pids|Numbers|Objects)\("(\w+)"/g), ...all(cs, /TryGetValue\("(\w+)"/g)]);
+  for (const c of asked().filter((c) => ['quit_app'].includes(c.method))) for (const k of c.keys) assert.ok(reads.has(k), `${c.file} hands “${k}” to “${c.method}”, which native/win/AskuHelper.cs never reads`);
 });

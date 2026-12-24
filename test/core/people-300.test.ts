@@ -425,7 +425,7 @@ check for windows updates => settings:updates
 split 90 between 3 people => "**30 each**, for 3 people."
 open my latest download => file download
 minimize all windows => win+d
-close chrome => null
+close chrome => quit Google Chrome
 `;
 let k = places.mac!, where = 'mac';
 for (const line of said.trim().split('\n')) {

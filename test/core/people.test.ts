@@ -8,7 +8,7 @@ const apps = ['Brave Browser', 'Safari', 'WhatsApp', 'Adobe Photoshop 2026', 'Ca
 const short = (t: string, known = k) => (instant(t, known) ?? []).map((s) => ('url' in s ? decodeURIComponent(s.url) : 'keys' in s ? s.keys : 'text' in s ? s.text : 'name' in s ? `${s.do} ${s.name}` : s.do)).join(' + ');
 
 test('everyday requests need no model', () => {
-  assert.equal(short('open whatsapp and photoshop'), 'app WhatsApp + app Adobe Photoshop 2026'); assert.equal(short('close brave'), 'quit Brave Browser'); assert.equal(short('close brave', { apps, mac: false }), '');
+  assert.equal(short('open whatsapp and photoshop'), 'app WhatsApp + app Adobe Photoshop 2026'); assert.equal(short('close brave'), 'quit Brave Browser'); assert.equal(short('close brave', { apps, mac: false }), 'quit Brave Browser');
   assert.equal(short('increase the volume'), 'volumeup + volumeup'); assert.equal(short('turn the volume down a lot').split(' + ').length, 6); assert.equal(short('unmute'), 'volumeup'); assert.equal(short('pause the music'), 'playpause'); assert.equal(short('next song'), 'nexttrack');
   assert.match(short('can you help me'), /^\*\*Of course/); assert.equal((instant('open youtube', k) as any)[0].name, 'YouTube'); assert.equal((instant('open facebook', k) as any)[0].name, 'Facebook');
   assert.equal(short('next tab'), 'ctrl+tab'); assert.equal(short('go to the top'), 'cmd+up'); assert.equal(short('lock my mac'), 'ctrl+cmd+q'); assert.equal(short('take a screenshot'), 'cmd+shift+3');

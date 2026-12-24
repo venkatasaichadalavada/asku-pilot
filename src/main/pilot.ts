@@ -562,7 +562,7 @@ export class Pilot {
           told = 'open' in it ? `Opened “${it.open.name}”.` : it.say;
         }
         else if (q.do === 'window') { if (!await this.moveWindow(q, blocked)) return false; }
-        else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name });
+        else if (q.do === 'quit') await this.helper.call('quit_app', { name: q.name, own: process.pid });   // never Asku himself
         else if (q.do === 'url') {
           // "Open Brave and search": in the browser they named, whichever one this computer uses otherwise.
           const named = steps.slice(0, i).findLast((x) => x.do === 'app' && browsers.test(x.name));

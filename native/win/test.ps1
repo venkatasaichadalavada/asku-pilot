@@ -206,6 +206,8 @@ try {
     Check 'unknown key gives bad_request' ((Code (Call 'key' @{ keys = 'ctrl+banana' })) -eq 'bad_request')
     Check 'other links give bad_request' ((Code (Call 'open_url' @{ url = 'file:///C:/Windows/win.ini' })) -eq 'bad_request')
     Check 'unknown app gives not_found' ((Code (Call 'open_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
+    Check 'quitting an app that is not open gives not_found' ((Code (Call 'quit_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
+    Check 'the shell is never asked to quit' ((Code (Call 'quit_app' @{ name = 'explorer' })) -eq 'not_found')
     Check 'unknown element gives stale' ((Code (Call 'click' @{ element = 999999; button = 'left'; count = 1 })) -eq 'stale')
 
     # ---- Following a window. The test window stands in for the camera app.
@@ -258,6 +260,12 @@ try {
             Start-Sleep -Milliseconds 250
         }
         Check 'type two lines in Notepad' ($value.TrimEnd() -ceq "first line`nsecond line") "$(Failure $r) got '$value'"
+    }
+    # Asked the polite way: with words typed into it Notepad may ask about saving, so only the asking is checked.
+    if ($before.Count -eq 0) {
+        $r = Call 'quit_app' @{ name = 'Notepad' }
+        Check 'quit_app asks Notepad to close' ($r.PSObject.Properties['result'] -and $r.result.asked -ge 1) "$(Failure $r)$($r.result.app)"
+        Start-Sleep -Milliseconds 400
     }
     Get-Process -Name notepad -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force
 
