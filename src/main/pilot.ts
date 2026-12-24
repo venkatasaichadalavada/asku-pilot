@@ -59,7 +59,7 @@ const leaves = /(?:cmd|command|alt|option|win|ctrl|control|super)\+(?:tab|space|
 
 /** Joins the agent, the helper and the windows: what the person says goes in, what they see comes out. */
 /** A page of which only the browser's own bar is there yet. */
-const empty = (l: Snapshot): boolean => l.elements.length < 60 && l.elements.filter((e) => e.rect[1] > 170 && e.name.trim()).length < 4;
+const blankPage = (l: Snapshot): boolean => l.elements.length < 60 && !l.elements.some((e) => /^(?:link|text|image|heading|button)$/.test(e.role) && e.rect[1] > 120 && e.name.trim().length > 1);
 export class Pilot {
   state: BarState = structuredClone(restingBar);
   private readonly agent: Agent;
@@ -802,12 +802,12 @@ export class Pilot {
       for (; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
         let now = await look();
         // The title can be there a minute before the page is: some shops keep a browser they don't know waiting.
-        if (now && empty(now) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); continue; }
+        if (now && (blankPage(now) || now.elements.length < 60 && Date.now() - opened > 3000 && !offers(now.elements, w.shop).length) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); continue; }
         if (!now) {
           // A shop that has never seen this browser may send it to its front page first. The second time the search opens.
           if (last || twice) continue; const at = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] });
           // Some shops keep a browser they don't know waiting on an empty page for most of a minute.
-          if (atStore(w.shop, w.store, at) && empty(at) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); front = 0; continue; }
+          if (atStore(w.shop, w.store, at) && blankPage(at) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); front = 0; continue; }
           if (!atStore(w.shop, w.store, at) || !/^(?:https?:\/\/)?[^/]+\/?$/.test(addressOf(at.elements)) || at.elements.length < 60) { front = 0; continue; }
           front ||= Date.now(); if (Date.now() - front > 1200) { twice = true; await this.openPage(w.url); until = Date.now() + 7000; } continue;
         }
@@ -827,6 +827,8 @@ export class Pilot {
       const plain = async () => { if (again || w.by === 'fit') return false; const url = new URL(w.url), bare = new URL(sorted(w.shop, w.url, {})); for (const k of ['s', 'sort', '_sop', 'sp']) bare.searchParams.delete(k); return url.href !== bare.href && this.openBest(words, { ...w, url: bare.href }, true); };
       if (!list.length && w.must && last) { this.tell(`**I don’t see “${w.what}” as ${w.must} on ${name}.** The search is open, so you can look at the others.`); return true; }
       if (!last && w.buy && Object.hasOwn(shopName, w.shop)) { const reply = `**${name} didn’t show the search for “${w.what}”.** Nothing is in the cart. Ask me once more, or look at the page.`, ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'failed', reply, steps: [{ text: `Searching ${name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; }
+      // Handing a shop that shows nothing to a model ends in presses nobody asked for.
+      if (!list.length && w.buy && Object.hasOwn(shopName, w.shop)) { const reply = `**${name} didn’t show its products for “${w.what}”.** Nothing is in the cart. Ask me once more, or look at the page.`, ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'failed', reply, steps: [{ text: `Searching ${name}`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; }
       if (!list.length) return (w.buy || w.by === 'fit') && !Object.hasOwn(shopName, w.shop) ? this.viaWeb(words, w, started) : plain();
       // The first screen shows only a few. What comes further down counts too.
       for (const o of list) on.set(key(o), 0);
@@ -1027,7 +1029,7 @@ export class Pilot {
     const read = () => { put = { sold: false }; if (!safe(shot)) return false; if (stands(o.title, [...onPage(shot.elements), { id: 0, role: '', name: shot.window, rect: [0, 0, 0, 0] }])) page = shot.window; if (!page || shot.window !== page) return false; put = toAdd(o.title, shot.elements, late); return true; };
     let on = read(); const began = Date.now(); for (let until = began + 9000; !put.add && !put.sold && Date.now() < until && !stopped();) {
       // A page that is still empty has shown nothing yet, so its time has not begun.
-      if (empty(shot) && safe(shot) && Date.now() - began < 75_000) { until = Date.now() + 9000; this.set({ status: `Waiting for ${name}` }); await sleep(300); shot = await look(); on = read(); continue; }
+      if (blankPage(shot) && safe(shot) && Date.now() - began < 75_000) { until = Date.now() + 9000; this.set({ status: `Waiting for ${name}` }); await sleep(300); shot = await look(); on = read(); continue; }
       if (on && Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
       late = Date.now() - until > -6500; await sleep(late ? 250 : 90); shot = await look(); on = read();
     }
