@@ -68,7 +68,7 @@ export function scriptSays(app: string, problem: ScriptProblem): string {
 }
 
 /** Where a reminder went besides Asku's own list, as the end of his answer. */
-export type Went = { to: 'reminders' | 'todo' } | { to: 'calendar'; open: boolean } | { to: 'none'; why: string };
+export type Went = { to: 'reminders' } | { to: 'todo' } | { to: 'calendar'; open: boolean } | { to: 'none'; why: string };
 export function wentSays(w: Went): string {
   if (w.to === 'reminders') return 'It’s in Reminders too.';
   if (w.to === 'todo') return 'I typed it into Microsoft To Do too.';

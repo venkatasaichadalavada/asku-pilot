@@ -23,7 +23,7 @@ export function readDay(text: string, now: Date): DaySaid | null {
   if ((m = /\b(?:for |on )?tomorrow(?: (morning|afternoon|evening|night))?\b/.exec(s))) return { day: addDays(today, 1), text: m[0], ...(m[1] ? { part: m[1] as 'morning' } : {}) };
   if ((m = /\b(?:for |on )?(?:today|this (morning|afternoon|evening)|(tonight))\b/.exec(s))) return { day: today, text: m[0], ...(m[1] ? { part: m[1] as 'morning' } : m[2] ? { part: 'night' } : {}) };
   // A short name needs a word before it: "the sun is out" names no day.
-  if ((m = new RegExp(`\\b(?:(?:on|for|by|this|coming) )?(next )?(${dayLong})(?: (morning|afternoon|evening|night))?\\b`).exec(s)) || (m = new RegExp(`\\b(?:(?:on|for|by|this|coming) (next )?|(next ))(${dayWord})(?: (morning|afternoon|evening|night))?\\b`).exec(s)) && (m = [m[0], m[1] ?? m[2], m[3], m[4]] as unknown as RegExpExecArray)) {
+  if ((m = new RegExp(`\\b(?:(?:on|for|by|this|coming) )?(next )?(${dayLong})(?: (morning|afternoon|evening|night))?\\b`).exec(s)) || (m = new RegExp(`\\b(?:(?:on|for|by|this|coming) (next )?|(next ))(${dayWord})(?: (morning|afternoon|evening|night))?\\b`).exec(s)) && (m = [m![0], m![1] ?? m![2], m![3], m![4]] as unknown as RegExpExecArray)) {
     const which = days.findIndex((d) => d.startsWith(m![2]!.slice(0, 3))); if (which < 0) return null;
     let ahead = (which - today.getDay() + 7) % 7; if (ahead === 0 && !/^this /.test(m[0])) ahead = 7;
     // "Next Friday" said on a Monday is the Friday of the week after.
