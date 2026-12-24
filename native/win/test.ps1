@@ -275,6 +275,14 @@ try {
     if ($env:CI) { Check 'never reports its own input' ($own.Count -eq 0) "$($own.Count) events" }
     elseif ($own.Count -gt 0) { Write-Host "note  $($own.Count) input events, fine if you touched the mouse or keyboard" }
 
+    # ---- Notifications. Only a look: nothing is cleared. A runner may have no notification centre, so what it says is noted, not judged.
+    if ($clock.Elapsed.TotalSeconds -gt 60) { Write-Host 'skip  clear_notices (the test has little time left)' }
+    else {
+        $r = Call 'clear_notices' @{ look = $true }
+        Check 'clear_notices answers' ($r.PSObject.Properties['result'] -or (Code $r) -ne 'no error') (Failure $r)
+        if ($r.PSObject.Properties['result']) { Write-Host "note  notification centre: found $($r.result.found), opened $($r.result.opened), would press '$($r.result.would)'" }
+    }
+
     # ---- End
     $helper.StandardInput.Close()
     $ended = $helper.WaitForExit(4000)

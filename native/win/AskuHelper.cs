@@ -552,6 +552,7 @@ namespace AskuPilot
                 case "key": Hands.Stay(p); Hands.Key(p.Str("keys")); return nothing;
                 case "open_app": return Wire.Obj("app", Apps.Open(p.Str("name")));
                 case "quit_app": return Apps.Quit(p.Str("name"), p.Has("own") ? (uint)p.Int("own") : 0);
+                case "clear_notices": return Notices.Clear(p.BoolOr("look", false));
                 case "open_url": Apps.OpenUrl(p.Str("url")); return nothing;
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
@@ -2688,6 +2689,14 @@ namespace AskuPilot
             MoveTo(before.X, before.Y);
         }
 
+        // A press at a point for the helper's own use. With restore the pointer goes back to where the person had it.
+        public static void PressAt(int x, int y, bool restore)
+        {
+            RequireOnScreen(x, y);
+            Apps.RequireAccess(Native.RootAt(x, y));
+            PointerClick(x, y, true, 1, restore);
+        }
+
         // Where the element is now, cut to its window. Throws stale when it is gone.
         static Native.RECT LiveRect(Found f)
         {
@@ -3147,6 +3156,222 @@ namespace AskuPilot
             if (name.Length > 1 && name[0] == 'f' && int.TryParse(name.Substring(1), NumberStyles.None, CultureInfo.InvariantCulture, out n) && n >= 1 && n <= 12)
                 return (ushort)(0x6F + n);
             return 0;
+        }
+    }
+
+    // ------------------------------------------------------------------ Notifications
+
+    // "Clear my notifications": the notification centre is opened with its own shortcut (Win+N on Windows 11, Win+A on
+    // Windows 10), its "Clear all" button is pressed through UI Automation, and the centre is closed again if it was
+    // opened here. The button is pressed once only, and the pointer stays where the person has it.
+    static class Notices
+    {
+        static int build = -1;
+
+        // Windows 11 begins at build 22000. Environment.OSVersion says Windows 8 for a program without a manifest.
+        static bool IsEleven()
+        {
+            if (build < 0)
+            {
+                int n = 0;
+                try
+                {
+                    string text = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", "") as string;
+                    if (text == null || !int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out n)) n = 0;
+                }
+                catch (Exception) { n = 0; }
+                build = n;
+            }
+            return build >= 22000;
+        }
+
+        static string Shortcut() { return IsEleven() ? "win+n" : "win+a"; }
+
+        static string ExeOf(IntPtr h)
+        {
+            try { return Path.GetFileNameWithoutExtension(Apps.PathOf(Native.PidOf(h))).ToLowerInvariant(); }
+            catch (Exception) { return ""; }
+        }
+
+        // Part of Windows' own shell, or unknown. An app's window that only has such a title is not.
+        static bool OfTheShell(IntPtr h)
+        {
+            string exe = ExeOf(h);
+            return exe.Length == 0 || exe == "shellexperiencehost" || exe == "explorer" || exe == "startmenuexperiencehost";
+        }
+
+        // The centre's window while it is open, else zero. Closed, it is hidden or cloaked.
+        // "Notification Center" on Windows 11, "Action center" on Windows 10.
+        static IntPtr Centre()
+        {
+            foreach (IntPtr h in Apps.TopLevel())
+            {
+                if (!Native.IsWindowVisible(h) || Native.IsCloaked(h) || Native.IsIconic(h)) continue;
+                string title = Native.TitleOf(h).ToLowerInvariant();
+                if (title.IndexOf("notification cent", StringComparison.Ordinal) < 0 && title.IndexOf("action cent", StringComparison.Ordinal) < 0) continue;
+                Native.RECT r;
+                if (!Native.GetWindowRect(h, out r) || r.Width < 40 || r.Height < 40) continue;
+                // 0 = no display when the window is on none.
+                if (Native.MonitorFromWindow(h, 0u) == IntPtr.Zero) continue;
+                if (!OfTheShell(h)) continue;
+                return h;
+            }
+            return IntPtr.Zero;
+        }
+
+        class Seen { public AutomationElement Button; public bool Read; }
+
+        // The button that clears everything, when there is one and it can be pressed. Never the one of a single app.
+        static Seen Look(IntPtr centre)
+        {
+            Seen seen = new Seen();
+            try
+            {
+                bool done = Timed.Run(delegate
+                {
+                    AutomationElement root = AutomationElement.FromHandle(centre);
+                    Condition kinds = new OrCondition(
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Hyperlink));
+                    AutomationElement best = null;
+                    foreach (AutomationElement el in root.FindAll(TreeScope.Descendants, kinds))
+                    {
+                        try
+                        {
+                            string name = el.Current.Name;
+                            name = name == null ? "" : name.Trim().ToLowerInvariant();
+                            // "Clear all" on Windows 11, "Clear all notifications" on Windows 10.
+                            if (!name.StartsWith("clear all", StringComparison.Ordinal) || name.Length > 30 || name.IndexOf(" for ", StringComparison.Ordinal) >= 0) continue;
+                            if (el.Current.IsOffscreen || !el.Current.IsEnabled) continue;
+                            best = el;
+                            break;
+                        }
+                        catch (ElementNotAvailableException) { }
+                        catch (InvalidOperationException) { }
+                        catch (COMException) { }
+                    }
+                    seen.Button = best;
+                    seen.Read = true;
+                }, 2500);
+                if (!done) Wire.Log("notices: the centre did not answer in time");
+            }
+            catch (Exception e) { Wire.Log("notices: " + e.Message); }
+            return seen;
+        }
+
+        // True when the button took the press.
+        static bool Press(AutomationElement button)
+        {
+            bool pressed = false, can = false;
+            try
+            {
+                bool done = Timed.Run(delegate
+                {
+                    object o;
+                    if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out o)) return;
+                    can = true;
+                    ((InvokePattern)o).Invoke();
+                    pressed = true;
+                }, 1500);
+                // A button that answers late was still pressed.
+                if (!done && can) pressed = true;
+            }
+            catch (Exception e) { Wire.Log("notices: " + e.Message); }
+            if (pressed || can) return pressed;
+
+            // No way to press it but the pointer, which then goes back to where it was.
+            try
+            {
+                WRect r = WRect.Empty;
+                if (!Timed.Run(delegate { r = button.Current.BoundingRectangle; }, 1000) || r.IsEmpty || r.Width < 3 || r.Height < 3) return false;
+                Hands.PressAt((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2), true);
+                return true;
+            }
+            catch (Exception e) { Wire.Log("notices: " + e.Message); }
+            return false;
+        }
+
+        static void Close(IntPtr centre)
+        {
+            try
+            {
+                if (Centre() == IntPtr.Zero) return;
+                // Escape only when the centre itself has the keyboard: anywhere else it would land in the person's own app.
+                if (Native.GetForegroundWindow() == centre) Hands.Key("esc");
+                else Hands.Key(Shortcut());
+                Stopwatch sw = Stopwatch.StartNew();
+                while (Centre() != IntPtr.Zero && sw.ElapsedMilliseconds < 1500 && !Program.Exiting) Thread.Sleep(100);
+            }
+            catch (Exception e) { Wire.Log("notices: " + e.Message); }
+        }
+
+        // {cleared, found, opened}: "found" only when the centre really was there to look at, "opened" when it was
+        // opened here (and closed again), "cleared" 1 when Clear all was pressed and is gone afterwards. "left" is added
+        // when it was pressed and something is still there, or the centre can no longer be read.
+        public static object Clear(bool look)
+        {
+            IntPtr centre = Centre();
+            bool opened = false;
+            if (centre == IntPtr.Zero)
+            {
+                IntPtr before = Native.GetForegroundWindow();
+                Hands.Key(Shortcut());
+                Stopwatch sw = Stopwatch.StartNew();
+                while (centre == IntPtr.Zero && sw.ElapsedMilliseconds < 3000 && !Program.Exiting)
+                {
+                    Thread.Sleep(100);
+                    centre = Centre();
+                }
+                if (centre == IntPtr.Zero)
+                {
+                    // It never showed under a name known here. If the keys opened some other panel of Windows, that is closed again.
+                    try
+                    {
+                        IntPtr now = Native.GetForegroundWindow();
+                        if (now != IntPtr.Zero && now != before && ExeOf(now) == "shellexperiencehost") Hands.Key("esc");
+                    }
+                    catch (Exception e) { Wire.Log("notices: " + e.Message); }
+                    return Wire.Obj("cleared", 0, "found", false, "opened", false);
+                }
+                opened = true;
+            }
+
+            Seen seen = Look(centre);
+            // The list fills in a moment after the centre opens.
+            Stopwatch filling = Stopwatch.StartNew();
+            while (opened && seen.Button == null && filling.ElapsedMilliseconds < 1200 && !Program.Exiting)
+            {
+                Thread.Sleep(150);
+                seen = Look(centre);
+            }
+
+            int cleared = 0;
+            bool left = false;
+            if (!look && seen.Button != null)
+            {
+                if (Press(seen.Button))
+                {
+                    // Gone or greyed out means it worked. Windows 10 may close the whole centre, which says the same.
+                    bool still = true;
+                    Stopwatch going = Stopwatch.StartNew();
+                    while (still && going.ElapsedMilliseconds < 2500 && !Program.Exiting)
+                    {
+                        Thread.Sleep(200);
+                        if (Centre() == IntPtr.Zero) { still = false; break; }
+                        Seen now = Look(centre);
+                        if (now.Read) still = now.Button != null;
+                    }
+                    if (still) left = true;
+                    else cleared = 1;
+                }
+                else left = true;
+            }
+
+            if (opened) Close(centre);
+            Dictionary<string, object> result = Wire.Obj("cleared", cleared, "found", true, "opened", opened);
+            if (look) result["would"] = seen.Button != null ? "Clear all" : "";
+            if (left) result["left"] = true;
+            return result;
         }
     }
 
