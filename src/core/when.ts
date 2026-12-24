@@ -32,7 +32,7 @@ export function readDay(text: string, now: Date): DaySaid | null {
   }
   const year = (mo: number, d: number, y?: string) => { let it = new Date(y ? Number(y) : today.getFullYear(), mo, d); if (!y && it < today) it = new Date(today.getFullYear() + 1, mo, d); return it.getMonth() === mo && it.getDate() === d ? it : null; };
   if ((m = new RegExp(`\\b(?:on |for |by )?(?:the )?(${monthWord})\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (20\\d\\d))?\\b`).exec(s)) || (m = new RegExp(`\\b(?:on |for |by )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (${monthWord})\\.?(?:,? (20\\d\\d))?\\b`).exec(s))) {
-    const first = /^\d/.test(m[1]!), mo = months.findIndex((x) => x.startsWith((first ? m[2]! : m[1]!).slice(0, 3))), it = year(mo, Number(first ? m[1] : m[2]), m[3]);
+    const first = /^\d/.test(m[1]!), mo = months.findIndex((x) => x.startsWith((first ? m![2]! : m![1]!).slice(0, 3))), it = year(mo, Number(first ? m[1] : m[2]), m[3]);
     return it ? { day: it, text: m[0] } : null;
   }
   if ((m = /\b(?:on |for |by )the (\d{1,2})(?:st|nd|rd|th)\b/.exec(s))) {
