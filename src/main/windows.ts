@@ -40,6 +40,9 @@ export function makeHome(page: string, glass: boolean): BrowserWindow {
   return w;
 }
 
+/** The whiteboard: a sheet of its own size, so the mouse is free everywhere around it. It takes the keyboard for the arrow keys and Esc, without the app in front giving up its place. */
+export function makeBoard(): BrowserWindow { const w = make('board', { ...floating, width: 1228, height: 778, title: 'Asku Pilot board' }); w.on('close', (e) => { e.preventDefault(); w.hide(); }); w.setAlwaysOnTop(true, 'floating'); if (isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); else w.setContentProtection(true); return w; }
+
 /** A clear sheet over the camera app's window. It lets every click through. */
 export function makeCamera(): BrowserWindow { const w = make('camera', { ...floating, width: 400, height: 300, focusable: false, title: 'Asku Pilot names' }); w.setAlwaysOnTop(true, 'floating'); if (isMac) w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); else w.setContentProtection(true); w.setIgnoreMouseEvents(true); return w; }
 

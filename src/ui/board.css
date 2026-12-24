@@ -1,0 +1,11 @@
+/* The whiteboard: a sheet of paper over the screen, as large as the lesson needs and no larger. */
+body{background:transparent}
+#board{position:fixed;inset:14px;border-radius:22px;overflow:hidden;box-shadow:0 2px 6px #00000030,0 14px 40px #00000050;animation:rise var(--settle)}#board[hidden]{display:none}
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.985)}}
+#paper{display:block;width:100%;height:100%}
+#top{position:absolute;top:16px;right:18px;display:flex;gap:8px;align-items:center}#top i{width:10px}
+#board button{height:32px;padding:0 14px;border-radius:16px;font:600 13px var(--font);background:#2a2d3414;color:#2a2d34}#board button:hover{background:#2a2d3426}#board button:disabled{opacity:.35}
+#board button.go{background:#2a2d34;color:#fbf8f1}#board button.go:hover{background:#000}
+#count{font:600 12px var(--font);color:#2a2d3499;min-width:38px;text-align:center}
+body[data-mode=dark] #board button{background:#ffffff1c;color:#ecebe6}body[data-mode=dark] #board button:hover{background:#ffffff30}
+body[data-mode=dark] #board button.go{background:#ecebe6;color:#1f2125}body[data-mode=dark] #count{color:#ecebe699}

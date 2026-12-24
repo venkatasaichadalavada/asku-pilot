@@ -47,6 +47,7 @@ import { newestCode } from '../core/codes.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
+import { Study } from './study.ts';
 import { findFile } from './files.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
@@ -79,6 +80,7 @@ export class Pilot {
   private readonly engine: Engine;
   private readonly bar: BrowserWindow;
   private readonly overlay: BrowserWindow;
+  /** Summaries of videos and lessons on the whiteboard: src/main/study.ts. */ private readonly study: Study;
   private provider: { key: string; it: Provider } | null = null;
   /** Set while he types a text that is still being thought of. */
   private writing: AbortController | null = null;
@@ -151,6 +153,12 @@ export class Pilot {
     this.sounds = new Sounds(helper, store, { micOn: () => this.state.listening, free: () => !this.atWork && !this.state.soon && !this.notes.since, run: (task) => { this.byVoice = true; this.submit(task); this.sounded = this.starting; }, tell: (r) => this.tell(r), show: () => this.onSettings('Sound triggers'), changed: () => this.onDone() });
     this.watcher = new Watcher(store, { front: () => helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] }), run: (task, title, first) => this.round(task, title, first), free: () => !this.busy, say: (text) => { if (this.agent.running || this.starting) return this.set({ status: text.replace(/\*\*/g, '') }); if (this.state.soon) this.answerQuestion('skip'); this.tell(text); }, changed: () => this.onDone() });
     void scriptable().then((a) => { this.apps = a; });
+    this.study = new Study({
+      helper, computer: () => this.computer(), stopped: () => !!this.starting?.stopped || !!this.rejoined, busy: () => this.agent.running || !!this.starting, status: (status) => this.set({ status }), work: (status) => { this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status }); },
+      finish: (e) => { const ms = Date.now() - e.started, cost = e.local ? 0 : costOf(e.model, e.input, e.output); this.store.record({ id: randomUUID(), at: e.started, task: e.task, outcome: e.outcome, reply: e.reply, steps: e.steps, ms, model: e.model, input: e.input, output: e.output, cost }); if (!this.part) this.agent.told(e.task, e.reply); this.onDone(); this.answeredAt = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply: e.reply, steps: e.steps, ms, cost, canSave: false }); },
+      pick: (words) => this.pick(words), connect: (who) => this.connect(who as Who), awake: (who) => this.engine.awake(who.model), quits: (c) => { if (this.starting) this.starting.quit = c; }, blocked: () => this.store.settings.blockedApps, instructions: () => this.store.settings.instructions, goTo: (words, t) => this.findMoment(words, null, t),
+      first: async (whole, part) => { const before = this.part, kept = this.store.gathered, got: LogEntry[] = this.store.gathered = [], now = this.part = { whole, done: [], shown: {} as Partial<BarState> }; try { await this.start(part); } finally { this.store.gathered = kept; this.part = before; } const did = verdict(got, now.shown.reply || now.shown.problem?.title || '', !!this.starting?.stopped); return did.how === 'done' ? did.reply : null; },
+    });
     let lastEscape = 0;
     helper.on('escape', () => { if (this.settleSoon) { lastEscape = 0; return this.answerSoon(false); } const now = Date.now(); if (now - lastEscape < 1000) { lastEscape = 0; this.stop(); } else lastEscape = now; });
     helper.on('front', (e) => { if (e.pid !== process.pid && !this.releasing) { if (Number(e.pid) !== this.front) this.answerSoon(false); this.front = Number(e.pid); if (this.state.listening) void this.helper.call('wake').catch(() => {}); this.lookAround(); } });
@@ -171,6 +179,8 @@ export class Pilot {
   submit(words: string): void {
     const text = hearRoute(hearName(words.trim()), this.store.settings.routes.map((r) => r.name));
     if (!text) return;
+    // A lesson is on the board: "next", "go back" and "close" are for it.
+    if (!this.teach && !this.settleApproval && !this.settleSoon && !this.settleQuestion && this.study.heard(text)) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
     if (this.settleSoon) {
@@ -1535,6 +1545,11 @@ export class Pilot {
       if (await this.findSeen(words, seen)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += `\n\n(They mean the product they are looking at. Look at the screen and take its name from there. Never search for the word “this”.${seen.then === 'buy' ? ' Never place the order without their yes.' : ' Only find and open it: never buy or add to a cart.'})`;
+    }
+    // "Summarise this video", "explain it with a drawing", and a part of a video he has read.
+    if (!seen && !findRoute(this.store.settings.routes, words) && this.study.wants(words)) {
+      if (await this.study.take(words)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     }
     // A place in the video in front. Without a player there, the words mean something else.
     if (!seen && !findRoute(this.store.settings.routes, words)) {
