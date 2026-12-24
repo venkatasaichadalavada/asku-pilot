@@ -97,3 +97,15 @@ test('what both helpers do is asked of both, and the Windows helper reads what i
   const reads = new Set([...all(cs, /p\.(?:Str|StrOr|Int|IntOr|Num|NumOr|BoolOr|Has|Handle|Words|Pids|Numbers|Objects)\("(\w+)"/g), ...all(cs, /TryGetValue\("(\w+)"/g)]);
   for (const c of asked().filter((c) => ['clear_notices', 'quit_app', 'film'].includes(c.method))) for (const k of c.keys) if (k !== 'excludePids') assert.ok(reads.has(k), `${c.file} hands “${k}” to “${c.method}”, which native/win/AskuHelper.cs never reads`);
 });
+
+test('the Windows helper knows the key names the Mac helper knows', () => {
+  const swift = read('native/mac/main.swift'), cs = read('native/win/AskuHelper.cs');
+  // A name the model or the app uses on one system and the other does not know ends as “Unknown key”.
+  const names = (table: RegExp) => { const m = table.exec(swift); assert.ok(m, `native/mac/main.swift no longer has ${table}`); return all(m[1]!, /"([a-z]+)":/g).filter((n) => n.length > 1); };
+  const known = new Set(all(cs, /case "([a-z]+)"\s*:/g));
+  const modifiers = names(/static let modifiers: \[String: CGEventFlags\] = \[(.*)\]/), keys = names(/static let codes: \[String: CGKeyCode\] = \[([\s\S]*?)\n {4}\]/), media = names(/static let media: \[String: Int\] = \[(.*)\]/);
+  assert.ok(modifiers.includes('control') && keys.includes('pagedown') && media.includes('mute'), 'this test no longer finds the Mac helper’s key names');
+  for (const n of [...modifiers, ...keys]) assert.ok(known.has(n), `native/win/AskuHelper.cs does not know the key “${n}”, which native/mac/main.swift does`);
+  // A Windows keyboard has no keys for the screen's light. The app only sends these on a Mac (see instant.ts).
+  assert.deepEqual(media.filter((n) => !known.has(n)).sort(), ['brightnessdown', 'brightnessup']);
+});

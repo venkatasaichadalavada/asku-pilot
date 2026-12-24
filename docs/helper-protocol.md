@@ -20,8 +20,11 @@ points on macOS, physical pixels on Windows (the helper is per-monitor DPI aware
 
 ## Error codes
 
-`permission` (the system has not allowed this), `not_found` (no such app, element or window), `blocked` (a password
-field), `stale` (the element id is too old or unknown, or the element is gone), `bad_request`, `failed`.
+`permission` (the system has not allowed this; on Windows also a window that runs as administrator, which Windows
+does not let the helper control), `not_found` (no such app, element or window), `blocked` (a password field), `stale`
+(the element id is too old or unknown, or the element is gone), `moved` (another app came to the front, so nothing was
+pressed), `stopped` and `blind` (a `film` run that was ended, or that could not see the screen), `bad_request`,
+`failed`.
 
 ## Methods
 
@@ -50,12 +53,14 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `focus` | `{pid}` | `{}` brings that app to the front |
 | `window` | `{id?, app?: "camera", excludePids?}` | `{id, rect, covered}`, or `{}` when there is no such window. Used to follow the camera app's window; `covered` when it is minimized, hidden, or another app (not in `excludePids`) is in front. On macOS the id is a CGWindowID, on Windows an HWND |
 | `close_window` | `{id}` | `{}` asks that window to close. Used with the camera app's window; on macOS the id is a CGWindowID |
+| `arrange` | `{how, pid?, own?, excludePids?}` where `how` is `left`, `right`, `top`, `bottom`, `center`, `maximize`, `full`, `leave`, `minimize` or `restore` | Moves the window in front. `{app}` on macOS, `{}` on Windows. With a `pid` nothing moves when another app is in front by then: `moved`. `not_found` when no window is in front; on Windows that includes the desktop and the taskbar, which are never moved. On Windows `full` is the same as `maximize` (the app presses F11 where it wants a full screen) |
 | `speech_start` | `{locale, hints?, file?}` hints are words likely to be said, such as app names; file is a recording to use instead of the microphone, for tests (macOS) | `{}` then `speech` events |
 | (snapshot) `hideApps` | `string[]` | apps whose name contains one of these words are left out of the picture |
 | `wake` | | `{}` asks the app in front to get its list of controls ready, so the first look is not empty (macOS browsers) |
 | `watch` | `{on}` | `{}` keeps a live view of the screen while a task runs, so `snapshot` has its picture at once. The event `watch_ended` says that the person ended it from the macOS menu bar (macOS) |
 | `teach` | `{on, own?, blocked?}` `own` is the app's own pid, `blocked` a list of words in app names | `{on}` while on, what the person does themselves is sent as `shown` events. Turning it off waits until what the last box held has been sent. Turns itself off after six minutes |
 | `shortcut` | `{keys, quit}` such as `Control+Space` and `Alt+Space`, or empty to stop | `{on}` takes these keys before other apps see them and sends the event `shortcut` with `what` as `open` or `quit` (macOS) |
+| `speech_hints` | `{hints}` | `{}` words likely to be said from now on (macOS; Windows takes the call and does nothing) |
 | `speech_next` | | `{}` the app has used the words so far; the next ones start a new phrase |
 | `speech_stop` | | `{}` |
 
@@ -93,8 +98,12 @@ the picture in pixels, `quality` its JPEG quality from 0 to 1, `limit` the most 
   goes back to where it was.
 * `type` and `key` with a `pid` press nothing when another app is in front by then: error `moved`. `type` also stops as soon as that happens.
 * `type` with an `element` focuses it first. It never types into a password field: error `blocked`.
-* `keys` names: `cmd ctrl alt shift win`, `enter tab esc space backspace delete up down left right home end pageup
-  pagedown f1` to `f12`, and single characters. On Windows `cmd` means `ctrl`. On macOS `win` means `cmd`.
+* `keys` names: `cmd ctrl alt shift win` (also `command`, `control` and `option`), `enter return tab esc escape space
+  backspace delete up down left right home end pageup pagedown f1` to `f12`, `volumeup volumedown mute playpause
+  nexttrack prevtrack`, and single characters. On Windows `cmd` and `command` mean `ctrl`, `option` means `alt`, and
+  there are `printscreen` and `lock` as well. On macOS `win` means `cmd`, and there are `brightnessup` and
+  `brightnessdown` as well.
+* `type` with `whole` puts a long text into a page in one go where the system allows it (macOS). Windows always types.
 * Everything the helper sends is marked, so its own clicks and keys are never reported as the person's.
 
 ## Events
