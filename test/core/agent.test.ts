@@ -320,3 +320,11 @@ test('what needs the computer is not answered in words alone', async () => {
   for (const said of ['summarize this page and reply to Maya', 'summarize this email and forward it to Ravi', 'summarize this article in a new note']) { const s = setup({ elements: page }), m = script({ text: 'Done.' }); await run(s, m.provider, said, { ...rules, small: true }); assert.ok(m.seen[0]!.tools.length > 0, said); }
   const s = setup({ elements: page }), m = script({ text: 'A bridge opens in May.' }); await run(s, m.provider, 'summarize this page', { ...rules, small: true }); assert.deepEqual(m.seen[0]!.tools, []);
 });
+
+test('he never types the request itself into a box', () => {
+  const said = 'Can you open brave right now And continue playing the video of that something interesting can you maximise the screen and say which video is it';
+  assert.ok(Agent.echoes('brave right now And continue playing the video of that something interesting can you maximise the screen and say which video is it', said));
+  assert.ok(!Agent.echoes('something interesting', said)); assert.ok(!Agent.echoes('Hi Maya, I will be ten minutes late for the meeting today, sorry', 'message Maya on WhatsApp: Hi Maya, I will be ten minutes late for the meeting today, sorry'));
+  assert.ok(!Agent.echoes('I will be ten minutes late for the meeting today sorry', 'type I will be ten minutes late for the meeting today sorry'));
+  assert.ok(!Agent.echoes('the weather is nice and we should go for a walk today', 'open notes and write a note saying the weather is nice and we should go for a walk today'));
+});

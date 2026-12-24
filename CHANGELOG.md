@@ -14,7 +14,8 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 - **Your algorithm**, a new page in Settings. It shows what Asku has learned about you: what you use most, what you ask him
   to do, what he knows about you and the names he learned. It is kept only on your computer, and one button clears it.
 - **Auto mode**, a switch in Settings, Safety. With it on Asku does not stop to ask. What he sends is shown for 2 seconds
-  first, so Esc or a word still stops it. Paying and deleting always ask, and so do your own instructions.
+  first, so Esc or a word still stops it. Paying and deleting always ask, and so do updating, restarting or erasing the
+  computer, and your own instructions.
 - A Route button among Asku's buttons: press it, it turns green and he watches what you do. Press it again, name it, and it is a
   route. "Do the route" runs it. "Do the same route for Ravi, with 0400999888" puts the new name and number where the old
   ones were typed. "Root" is heard as "route".
@@ -37,6 +38,7 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- He no longer types your own spoken request into a search box when a small model loses its way.
 - After a no to something he asked about, he touches nothing more until you speak again. "Update Now", "Install Now" and
   "Erase" buttons now always ask first.
 - Far more everyday phrasings are done at once without a model: "forward a little bit, like 10 seconds", "go home and

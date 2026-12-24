@@ -103,6 +103,14 @@ export class Agent {
   stop(): void { this.stopper?.abort(new Error('stopped')); this.resume(); }
 
   /** Something said or typed while the task is running. It is read before the next step. */
+  /** The model is about to type the person's own request into a box, word for word, as the small ones do when lost. */
+  static echoes(text: string, task: string): boolean {
+    const words = (t: string) => t.toLowerCase().replace(/\n\n\([\s\S]*$/, '').replace(/[^\p{L}\p{N} ]+/gu, ' ').split(/\s+/).filter(Boolean), typed = words(text), asked = words(task);
+    if (typed.length < 8 || asked.length < 8) return false;
+    const has = new Set(asked), back = new Set(typed), share = typed.filter((w) => has.has(w)).length / typed.length, cover = asked.filter((w) => back.has(w)).length / asked.length;
+    // "Type this: …", "write a note saying …" and "ask ChatGPT …" are meant to be typed.
+    return share >= 0.8 && cover >= 0.6 && !/^(?:(?:please|can you|could you|asku|hey|ok(?:ay)?)[, ]+)*(?:type|write|enter|say|send|message|text|reply|ask|tell|prompt|dictate|note|post|search|google|look up|find)\b/i.test(task.trim()) && !/\b(?:type|write|enter|paste|put) (?:this|that|the following|exactly)\b|\b(?:saying|that says)\b|:\s*\S/i.test(task);
+  }
   /** They said no to something he asked about, and nothing since. Until they speak again he touches nothing. */
   private refused = false;
   add(words: string): void { this.talked = true; this.refused = false; this.added.push(words); this.resume(); }
@@ -384,6 +392,7 @@ export class Agent {
     switch (call.name) {
       case 'act': {
         this.trail = [];
+        { const echo = readSteps(a).steps.find((x) => (x.do === 'type' || x.do === 'fill') && Agent.echoes(x.text ?? '', this.task)); if (echo) return { text: 'That text is their request to you, word for word. Never type their request into a box. Work out what they want, one thing at a time, and do the first thing. A search box takes two to five words: the name of the thing they want.', acted: false }; }
         if (this.refused) return { text: 'They said no a moment ago. Do nothing more on the computer. Say in one sentence that you left it as it is.', acted: false };
         const read = readSteps(a), problem = read.problem, steps = c.rules.small ? untangle(read.steps, c.shot.elements, this.task) : read.steps;
         if (problem && !steps.length) return { text: problem, acted: false };
@@ -535,6 +544,8 @@ export class Agent {
     const guard = guardFor(step, { app: c.shot.app, window: c.shot.window, element, drafting: this.drafting }) ?? (auto && enters && this.drafting && assistantBox(c.shot) ? 'send' : null);
     if (guard === 'send' && c.rules.small && !asksToSend(this.task, element?.name ?? '')) { this.leftAlone = `**It’s filled in.** I haven’t pressed “${element?.name || 'Send'}”. Say so when you want that.`; throw new StepProblem('They did not ask for that. Stop here.'); }
     if (!guard || !(c.rules.askFor[guard] || guard === 'pay')) return;
+    // Auto mode passes the small switches of the system. Updating, restarting, shutting down, erasing and resetting still ask.
+    if (guard === 'system' && c.rules.autoAll && !/\b(?:updat\w*|upgrad\w*|install\w*|restart\w*|shut ?down|erase\w*|reset\w*|format\w*|sign out|log out)\b/i.test(`${element?.name ?? ''} ${step.do === 'key' ? step.keys ?? '' : ''}`)) return;
     // Words that are already in the box, and a press that sends them and does nothing else.
     const sends = guard === 'send' && (element ? sendsWords(element.name) : step.do === 'key' || step.enter === true);
     const pass = this.pass; if (pass?.guard === guard) this.pass = null;
