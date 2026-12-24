@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chatter, inCall, named } from '../../src/core/speech.ts';
+import { chatter, hearName, inCall, named } from '../../src/core/speech.ts';
 
 test('words to someone else in the room are not a request, even right after an answer', () => {
   for (const t of ['Was it restarted it\'s like a new system', 'You can open and call me direct', 'Yeah', 'Never mind call your name', 'Yeah I\'ll I\'ll fix that husband', 'I\'ll call you back in five minutes', 'he said he would come tomorrow', 'okay okay', 'hmm right', 'we are going to the store', 'tell him I am busy', 'it\'s like a new system'])
@@ -15,4 +15,9 @@ test('in a call only his name reaches him', () => {
   assert.ok(inCall('FaceTime', '')); assert.ok(inCall('zoom.us', 'Zoom Meeting')); assert.ok(inCall('Brave Browser', 'Meet - abc-defg-hij - Brave')); assert.ok(!inCall('Brave Browser', 'YouTube - Brave')); assert.ok(!inCall('WhatsApp', 'WhatsApp'));
   assert.equal(chatter('open YouTube', 5_000, false, true), true); assert.equal(chatter('Asku open YouTube', 5_000, false, true), false);
   assert.ok(named('hey asku')); assert.ok(!named('I will ask you later'));
+});
+test('his name, the way a recognizer writes it', () => {
+  assert.equal(hearName("Ask you what's the time in Hyderabad right now?"), "Asku, what's the time in Hyderabad right now?");
+  assert.equal(hearName('Hey ask you, open YouTube'), 'Hey Asku, open YouTube');
+  for (const t of ['ask Maya for the report', 'I will ask you later', 'ask chatgpt what is two plus two', 'Asku, open Notes', 'ask you']) assert.equal(hearName(t), t, t);
 });

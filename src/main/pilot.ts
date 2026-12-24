@@ -21,7 +21,7 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, asks, chatter, inCall, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, asks, chatter, hearName, inCall, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -156,7 +156,7 @@ export class Pilot {
 
   /** Words typed or spoken. What they mean depends on what Asku is waiting for. */
   submit(words: string): void {
-    const text = hearRoute(words.trim(), this.store.settings.routes.map((r) => r.name));
+    const text = hearRoute(hearName(words.trim()), this.store.settings.routes.map((r) => r.name));
     if (!text) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);

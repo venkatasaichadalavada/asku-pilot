@@ -70,6 +70,8 @@ export const asks = (said: string) => [verb, wish, indian].some((r) => r.test(sa
  * The microphone stays on, so it also hears the room. What people say to each other or to themselves is not a request:
  * a swear word, a sentence in another language, a story, or a lone "no" or "okay" long after Asku last said something.
  */
+/** "Ask you, what's the time": the recognizer wrote his name as two words. At the start of what was said, it is his name. */
+export const hearName = (said: string) => said.replace(/^((?:(?:hey|hi|hello|ok|okay|so|and|yo)[, ]+)*)(?:ask you|ask u|askoo|asko|as ku|ask who|askew|a ?sku)(?=[,.!? ]|$)[,.!? ]*(?=\S)/i, '$1Asku, ');
 /** Said with his name in it, also the ways a recognizer writes it down. */
 export const named = (said: string) => /\b(?:asku|askoo|asko|ask you|as ku|ascii pilot|asku pilot)\b/i.test(said) && !/\b(?:i|we|they|he|she) (?:will |would |can |could |did |do |just )?ask you\b/i.test(said);
 const filler = /^(?:(?:yeah|yes|yep|yup|ok|okay|hmm+|mm+|uh+|um+|oh|right|sure|fine|cool|nice|great|no|nope|nah|bye|hello|hi|hey|thanks|thank you|sorry|what|really|exactly|true|correct|wait|one sec|one second|hold on|never ?mind|forget it|leave it|let it be)[, ]*){1,3}$/;
