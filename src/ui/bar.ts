@@ -1,6 +1,7 @@
 import type { BarState } from '../core/state.ts';
 import { restingBar } from '../core/state.ts';
 import { bold } from '../core/personal.ts';
+import { enters, escStep, walk } from '../core/keys.ts';
 import { glass, type Piece } from './glass.ts';
 import { Life } from './life.ts';
 import { $, I, applyLook, dots, esc, money, pilot, seconds, type Look, type Mood } from './shared.ts';
@@ -28,22 +29,22 @@ const ear = () => `<i class="ear ${s.listening ? 'on' : 'off'}">${s.listening ? 
 
 function words(): string {
   if (s.mode === 'soon' && s.sending) return `<div class="say card" role="alertdialog" aria-label="Sending in two seconds"><div class="going"><span class="ring" aria-hidden="true"></span><div><h3>Sending this</h3><p class="q">${esc(s.sending.where)}</p></div></div><div class="quote">${esc(s.sending.text)}</div><div class="row"><button class="b p" data-act="unsend">Don’t send</button><button class="b" data-act="sendnow">Send now</button></div></div>`;
-  if (s.listening && s.heard) return `<div class="say heard">${esc(s.heard)}</div>`;
+  if (s.listening && s.heard) return `<div class="say heard" role="status" aria-label="Heard">${esc(s.heard)}</div>`;
   switch (s.mode) {
-    case 'work': return `<div class="say small has"><span>${esc(s.status || 'Working')}${dots}</span><button class="halt" data-act="stop" aria-label="Stop" title="Stop"></button></div>`;
-    case 'paused': return `<div class="say"><p>You have control. I’ll wait.</p><div class="row"><button class="b p" data-act="resume">Continue</button><button class="b" data-act="stop">Stop here</button></div></div>`;
+    case 'work': return `<div class="say small has" role="status"><span>${esc(s.status || 'Working')}${dots}</span><button class="halt" data-act="stop" aria-label="Stop" title="Stop"></button></div>`;
+    case 'paused': return `<div class="say" role="alertdialog" aria-label="You have control"><p>You have control. I’ll wait.</p><div class="row"><button class="b p" data-act="resume">Continue</button><button class="b" data-act="stop">Stop here</button></div></div>`;
     case 'approve': {
       const a = s.approval!;
       return `<div class="say card" role="alertdialog" aria-label="${esc(a.title)}"><h3>${esc(a.title)}</h3>${a.detail ? `<p class="q">${esc(a.detail)}</p>` : ''}${a.preview ? `<div class="quote">${esc(a.preview)}</div>` : ''}<div class="row"><button class="b p" data-act="yes">${esc(a.yes) || { send: 'Send', delete: 'Delete', pay: 'Yes, go ahead', system: 'Change it', install: 'Install' }[a.guard]}</button><button class="b" data-act="no">Don’t</button><button class="b" data-act="type">Change something</button></div></div>`;
     }
     case 'ask': if (s.soon) return `<div class="say card" role="alertdialog" aria-label="Starting soon"><h3>${esc(s.soon)}</h3><p class="q">Your automation starts in 10 seconds</p><div class="row"><button class="b p count" data-answer="start">Start now</button><button class="b" data-answer="skip">Skip</button></div></div>`;
-      return `<div class="say card"><h3>${esc(s.question)}</h3><div class="row">${s.choices.map((c, i) => `<button class="b ${i ? '' : 'p'}" data-answer="${esc(c)}">${esc(c)}</button>`).join('')}<button class="b" data-act="type">${s.choices.length ? 'Something else' : 'Answer'}</button></div></div>`;
-    case 'more': return `<div class="say card"><h3>This is taking a while. Keep going?</h3><p class="q">${esc(s.status)}</p><div class="row"><button class="b p" data-act="more">Keep going</button><button class="b" data-act="enough">Stop</button></div></div>`;
+      return `<div class="say card" role="alertdialog" aria-label="${esc(s.question)}"><h3>${esc(s.question)}</h3><div class="row">${s.choices.map((c, i) => `<button class="b ${i ? '' : 'p'}" data-answer="${esc(c)}" title="${c.length > 40 ? esc(c) : ''}">${esc(c)}</button>`).join('')}<button class="b" data-act="type">${s.choices.length ? 'Something else' : 'Answer'}</button></div></div>`;
+    case 'more': return `<div class="say card" role="alertdialog" aria-label="Keep going?"><h3>This is taking a while. Keep going?</h3><p class="q">${esc(s.status)}</p><div class="row"><button class="b p" data-act="more">Keep going</button><button class="b" data-act="enough">Stop</button></div></div>`;
     case 'problem': return `<div class="say card" role="alert"><h3>${esc(s.problem?.title)}</h3><p class="q">${esc(s.problem?.text)}</p><div class="row"><button class="b p" data-page="${esc(s.problem?.page)}">${s.problem?.page.startsWith('allow:') ? 'Turn it on' : 'Open settings'}</button><button class="b" data-act="again">Try again</button><button class="b" data-act="close">Close</button></div></div>`;
     case 'reply': {
       if (naming) return `<div class="say card"><h3>Name this route</h3><p class="q">Say or type its name to run it again.</p><div class="name"><input id="name" maxlength="60" placeholder="Morning tabs" aria-label="Route name"><button class="b p" data-act="name">Save</button></div></div>`;
       const meta = [s.steps.length ? seconds(s.ms) : '', s.steps.length ? money(s.cost) : ''].filter(Boolean).join(', ');
-      return `<div class="say answer"><button class="x" data-act="close" aria-label="Close">${I.x}</button><p>${bold(esc(s.reply))}</p>${s.steps.length ? `<div class="foot"><button data-act="steps" aria-expanded="${showSteps}">${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, ${meta}</button>${s.canSave ? '<button data-act="save">Save as a route</button>' : ''}</div>` : ''}${showSteps ? `<ul>${s.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}</div>`;
+      return `<div class="say answer" role="status"><button class="x" data-act="close" aria-label="Close" title="Close">${I.x}</button><p>${bold(esc(s.reply))}</p>${s.steps.length ? `<div class="foot"><button data-act="steps" aria-expanded="${showSteps}">${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}, ${meta}</button>${s.canSave ? '<button data-act="save">Save as a route</button>' : ''}</div>` : ''}${showSteps ? `<ul>${s.steps.map((x) => `<li>${esc(x.text)}<span>${(x.ms / 1000).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}</div>`;
     }
     default: return '';   // the green ring already says that he is listening
   }
@@ -86,6 +87,8 @@ pilot.on('bar:state', (n: BarState) => {
   // Only the words change while Asku works, so the head and field are left alone and nothing flickers.
   if (was.mode === n.mode && was.listening === n.listening && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (old.outerHTML !== html) { old.outerHTML = html; flow(); } } else draw(); } else draw();
 });
+/** The shortcut asks for the field while something else is on screen, a question for example. */
+pilot.on('bar:type', () => { if (s.mode === 'type' || open) return $<HTMLInputElement>('#ask')?.focus(); open = true; fresh = true; draw(); });
 pilot.on('bar:level', (v: number) => document.documentElement.style.setProperty('--level', String(v)));
 
 document.addEventListener('click', (e) => {
@@ -119,18 +122,21 @@ async function saveName(): Promise<void> { const n = $<HTMLInputElement>('#name'
 document.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (t.id === 'ask') { draft = t.value; pilot.send('bar:typing', !!draft); } });
 document.addEventListener('keydown', (e) => {
   const field = (e.target as HTMLElement).id;
-  if (e.key === 'Enter' && field === 'name') return void saveName();
-  if (e.key === 'Enter' && field === 'ask' && !e.isComposing) return submit();
+  if (enters(e) && field === 'name') return void saveName();
+  if (enters(e) && field === 'ask') return submit();
   if (e.key.toLowerCase() === 'd' && (look?.platform === 'mac' ? e.metaKey : e.ctrlKey)) { e.preventDefault(); return pilot.send('bar:mic'); }
-  if (field === 'ask' && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && sent.length) {
-    e.preventDefault(); back = Math.max(-1, Math.min(sent.length - 1, back + (e.key === 'ArrowUp' ? 1 : -1))); draft = sent[back] ?? ''; (e.target as HTMLInputElement).value = draft; return;
+  if (field === 'ask' && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && sent.length && !e.isComposing) {
+    // The main process hears about it like about typed words, so a task that is about to start waits here too.
+    e.preventDefault(); back = walk(back, sent.length, e.key === 'ArrowUp'); draft = sent[back] ?? ''; (e.target as HTMLInputElement).value = draft; pilot.send('bar:typing', !!draft); return;
   }
-  if (e.key === 'Escape') {
-    if (s.mode === 'soon') return pilot.send('bar:soon', false);
-    if (naming) { naming = false; return draw(); }
-    if (draft) { draft = ''; pilot.send('bar:typing', false); return draw(); }
-    if (open) { open = false; return draw(); }
-    if (s.mode === 'type' || s.mode === 'reply' || s.mode === 'problem') pilot.send('bar:close');
+  if (e.key === 'Escape' && !e.isComposing) {
+    switch (escStep({ mode: s.mode, naming, draft, open })) {
+      case 'unsend': return pilot.send('bar:soon', false);
+      case 'unname': naming = false; return draw();
+      case 'clear': draft = ''; back = -1; pilot.send('bar:typing', false); return draw();
+      case 'shut': open = false; return draw();
+      case 'close': return pilot.send('bar:close');
+    }
   }
 });
 

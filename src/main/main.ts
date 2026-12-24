@@ -53,7 +53,8 @@ function start(): void {
   const toggle = () => {
     const free = ['rest', 'type', 'reply', 'problem'].includes(pilot.state.mode), speak = store.settings.opens === 'listen';
     if (bar.isVisible() && free && (speak ? pilot.state.listening || bar.isFocused() : bar.isFocused() || pilot.state.mode === 'rest')) return hideBar();
-    if (!speak || !store.settings.ready) return showBar(true);
+    // Set to typing, the keys always end in a field to type in: over a question, an answer or a task that is running too.
+    if (!speak || !store.settings.ready) { showBar(true); if (store.settings.ready && pilot.state.mode !== 'type') bar.webContents.send('bar:type'); return; }
     showBar(false); if (!pilot.state.listening && !starting) { starting = true; void toggleMic().finally(() => { starting = false; }); }
   };
   let starting = false;
