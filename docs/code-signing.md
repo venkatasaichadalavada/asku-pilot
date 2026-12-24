@@ -38,4 +38,4 @@ adds, what is needed for a task goes to that provider, under that provider's ter
 ## What is under which license
 
 The code is under the MIT license. The Asku character, the sounds and the Rentuku name and logo are trademarks and artwork
-of Rentuku Technologies LLC and are not part of that license; see [LICENSE](../LICENSE).
+of Rentuku Technologies LLC and are not part of that license; see [BRAND.md](../BRAND.md).
