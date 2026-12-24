@@ -1218,6 +1218,7 @@ final class Ears {
         do { try e.start(); engine = e } catch { Out.event("speech_error", ["code": "failed", "message": error.localizedDescription]); stop() }
     }
     private func feed(_ buffer: AVAudioPCMBuffer) {
+        Mic.pass(buffer)   // claps and notes hear the same microphone: Sounds.swift, Notes.swift
         lock.lock()
         request?.append(buffer)
         recent.append(buffer)
@@ -1322,6 +1323,7 @@ final class Server {
         Front.shared.start(); watch.start()
         Thread.detachNewThread {
             while let line = readLine(strippingNewline: true) { if !line.isEmpty { self.take(line) } }
+            _ = Notes.shared.stop()
             exit(0)   // the app is gone
         }
     }
@@ -1339,11 +1341,15 @@ final class Server {
         case "film": Film.stopped = false; Film.taken = false; work.async { self.answer(id, method, p) }
         case "film_stop": Film.stopped = true; Out.line(["id": id, "result": [:] as JSON])
         case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
+        // Notes start and stop beside whatever task is running, never behind it.
+        case "notes_start": DispatchQueue.global(qos: .userInitiated).async { self.reply(id) { try Notes.shared.start(language: p["language"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], own: p["own"] as? Int ?? 0, pid: p["pid"] as? Int ?? 0) } }
+        case "notes_stop": DispatchQueue.global(qos: .userInitiated).async { self.reply(id) { Notes.shared.stop() } }
         default: work.async { self.answer(id, method, p) }
         }
     }
-    private func answer(_ id: Int, _ method: String, _ p: JSON) {
-        do { Out.line(["id": id, "result": try run(method, p)]) }
+    private func answer(_ id: Int, _ method: String, _ p: JSON) { reply(id) { try self.run(method, p) } }
+    private func reply(_ id: Int, _ work: () throws -> JSON) {
+        do { Out.line(["id": id, "result": try work()]) }
         catch let f as Failure { Out.line(["id": id, "error": ["code": f.code, "message": f.message]]) }
         catch { Out.line(["id": id, "error": ["code": "failed", "message": error.localizedDescription]]) }
     }
@@ -1384,6 +1390,9 @@ final class Server {
         case "messages": return ["rows": try hands.messages()]
         case "quit_app": return try hands.quit(app: p["name"] as? String ?? "")
         case "clear_notices": try Allowed.needControl(); return Notices.clear(look: p["look"] as? Bool ?? false)
+        case "sound_watch": return SoundWatch.shared.set(p["on"] as? Bool ?? false)
+        case "sound_selftest": return SoundTest.run()
+        case "notes_probe": return try Notes.shared.probe(own: p["own"] as? Int ?? 0)
         case "focus": try hands.focus(pid_t(p["pid"] as? Int ?? 0)); return [:]
         default: throw Failure(code: "bad_request", message: "Unknown method \(method).")
         }
