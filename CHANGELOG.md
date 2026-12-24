@@ -5,6 +5,7 @@
 The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
 the screen, routes, instructions and memory, a logbook, and Asku in any color.
 
+- "Order a pizza for me": with no shop named, Asku opens the places that deliver it nearby at once and asks which one.
 - Benchmarks: the same 30 real tasks with a Claude key and with a model on this computer. Time, cost and mistakes are in
   `docs/benchmarks.md`.
 - Polish: keyboard focus stays where it was in Settings, the close button no longer covers an answer, long choices stay inside

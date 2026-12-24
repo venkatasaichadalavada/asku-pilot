@@ -87,9 +87,11 @@ All three runs did these the same way. The slowest of the three times is shown.
 
 ## What went wrong
 
-* "Order a pizza for me" was not finished within a minute by any of the three.
-* The first letter of a run sometimes took longer than a minute with Sonnet and with the model on this computer. The
-  letter was written, but late.
+* "Order a pizza for me" counted as not done in all runs. With Claude he opened a pizza shop and asked "Pay for this?"
+  before the order button, and the test says no to every such question. With the model on this computer he asked which
+  pizza, and the test does not answer questions. Since this run he opens the places that deliver nearby right away.
+* The leave letter that shows as "not done in 60 s" was written. The question from the task before was still open, so
+  the test's clock never saw it finish.
 * The model on this computer could not translate into Telugu. Both Claude models could.
 * With Sonnet, one answer was about the task before it.
 

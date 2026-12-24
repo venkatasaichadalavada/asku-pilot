@@ -706,7 +706,7 @@ put on some lo fi beats / play taylor swift / play the news / play a game with m
 stop the music at 11 / next week plan / next steps for my visa / previous employment section of my resume / resume template for a nurse / make my resume shorter / update my resume with the new job
 find the pdf from my landlord / rename my latest download / delete the last file i downloaded / make a new folder called taxes / move all pdfs to a folder / find duplicates in my photos
 download the pdf / zip these files / send my resume to hr / file my taxes / file a complaint with the bank / photos of my trip to goa / word document about climate change / find a standing desk on ikea
-open spotify and play some jazz / google it / search for flights from delhi to london / gaming laptops under 1000 dollars on best buy / order 2 lamps on amazon / order a pizza
+open spotify and play some jazz / google it / search for flights from delhi to london / gaming laptops under 1000 dollars on best buy / order 2 lamps on amazon
 order my usual from dominos / order the names alphabetically / order these numbers from smallest to largest / in order to pass i need 60 on the final / my order is late write them an email
 where is my order / track my amazon order / cancel my flipkart order / return the shoes i bought on amazon / buy or rent a house in austin / buy low sell high meaning
 buy more time with my landlord email / should i buy the iphone on amazon or best buy / compare iphone prices on amazon and flipkart / is it cheaper on amazon / cheapest way to get to london
