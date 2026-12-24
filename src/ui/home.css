@@ -87,4 +87,6 @@ body[data-glass] .body{background:var(--solid);margin-left:8px;border-radius:14p
 .sw::before{content:"";position:absolute;inset:-9px -5px}
 ::placeholder{color:var(--ink2);opacity:.85}
 summary{width:max-content;max-width:100%;padding:8px 0;border-radius:6px;font-size:14px;cursor:default}details>.lm:first-of-type{margin-top:2px}
-.link{border-radius:4px}.entry>button{border-radius:8px}.entry>button:focus-visible{outline-offset:-2px}
+.link{border-radius:4px}.entry>button{width:calc(100% + 16px);margin:0 -8px;padding:12px 8px;border-radius:10px}.entry>button:focus-visible{outline-offset:-2px}
+/* In a narrow window the time keeps its width and the days go to a line of their own. */
+.autorow{flex-wrap:wrap}#autotime{flex:none;min-width:118px}.days{flex:none}
