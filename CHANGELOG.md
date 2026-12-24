@@ -7,6 +7,9 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### New
 
+- A Route button among Asku's buttons: press it, it turns green and he watches what you do. Press it again, name it, and it is a
+  route. "Do the route" runs it. "Do the same route for Ravi, with 0400999888" puts the new name and number where the old
+  ones were typed. "Root" is heard as "route".
 - "Open Bluetooth and connect to my mouse": any Bluetooth device by its name, also when the name was heard a little wrong. With no
   name, Asku asks which one (macOS).
 - "Connect my earphones", "turn off Wi-Fi", "play the sound through the speakers" (macOS): Asku opens the page in System
