@@ -31,7 +31,7 @@ test('values, doors and questions', () => {
     ['is the front door locked', want('ask', 'front door', { about: 'locked' })], ['are the lights on', want('ask', 'light', { about: 'on' })], ['is the garage open', want('ask', 'garage door', { about: 'open' })], ['is the garage door closed', want('ask', 'garage door', { about: 'closed' })],
     ['are the kitchen lights still on', want('ask', 'light', { room: 'kitchen', about: 'on' })], ['is the heater off', want('ask', 'heater', { about: 'off' })], ['what is the thermostat set to', want('ask', 'thermostat', { about: 'value' })], ['did I leave the lights on', want('ask', 'light', { about: 'on' })],
     ['is the back door unlocked', want('ask', 'back door', { about: 'unlocked' })], ['did I leave the garage open', want('ask', 'garage door', { about: 'open' })],
-    ['run my good night scene', want('scene', 'good night')], ['movie time scene', want('scene', 'movie time')], ['activate the bedtime routine', want('scene', 'bedtime')], ['start my leaving home scene', want('scene', 'leaving home')],
+    ['run my good night scene', want('scene', 'good night')], ['turn on the movie time scene', want('scene', 'movie time')], ['activate the bedtime routine', want('scene', 'bedtime')], ['start my leaving home scene', want('scene', 'leaving home')],
   ];
   for (const [said, a] of cases) assert.deepEqual(ask(said), a, said);
 });
@@ -48,7 +48,7 @@ test('what is about the computer or about something else', () => {
     'set the volume to 50', 'set the brightness to 70', 'set the timer to 10', 'set the zoom to 150 percent', 'dim the screen', 'brighten the display', 'turn it off', 'turn off', 'switch on', 'lights',
     'the lights are too bright in this photo', 'buy a lamp', 'search for smart lights', 'how do I turn off my lights with Alexa', 'what is a thermostat', 'write a poem about the lights going off', 'play lights out by the band', 'turn the page on',
     'turn on subtitles', 'turn off autoplay', 'turn on airplane mode', 'turn on low power mode', 'toggle the sidebar', 'extend my display', 'mirror my screen', 'send this to my phone', 'what’s on my calendar today', 'remind me to turn off the lights at 5',
-    'is the front door of the car locked in the photo', 'unlock my phone', 'open the fridge door of the app', 'turn on the lights and then open youtube and play music for the party tonight at my place', 'lower the price', 'raise the door price',
+    'is the front door of the car locked in the photo', 'unlock my phone', 'open the fridge door of the app', 'turn on the lights and then open youtube and play music for the party tonight at my place', 'lower the price', 'raise the door price', 'go to the car chase scene', 'take me to the fight scene', 'find the explosion scene', 'start the fight scene', 'play the opening scene', 'movie time scene',
   ]) assert.equal(homeAsk(said), null, said);
 });
 
@@ -82,7 +82,7 @@ test('a Shortcut whose name says the same', () => {
   assert.deepEqual(names.slice(0, 3), ['Lights Off', 'Turn on the lights', 'Bedroom lamp on']); assert.equal(names.length, 8);
   const found = (said: string) => { const a = ask(said); return a ? findShortcut(names, a) : null; };
   assert.equal(found('turn off my lights'), 'Lights Off'); assert.equal(found('lights on'), 'Turn on the lights'); assert.equal(found('turn on the bedroom lamp'), 'Bedroom lamp on'); assert.equal(found('set the thermostat to 70'), 'Thermostat to 70');
-  assert.equal(found('run my good night scene'), 'Good night'); assert.equal(found('movie time scene'), 'Movie time scene'); assert.equal(found('turn off the kitchen lights'), null); assert.equal(found('set the thermostat to 68'), null); assert.equal(found('lock the front door'), null);
+  assert.equal(found('run my good night scene'), 'Good night'); assert.equal(found('activate the movie time scene'), 'Movie time scene'); assert.equal(found('turn off the kitchen lights'), null); assert.equal(found('set the thermostat to 68'), null); assert.equal(found('lock the front door'), null);
   assert.equal(findShortcut(['Lights off', 'Turn off the lights'], ask('lights off')!), null, 'two that say the same: he does not guess'); assert.equal(findShortcut(['Lights off', 'Lights Off'], ask('lights off')!), 'Lights off', 'the same name twice is one');
   assert.equal(findShortcut(['Open Mail', 'Make PDF'], ask('lights off')!), null); assert.deepEqual(parseShortcuts(''), []);
 });

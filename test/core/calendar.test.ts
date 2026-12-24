@@ -89,7 +89,7 @@ test('what is not about the calendar', () => {
     'book a table for two tomorrow at 7', 'book an uber at 5', 'make a poster for Friday', 'create a document called Lunch', 'add 3 and 4', 'play my 3 o’clock playlist', 'turn off my lights at 5', 'extend my display',
     'what time is it', 'how many days until Friday', 'write a note about the important things', 'take notes of this call', 'what is the weather tomorrow', 'open calendar settings', 'change the calendar color',
     'add Sam to my contacts', 'add a row at 5', 'schedule a post for tomorrow at 9', 'call Maya tomorrow at 1', 'email Ravi about lunch tomorrow', 'move 3 to 4', 'cancel everything', 'clear everything', 'add lunch',
-    'what is on sale today', 'do I have any emails today', 'what do I have in my cart', 'make a meeting agenda', 'put the kettle on at 5', 'new tab', 'add lunch with Ravi', 'set up my printer tomorrow at 3', 'send this to my phone',
+    'what is on sale today', 'what’s the day today', 'tell me the day she was born', 'show me my calendar for tomorrow and move the 3 pm', 'check my calendar for 2 hours free', 'what’s the day and date today', 'add a meeting every Monday at 10 to my calendar', 'schedule a weekly sync with Sam on Friday at 3', 'do I have any emails today', 'what do I have in my cart', 'make a meeting agenda', 'put the kettle on at 5', 'new tab', 'add lunch with Ravi', 'set up my printer tomorrow at 3', 'send this to my phone',
   ]) assert.equal(calendarAsk(said, now), null, said);
 });
 

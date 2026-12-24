@@ -154,3 +154,16 @@ export const finderSelectionScript = ['tell application "Finder"', '  set out to
 /** What is said to a person on Windows, where there is no AirDrop. */
 export const winPhoneSays = '**Windows has no AirDrop.** For a phone it has Phone Link, which I opened: once your phone is linked, choose the file’s Share button and pick your phone.';
 export const winNearbySays = '**I opened Nearby sharing in Settings.** With it on for both PCs, right-click the file, choose Share, and pick the other PC.';
+/** The document open in the front window of an app, as a file address. Its argument is the app's process number. Needs the Automation permission for System Events. */
+export const frontDocumentScript = ['on run argv', '  tell application "System Events"', '    tell (first process whose unix id is ((item 1 of argv) as integer))', '      return value of attribute "AXDocument" of front window', '    end tell', '  end tell', 'end run'].join('\n');
+/** A file address as a path, or nothing when it is not a file on this computer. */
+export function pathOf(address: string): string {
+  const t = address.trim(); if (!/^file:\/\//i.test(t)) return t.startsWith('/') ? t : '';
+  try { const u = new URL(t); return u.hostname && u.hostname !== 'localhost' ? '' : decodeURIComponent(u.pathname); } catch { return ''; }
+}
+/** The name macOS has for the Wi-Fi part, from `networksetup -listallhardwareports`. */
+export const wifiPort = (out: string): string => /Hardware Port: (?:Wi-Fi|AirPort)\s*\r?\nDevice: (\w+)/i.exec(out)?.[1] ?? '';
+/** From `networksetup -getairportpower en0`. Null when it does not say. */
+export const wifiIsOn = (out: string): boolean | null => { const m = /:\s*(on|off)\s*$/im.exec(out); return m ? m[1]!.toLowerCase() === 'on' : null; };
+/** From `system_profiler SPBluetoothDataType -json`. Null when it does not say. */
+export const bluetoothIsOn = (out: string): boolean | null => { const m = /"controller_state"\s*:\s*"attrib_(on|off)"/i.exec(out); return m ? m[1]!.toLowerCase() === 'on' : null; };

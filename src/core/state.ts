@@ -4,6 +4,7 @@ import { readWatches, type Watching } from './watch.ts';
 import { readOwnModels, type LocalModel, type ProviderId } from './models.ts';
 import { cleanDetails, noDetails, type Details } from './personal.ts';
 import { readShown } from './teach.ts';
+import { readHomeCommands, type HomeCommand } from './smarthome.ts';
 import type { Approval, Guard, LogEntry, LogStep, Route } from './types.ts';
 
 /** Asku listens and answers in English, the way it is spoken where the person lives. */
@@ -35,6 +36,10 @@ export interface Settings {
   autoSend: boolean;
   /** Auto mode: nothing is asked but paying and deleting. What sends shows for two seconds first. */
   auto: boolean;
+  /** A reminder also goes into Apple Reminders, or into Microsoft To Do or the calendar on Windows. */
+  alsoRemind: boolean;
+  /** What is said for a device at home, and what it runs: src/core/smarthome.ts */
+  homeCommands: HomeCommand[];
   askFor: Record<Guard, boolean>; blockedApps: string[];
   /** For forms. Typed by Asku himself and never part of what a model is told. */ details: Details;
   instructions: string; memory: string[]; /** Names, and what was misheard: src/core/words.ts */ words: Word[]; /** Open models they added themselves. */ ownModels: LocalModel[]; routes: Route[]; automations: Automation[]; /** What he goes back to until it is so. */ watches: Watching[];
@@ -43,7 +48,7 @@ export interface Settings {
 export const defaults: Settings = {
   ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key', opens: 'listen',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true, autoSend: false, auto: false,
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true, autoSend: false, auto: false, alsoRemind: true, homeCommands: [],
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
   details: noDetails, instructions: '', memory: [], words: [], ownModels: [], routes: [], automations: [], watches: [],
 };
@@ -52,7 +57,7 @@ export const defaults: Settings = {
 export function readSettings(raw: unknown): Settings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>, s: Settings = structuredClone(defaults);
   const pick = <K extends keyof Settings>(k: K, options: readonly Settings[K][]) => { if (options.includes(r[k])) s[k] = r[k]; };
-  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn', 'keysFirst', 'quitKeys', 'sounds', 'autoSend', 'auto'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
+  for (const k of ['ready', 'keepTyping', 'openAtLogin', 'listen', 'learn', 'keysFirst', 'quitKeys', 'sounds', 'autoSend', 'auto', 'alsoRemind'] as const) if (typeof r[k] === 'boolean') s[k] = r[k];
   for (const k of ['model', 'customBase', 'shortcut', 'language', 'instructions'] as const) if (typeof r[k] === 'string') s[k] = r[k].slice(0, 4000);
   pick('short', ['key', 'local']); pick('opens', ['listen', 'type']); pick('provider', ['openai', 'anthropic', 'google', 'xai', 'openrouter', 'local', 'custom']);
   pick('position', ['left', 'center', 'right']); pick('speed', ['deliberate', 'balanced', 'fast']);
@@ -64,7 +69,7 @@ export function readSettings(raw: unknown): Settings {
   const words = (v: unknown, max: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.slice(0, 200)).slice(-max) : []);
   s.blockedApps = words(r.blockedApps, 60); s.memory = words(r.memory, 60); s.ownModels = readOwnModels(r.ownModels); s.words = keepWords([], (Array.isArray(r.words) ? r.words : []).filter((w: any) => typeof w?.heard === 'string' && typeof w?.means === 'string'));
   s.details = cleanDetails(r.details);
-  s.automations = readAutomations(r.automations); s.watches = readWatches(r.watches);
+  s.automations = readAutomations(r.automations); s.watches = readWatches(r.watches); s.homeCommands = readHomeCommands(r.homeCommands);
   if (Array.isArray(r.routes)) s.routes = r.routes.filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && typeof x.task === 'string').slice(-60).map((x) => { const shown = readShown(x.shown); return { id: x.id, name: x.name.slice(0, 60), task: x.task.slice(0, 4000), hints: words(x.hints, shown.length ? 60 : 30), ...(shown.length ? { shown } : {}) }; });
   return s;
 }

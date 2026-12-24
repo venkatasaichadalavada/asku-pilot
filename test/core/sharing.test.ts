@@ -105,3 +105,12 @@ test('the scripts: the sheet is the system’s own, and no path is ever part of 
   assert.match(airdropScript, /NSSharingServiceNameSendViaAirDrop/); assert.match(airdropScript, /fileURLWithPath\(argv\[i\]\)/); assert.match(airdropScript, /canPerformWithItems/); assert.doesNotMatch(airdropScript, /Application\(|System Events|tell application/);
   assert.match(finderSelectionScript, /^tell application "Finder"/); assert.match(finderSelectionScript, /POSIX path of \(f as alias\)/);
 });
+test('the file in front, and whether Wi-Fi and Bluetooth are on', async () => {
+  const { bluetoothIsOn, frontDocumentScript, pathOf, wifiIsOn, wifiPort } = await import('../../src/core/sharing.ts');
+  assert.equal(pathOf('file:///Users/sam/Desktop/My%20Report.pdf'), '/Users/sam/Desktop/My Report.pdf'); assert.equal(pathOf('/Users/sam/a.txt\n'), '/Users/sam/a.txt'); assert.equal(pathOf('https://example.com/a.pdf'), ''); assert.equal(pathOf('missing value'), ''); assert.equal(pathOf('file://server/share/a.pdf'), '');
+  assert.match(frontDocumentScript, /first process whose unix id is \(\(item 1 of argv\) as integer\)/); assert.match(frontDocumentScript, /attribute "AXDocument" of front window/);
+  const ports = 'Hardware Port: Ethernet Adapter (en4)\nDevice: en4\nEthernet Address: aa\n\nHardware Port: Wi-Fi\nDevice: en0\nEthernet Address: bb\n';
+  assert.equal(wifiPort(ports), 'en0'); assert.equal(wifiPort('Hardware Port: Thunderbolt Bridge\nDevice: bridge0\n'), '');
+  assert.equal(wifiIsOn('Wi-Fi Power (en0): On\n'), true); assert.equal(wifiIsOn('Wi-Fi Power (en0): Off'), false); assert.equal(wifiIsOn('en9 is not a Wi-Fi interface.'), null);
+  assert.equal(bluetoothIsOn('{"SPBluetoothDataType":[{"controller_properties":{"controller_state" : "attrib_on"}}]}'), true); assert.equal(bluetoothIsOn('{"controller_state":"attrib_off"}'), false); assert.equal(bluetoothIsOn('{}'), null);
+});

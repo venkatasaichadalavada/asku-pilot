@@ -54,13 +54,14 @@ export function calendarAsk(words: string, now: Date): CalendarAsk | null {
   // Notes of what matters.
   if (/\b(?:notes?|note down|write down|jot down|list)\b/.test(s) && /\bimportant\b/.test(s) && (/\b(?:calendar|schedule|agenda|meetings?|events?|appointments?)\b/.test(s) || /\bimportant (?:things|stuff|ones)\b.*\b(?:today|tomorrow|this week)\b/.test(s))) return { do: 'notes' };
 
-  // What is on it.
+  // What is on it. Two things in one breath, or a search for a free hour, go on as an ordinary task.
+  const plainAsk = !/\b(?:and then|then|and (?!tomorrow\b|the day after\b))\b/.test(s) && !/\bfree (?:slots?|time|hours?|spots?)\b|\bhours? free\b|\bfind (?:a )?time\b/.test(s);
   const mine = "(?:my|the|our)";
-  if (/^(?:what(?:'s| is| do i have| have i got| am i doing|'s happening|'s going on)|what'?s|show(?: me)?|read(?: me)?|tell me|list|check|open|pull up|give me|how does|how'?s)\b/.test(s) && new RegExp(`\\b(?:(?:on|in|for|about) ${mine} (?:calendar|schedule|agenda|diary)|${mine} (?:calendar|schedule|agenda|day|week|meetings|appointments|events)\\b|what'?s next\\b)`).test(s) && !/\b(?:app|settings?|color|colour|share|sharing|sync|invite)\b/.test(s)) {
+  if (/^(?:what(?:'s| is| do i have| have i got| am i doing|'s happening|'s going on)|what'?s|show(?: me)?|read(?: me)?|tell me|list|check|open|pull up|give me|how does|how'?s)\b/.test(s) && new RegExp(`\\b(?:(?:on|in|for|about) ${mine} (?:calendar|schedule|agenda|diary)|(?:${mine} (?:calendar|schedule|agenda)|(?:my|our) (?:day|week|meetings|appointments|events))\\b|what'?s next\\b)`).test(s) && !/\b(?:app|settings?|color|colour|share|sharing|sync|invite)\b/.test(s) && plainAsk) {
     if (/^open (?:my |the )?calendar$/.test(s)) return null;
     return { do: 'read', ...stretch(s, now) };
   }
-  if ((m = /^(?:what (?:do|did) i have|what have i got|what(?:'s| is) (?:on|happening|planned|scheduled|coming up|up)|what am i doing|do i have (?:anything|something|any (?:meetings?|events?|appointments?|calls?|plans))|have i got (?:anything|any (?:meetings?|plans))|am i (?:free|busy|available)|any(?:thing)? (?:meetings?|events?|appointments?)|what (?:meetings?|events?|appointments?|calls?) (?:do i have|have i got|are there)|what does my (?:day|week|afternoon|morning|evening|calendar|schedule) look like|how(?:'s| is| does) my (?:day|week|afternoon|morning|evening|calendar|schedule)(?: look(?:ing)?)?)\b(.*)$/.exec(s))) {
+  if ((m = /^(?:what (?:do|did) i have|what have i got|what(?:'s| is) (?:on|happening|planned|scheduled|coming up|up)|what am i doing|do i have (?:anything|something|any (?:meetings?|events?|appointments?|calls?|plans))|have i got (?:anything|any (?:meetings?|plans))|am i (?:free|busy|available)|any(?:thing)? (?:meetings?|events?|appointments?)|what (?:meetings?|events?|appointments?|calls?) (?:do i have|have i got|are there)|what does my (?:day|week|afternoon|morning|evening|calendar|schedule) look like|how(?:'s| is| does) my (?:day|week|afternoon|morning|evening|calendar|schedule)(?: look(?:ing)?)?)\b(.*)$/.exec(s)) && plainAsk) {
     const rest = m[1]!.trim();
     if (/^what(?:'s| is) (?:on|up)\b/.test(s) && !/\b(?:today|tonight|tomorrow|calendar|schedule|agenda|week|weekend|morning|afternoon|evening|(?:sun|mon|tues|wednes|thurs|fri|satur)day)\b/.test(rest)) return null;
     if (!rest || /^(?:on|for|in the (?:morning|afternoon|evening)|this|next|today|tonight|tomorrow|scheduled|planned|coming|like|the day|\w+day)\b/.test(rest) && !/\b(?:tv|netflix|sale|menu|news|mind|screen|page|list|fridge|website|internet|youtube)\b/.test(rest)) return { do: 'read', ...stretch(s, now) };
@@ -101,6 +102,8 @@ export function calendarAsk(words: string, now: Date): CalendarAsk | null {
 
   // Something new.
   const made = /^(add|schedule|put|create|make|set up|book|block|pencil in|plan|new)\b/.exec(s); if (!made) return null;
+  // Something that repeats needs more than he can set from here: that goes on as an ordinary task.
+  if (/\b(?:every|each|daily|weekly|monthly|yearly|recurring|repeating|weekdays)\b/.test(s)) return null;
   const verb = made[1]!, onCal = /\b(?:to|on|in|into) (?:my |the |our )?(?:calendar|schedule|diary|agenda)\b/.test(s);
   if (/\b(?:to|on|in|into) (?:my |the |our )?(?:shopping |to-?do |todo |grocery |reading |watch |wish )?(?:list|cart|basket|notes?|playlist|queue|slides?|doc(?:ument)?|sheet|spreadsheet|page|bookmarks|favou?rites|contacts|dock|desktop)\b/.test(s)) return null;
   if (/\b(?:email|e-mail|message|text|post|tweet|send|reminder|alarm|timer|automation|route|table for|uber|taxi|cab|hotel|ticket|tickets)\b/.test(s) && !onCal) return null;

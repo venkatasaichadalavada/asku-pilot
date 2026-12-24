@@ -43,7 +43,7 @@ export function homeAsk(words: string): HomeAsk | 'computer' | null {
   const value = (n: string, unit: string | undefined, thing: string): Pick<HomeAsk, 'value' | 'unit'> => ({ value: Number(n), unit: /%|percent/.test(unit ?? '') ? 'percent' : /deg|°|[cf]\b/.test(unit ?? '') ? 'degrees' : /thermostat|heat|ac\b|temperature|cool/.test(thing) ? 'degrees' : 'percent' });
 
   // A scene by its name: "run my good night scene", "movie time scene".
-  if ((m = /^(?:run|start|activate|set|trigger|do|play|turn on)(?: (?:my|the))? (.{2,40}?) (?:scene|routine|shortcut)$/.exec(s)) || (m = /^(.{2,40}?) (?:scene|routine)$/.exec(s)) && !/^(?:the|a|my|this|that|what|which|record|new|make|create|delete|edit|morning tabs)\b/.test(m[1]!)) return { do: 'scene', thing: m[1]!.replace(/^(?:my|the) /, ''), room: '', all: false };
+  if ((m = /^(?:run|start|activate|trigger|turn on)(?: (?:my|the|our))? (.{2,40}?) (?:scene|routine)$/.exec(s)) && !/\b(?:fight|chase|battle|love|opening|ending|crime|deleted|explosion|post-?credits?|next|first|last|final)\b/.test(m[1]!) || (m = /^(?:run|start|activate|trigger)(?: (?:my|the|our))? (.{2,40}?) (?:home )?shortcut$/.exec(s))) return { do: 'scene', thing: m[1]!.replace(/^(?:my|the) /, ''), room: '', all: false };
 
   // Questions.
   if ((m = /^(?:is|are) (.+?) (?:still )?(on|off|locked|unlocked|open|closed|shut|running)$/.exec(s))) return of(m[1]!, { do: 'ask', about: m[2] === 'shut' ? 'closed' : m[2] === 'running' ? 'on' : m[2] as 'on' });
