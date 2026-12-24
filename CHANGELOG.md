@@ -38,6 +38,7 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- When a site asks to check that a person is there, he stops and tells you, and does not tick it himself.
 - He no longer types your own spoken request into a search box when a small model loses its way.
 - After a no to something he asked about, he touches nothing more until you speak again. "Update Now", "Install Now" and
   "Erase" buttons now always ask first.

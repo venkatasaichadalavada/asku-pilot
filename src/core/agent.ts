@@ -537,6 +537,8 @@ export class Agent {
 
   /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
   private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
+    // A check that a person is there is for the person. He does not tick it or solve it.
+    if ((step.do === 'click' || step.do === 'double_click') && /\b(?:i(?:'|’)?m not a robot|i am not a robot|verify (?:that )?you(?:'|’)?(?: a)?re (?:a )?human|i(?:'|’)?m (?:a )?human|human verification|captcha|press (?:and|&) hold)\b/i.test(element?.name ?? '')) { this.leftAlone = '**This site wants to check that a person is there.** Please do that check yourself, then ask me again.'; throw new StepProblem('That is a check for a person. It is theirs to do. Stop and tell them so.'); }
     if (this.refused && step.do !== 'wait') throw new StepProblem('They said no a moment ago. Do nothing more on the computer. Say in one sentence that you left it as it is.');
     const auto = !!c.rules.autoSend && c.rules.askFor.send;
     // Return in an assistant's box sends as well. With the setting on, it goes the same way as in a chat.
