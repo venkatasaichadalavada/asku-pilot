@@ -127,6 +127,12 @@ The rules about asking first, passwords, card numbers and blocked apps are check
 ([src/core/safety.ts](src/core/safety.ts)), not left to the model. They are careful, not perfect: a model can misread a
 screen, so watch him with anything that matters.
 
+## Code signing policy
+
+The Mac download is signed and checked by Apple. The Windows downloads are not signed yet, so Windows warns before it runs
+them and Smart App Control blocks them. Who signs what, and how a release is made, is in
+[docs/code-signing.md](docs/code-signing.md).
+
 ## Questions
 
 **Is Asku Pilot a free alternative to ChatGPT Skydive?** Yes. Like Skydive, it sees your screen and works in your apps when you say or type what you
