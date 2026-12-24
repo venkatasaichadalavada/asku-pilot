@@ -9,6 +9,16 @@ This page says who may sign Asku Pilot and how a signed file is made.
   them. We are applying for free code signing for open source projects. This page will name the provider and the
   certificate when that is in place. Follow [issue 1](https://github.com/venkatasaichadalavada/asku-pilot/issues/1).
 
+## Until the Windows files are signed
+
+* A blue "Windows protected your PC" message: press **More info**, then **Run anyway**.
+* "Smart App Control blocked this app": Smart App Control only runs apps that are signed or that Microsoft already knows.
+  It can be turned off under Settings, Privacy & security, Windows Security, App & browser control, Smart App Control
+  settings. On most versions of Windows 11 it cannot be turned on again without resetting Windows, so decide with that
+  in mind.
+* Check the file first: `Get-FileHash .\\Asku-Pilot-Windows.exe -Algorithm SHA256` must give the line for that file in
+  `SHA256SUMS.txt` beside the release.
+
 ## How a release is made
 
 * Release files are built by GitHub Actions from this repository, from the tag of the release, with the workflow in

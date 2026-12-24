@@ -62,6 +62,20 @@ point at him.
 - **Windows:** open the file. Asku Pilot is not registered with Microsoft yet, so on the blue message press **More info**,
   then **Run anyway**. You only do this once.
 
+> **Heads-up for Windows.** Windows warns about apps it has not seen often and that carry no paid signature from their
+> maker. Asku Pilot is new, free and open source, and has no such signature yet. Nothing is wrong with the file.
+>
+> * **A blue "Windows protected your PC" message:** press **More info**, then **Run anyway**.
+> * **"Smart App Control blocked this app", with no button to run it:** Smart App Control is on. To use Asku Pilot, turn it
+>   off under Settings, Privacy & security, Windows Security, App & browser control, Smart App Control settings. Know this
+>   first: on most versions of Windows 11 it cannot be turned on again without resetting Windows, and it then stops
+>   checking other apps too. If you would rather keep it on, wait for the signed version.
+> * **Built it yourself and the helper is blocked:** the same applies. A file you build is unsigned unless you sign it.
+>
+> To be sure your download is ours, compare it with the checksum beside the release:
+> `Get-FileHash .\Asku-Pilot-Windows.exe -Algorithm SHA256` in PowerShell. More in
+> [docs/code-signing.md](docs/code-signing.md).
+
 Every download is built from the code you see here, and [its checksum](https://github.com/venkatasaichadalavada/asku-pilot/releases/latest)
 is next to it. You can also [build it yourself](#build-from-source).
 
