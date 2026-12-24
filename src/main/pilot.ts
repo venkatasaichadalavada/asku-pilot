@@ -57,6 +57,7 @@ import { alsoInSystem, heardOffer, newPlanState, offerAfter, plans, type PlanHos
 import { reminderAsk } from '../core/reminders.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
+import { current, gear, pickQuality, qualityAsk, qualityLine, sizeName, type QualityWant } from '../core/quality.ts';
 import { winKeys } from '../core/keys.ts';
 import { NoteTaker } from './notes.ts';
 import { Sounds } from './sounds.ts';
@@ -865,6 +866,42 @@ export class Pilot {
     } catch { return false; }
   }
   /** "Connect my earphones", "turn off Wi-Fi", "sound through the speakers": the page in System Settings, and what a person would press there. */
+  /** The picture quality of the YouTube video in front, through the player's own gear menu. False hands the request on to the model. */
+  private async quality(words: string, want: QualityWant): Promise<boolean> {
+    const started = Date.now(), did: string[] = [], stopped = () => !!this.starting?.stopped, h = this.helper;
+    const look = () => h.call<Snapshot>('snapshot', { image: false, elements: true, limit: 900, excludePids: [process.pid] });
+    const press = (e: { id: number }) => h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true });
+    const end = (reply: string, ok = true) => { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: ok ? 'done' : 'failed', reply, steps: did.map((text) => ({ text, ms: 0 })), ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; };
+    const until = async <T>(find: (s: Snapshot) => T | null, ms = 2500): Promise<T | null> => { for (const end = Date.now() + ms; Date.now() < end && !stopped(); await sleep(140)) { const got = find(await look()); if (got) return got; } return null; };
+    let shot = await look(); if (!/youtube/i.test(shot.window) || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Opening the video’s settings' });
+    try {
+      let cog = gear(shot.elements);
+      // The player hides its buttons until the pointer is over the film.
+      if (!cog) { const film = shot.elements.find((e) => /video|player/i.test(e.role + ' ' + e.name) && e.rect[2] > 300 && e.rect[3] > 160); if (film) { await h.call('hover', { x: Math.round(film.rect[0] + film.rect[2] / 2), y: Math.round(film.rect[1] + film.rect[3] * 0.8) }).catch(() => {}); cog = await until((s) => gear(s.elements), 1500); } }
+      if (!cog) return false;
+      await press(cog); did.push('Opened the video’s settings');
+      let line = await until((s) => qualityLine(s.elements));
+      // A second press closes the menu when the first one had opened it late.
+      if (!line) { await press(cog); line = await until((s) => qualityLine(s.elements), 1800); }
+      if (!line) { await h.call('key', { keys: 'escape' }).catch(() => {}); return end('**I opened the video’s settings, but I don’t see Quality there.** This video may have only one quality.', false); }
+      const now = current(line); this.set({ status: 'Choosing the quality' }); await press(line); did.push('Opened Quality');
+      const list = await until((s) => { const r = pickQuality(s.elements, want, now); return 'problem' in r && r.problem === 'none' ? null : { r }; }, 2500);
+      if (!list) { await h.call('key', { keys: 'escape' }).catch(() => {}); return end('**I opened Quality, but I can’t read its list.** Please pick one there.', false); }
+      const r = list.r;
+      if ('problem' in r) {
+        await h.call('key', { keys: 'escape' }).catch(() => {}); const has = r.sizes.map(sizeName).join(', ');
+        if (r.problem === 'top') return end(`**It is already at ${sizeName(now!)}, the best this video has.**`);
+        if (r.problem === 'bottom') return end(`**It is already at ${sizeName(now!)}, the lowest this video has.**`);
+        return end(`**This video doesn’t have ${typeof want === 'number' ? sizeName(want) : 'that'}.** It has ${has}.`, false);
+      }
+      if (stopped()) return true;
+      await press(r.press); did.push(`Chose ${sizeName(r.size)}`); await sleep(500);
+      // The menu closes by itself when the choice took. Still open means it did not.
+      shot = await look(); if (qualityLine(shot.elements) || shot.elements.some((e) => /^\d{3,4}p\b/.test(e.name) && /menu|radio/i.test(e.role))) await h.call('key', { keys: 'escape' }).catch(() => {});
+      return end(`**The video is now set to ${sizeName(r.size)}.**${now && r.size ? ` It was ${sizeName(now)}.` : ''}`);
+    } catch { return false; } finally { if (this.state.mode === 'work' && !this.agent.running) this.set({ status: '' }); }
+  }
   private async devices(words: string, a: DeviceAsk): Promise<boolean> {
     if (!isMac) return this.devicesOnWindows(words, a);
     const started = Date.now(), did: string[] = [], stopped = () => !!this.starting?.stopped, h = this.helper;
@@ -1675,6 +1712,7 @@ export class Pilot {
         this.store.record({ id: randomUUID(), at: started, task: words, outcome: r.left ? 'failed' : 'done', reply, steps: [{ text: step, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply);
       }
     }
+    const sharper = seen || findRoute(this.store.settings.routes, words) ? null : qualityAsk(words); if (sharper !== null && await this.quality(words, sharper)) return;
     const device = seen || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
     if (device && await this.devices(words, device)) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });

@@ -192,7 +192,7 @@ function one(raw: string, k: Known): Quick[] | null {
     if (/^(?:file manager|file explorer|files|explorer|my files)$/.test(what)) return [{ do: 'folder', name: 'documents' }];
     if (pages[what]) return [{ do: 'url', url: pages[what], name: what }];
     if (sites[what]) return [{ do: 'url', url: sites[what], name: titled(what) }];
-    if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|ai|app|co|dev|edu|gov|uk|me|tv|so)(\/\S*)?$/.test(what)) return [{ do: 'url', url: `https://${what}`, name: what }];
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|org|net|in|io|ai|app|co|dev|edu|gov|uk|me|tv|so)(\/\S*)?$/.test(what)) { const at = said.toLowerCase().lastIndexOf(what), kept = at >= 0 ? said.slice(at, at + what.length) : what, slash = kept.indexOf('/'), address = slash < 0 ? what : what.slice(0, slash) + kept.slice(slash); return [{ do: 'url', url: `https://${address}`, name: address }]; }
     if (/^take me to\b/.test(s) && /^(?:nearest .*|.*\b(?:airport|(?:train|railway|bus|metro|petrol|gas) station|hospital|mall|downtown|city cent(?:er|re)|beach))$/.test(what)) return [{ do: 'url', url: `https://www.google.com/maps/dir/?api=1&destination=${q(at(1))}`, name: 'Maps' }];
     const begun = /^(?:open|launch)\b/.test(s) ? appBegun(what, k.apps) : null; if (begun) return [{ do: 'app', name: begun }];
     // One letter wrong in a long name, "calender", "calculater", "youtub": the only app or site that close.

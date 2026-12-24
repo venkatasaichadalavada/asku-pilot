@@ -23,6 +23,8 @@ version.
   "add lunch with Ravi tomorrow at 1", "move my 3 o'clock to 4".
 - **Displays.** "Extend my display", "mirror my screen", "make the external monitor the main display", "turn on night shift".
 - **Smart home commands.** "Turn off my lights" runs your Apple Shortcut, a saved web address, or a route you recorded.
+- **Video quality by asking.** "Increase the video quality", "play it in 1080p", "set the quality to auto" on YouTube, at
+  once and without a model.
 - **A file to your phone** (Mac). "AirDrop this to my iPhone."
 
 ### Fixed
