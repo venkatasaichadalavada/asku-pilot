@@ -550,10 +550,12 @@ export class Agent {
 
   /** How often he looks while a person does a check that they are human, and for how long (src/core/human.ts). */
   checkWait = { every: 2000, limit: 180_000 };
+  /** True while he waits for the person to do such a check. Their mouse and keys are wanted then, and no sign to pause. */
+  waiting = false;
   /** Says that the check is theirs and waits, touching nothing. The fresh screen once it is gone, null when it is still there. */
   private async personDoes(shot: Snapshot, rules: Rules, signal: AbortSignal): Promise<Snapshot | null> {
-    this.person.status(handOver);
-    const r = await waitForPerson(shot, { ...this.checkWait, look: () => this.peek(rules), sleep: (ms) => sleep(ms, signal), stopped: () => signal.aborted });
+    this.person.status(handOver); this.waiting = true;
+    const r = await waitForPerson(shot, { ...this.checkWait, look: () => this.peek(rules), sleep: (ms) => sleep(ms, signal), stopped: () => signal.aborted }).finally(() => { this.waiting = false; });
     signal.throwIfAborted(); if (r.how !== 'done') return null;
     this.person.status('Carrying on'); return this.sight(rules);
   }

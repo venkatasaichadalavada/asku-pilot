@@ -79,6 +79,8 @@ test('he waits, looks every two seconds and touches nothing', async () => {
   assert.equal(r.how, 'done'); assert.equal(k, 6);
   // Stop is stop.
   c = clock(); k = 0; r = await waitForPerson(wall, { now: c.now, sleep: c.sleep, stopped: () => ++k > 3, look: async () => wall }); assert.equal(r.how, 'stopped'); assert.equal(c.at(), 8000);
+  // Something else of theirs, such as a sign-in, is waited for the same way.
+  c = clock(); k = 0; r = await waitForPerson(wall, { now: c.now, sleep: c.sleep, showing: () => ++k < 4, look: async () => clear }); assert.equal(r.how, 'done'); assert.equal(c.at(), 10_000);
   // A box ticked by the person is done too.
   c = clock(); const form = pages[17]![1], ticked = pages[24]![1]; k = 0; r = await waitForPerson(form, { now: c.now, sleep: c.sleep, look: async () => (++k < 3 ? form : ticked) }); assert.equal(r.how, 'done');
 });

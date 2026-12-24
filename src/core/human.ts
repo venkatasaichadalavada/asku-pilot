@@ -68,6 +68,7 @@ export interface Waiting {
   /** One look at the screen, touching nothing. Null when it could not be had. */ look: () => Promise<Seen | null>;
   /** Milliseconds between looks, and how long in all. */ every?: number; limit?: number;
   sleep?: (ms: number) => Promise<void>; now?: () => number; stopped?: () => boolean;
+  /** What stands in the way. The check, unless something else of theirs is waited for, such as a sign-in. */ showing?: (shot: Seen) => boolean;
 }
 /**
  * Waits while the person does the check: a look every two seconds, for up to three minutes, and nothing is touched.
@@ -81,7 +82,7 @@ export async function waitForPerson(first: Seen, w: Waiting): Promise<{ how: 'do
     const shot = await w.look().catch(() => null);
     // Another app in front says nothing about the page. It counts once the browser is back.
     if (!shot || first.pid !== undefined && shot.pid !== undefined && shot.pid !== first.pid || !shot.elements.length) { clear = 0; continue; }
-    if (checkShowing(shot)) { clear = 0; continue; }
+    if (w.showing ? w.showing(shot) : checkShowing(shot)) { clear = 0; continue; }
     // A page between two others can be empty for a moment, so one clear look is not enough.
     if (++clear >= 2) return { how: 'done', shot };
   }
