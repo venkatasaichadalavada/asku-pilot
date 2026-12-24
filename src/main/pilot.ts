@@ -21,7 +21,7 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, asks, chatter, hearName, inCall, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, asks, chatter, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -399,7 +399,7 @@ export class Pilot {
     if (all.trim().split(/\s+/).length < 4 || this.busy || this.camera.open || !asks(all)) return;
     if (!this.readied) { this.readied = true; const who = this.pick(all); if (who.provider === 'local' && this.engine.awake(who.model)) this.warm(who); }
     this.early = setTimeout(() => {
-      this.early = null; if (this.busy || !this.state.listening || chatter(all, Date.now() - this.answeredAt)) return;
+      this.early = null; if (this.busy || !this.state.listening || chatter(all, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply), !!this.seen && inCall(this.seen.it.app, this.seen.it.window))) return;
       const who = this.pick(all), s = this.store.settings;
       if (who.provider === 'local') this.warm(who, all); else greet({ ...who, key: '', base: who.provider === 'custom' ? s.customBase : undefined });
     }, 350);
@@ -413,11 +413,12 @@ export class Pilot {
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
-    if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !/\basku\b/i.test(said) && !cameraWords(said, this.camera) && !seenProduct(said)) return;
+    if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !byName(said) && !cameraWords(said, this.camera) && !seenProduct(said)) return;
     if (onlySwearing(said)) return;
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
-    if (!waiting && !busy && !this.teach && !teachAsk(said) && !routeSaid(this.store.settings.routes, said, this.lastRoute) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply), !!this.seen && inCall(this.seen.it.app, this.seen.it.window))) { void this.inFront().catch(() => {}); return; }
+    const call = !!this.seen && inCall(this.seen.it.app, this.seen.it.window), clear = hearRoute(hearName(said), this.store.settings.routes.map((r) => r.name)), mine = !call || byName(said);
+    if (!waiting && !busy && !this.teach && !(mine && teachAsk(clear)) && !(mine && routeSaid(this.store.settings.routes, clear, this.lastRoute)) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply), !!this.seen && inCall(this.seen.it.app, this.seen.it.window))) { void this.inFront().catch(() => {}); return; }
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
     if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
       const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;
