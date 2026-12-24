@@ -50,8 +50,10 @@ final class Scribe: @unchecked Sendable {
     /// The piece in use gets no more sound and may still finish its words. The next one starts at once.
     private func cut(replay: Bool) {
         guard running else { return }
-        if let p = piece { p.ending = Date(); p.request?.endAudio(); if p.words.isEmpty { close(p, cancel: true) } else { leaving.append(p) } }
+        // The new piece is in place before the old one is told that no more sound comes, so nothing lands in between.
+        let old = piece
         open(replay: replay)
+        if let p = old { p.ending = Date(); p.request?.endAudio(); if p.words.isEmpty { close(p, cancel: true) } else { leaving.append(p) } }
     }
     private func stamp() -> Double { let now = (Date().timeIntervalSince1970 * 1000).rounded(); lastAt = max(now, lastAt + 1); return lastAt }
     private func open(replay: Bool) {
@@ -103,6 +105,7 @@ final class Scribe: @unchecked Sendable {
 final class Played: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "asku.notes.sound"), hear: (AVAudioPCMBuffer) -> Void, ended: (Bool) -> Void
     private var stream: SCStream?
+    private let lock = NSLock()
     init(hear: @escaping (AVAudioPCMBuffer) -> Void, ended: @escaping (Bool) -> Void) { self.hear = hear; self.ended = ended }
 
     func start(own: pid_t) async throws {
@@ -118,16 +121,16 @@ final class Played: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Senda
         try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)   // without it the system complains about every frame
         try await s.startCapture()
-        queue.sync { stream = s }
+        lock.withLock { stream = s }
     }
-    func stop() { let s: SCStream? = queue.sync { let s = stream; stream = nil; return s }; if let s { Task.detached { try? await s.stopCapture() } } }
+    func stop() { lock.lock(); let s = stream; stream = nil; lock.unlock(); if let s { Task.detached { try? await s.stopCapture() } } }
 
     func stream(_ s: SCStream, didOutputSampleBuffer b: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, b.isValid, let pcm = Played.pcm(b) else { return }
         hear(pcm)
     }
     func stream(_ s: SCStream, didStopWithError error: Error) {
-        let mine: Bool = queue.sync { let m = stream === s; if m { stream = nil }; return m }
+        lock.lock(); let mine = stream === s; if mine { stream = nil }; lock.unlock()
         if mine { ended((error as NSError).code == SCStreamError.Code.userStopped.rawValue) }
     }
     /// A copy that outlives the sample buffer, in the plain shape speech recognition takes.
