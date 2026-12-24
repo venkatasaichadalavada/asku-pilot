@@ -960,7 +960,8 @@ export class Pilot {
       const ms = Date.now() - started, cost = costOf(who.model, input, output), reply = bought ?? (w.by === 'fit' ? `**Opened “${title}” on ${name}**, ${top.offer.shown}.` : `**Opened “${title}” on ${name}.** Of the ${list.length} I compared, it has ${top.why}.`);
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Compared ${list.length} and opened “${title}”`, ms }], ms, model: input ? who.model : 'no model needed', input, output, cost }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost, canSave: false });
-      setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
+      // A page that was only opened leaves by itself. What happened to their cart stays until they have read it.
+      if (!bought) setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
       return true;
     } catch { return false; }
   }
