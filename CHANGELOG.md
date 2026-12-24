@@ -7,6 +7,8 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### New
 
+- **Usage**, a new page in Settings: roughly what your API key has cost today, in the last 7 days and this month, by model,
+  with the last 14 days as bars. They are estimates from list prices. Only numbers are kept, on your computer.
 - **Your algorithm**, a new page in Settings. It shows what Asku has learned about you: what you use most, what you ask him
   to do, what he knows about you and the names he learned. It is kept only on your computer, and one button clears it.
 - **Auto mode**, a switch in Settings, Safety. With it on Asku does not stop to ask. What he sends is shown for 2 seconds

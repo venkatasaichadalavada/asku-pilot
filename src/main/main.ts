@@ -243,7 +243,7 @@ function start(): void {
     }
     return p;
   }
-  handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), chip: (cpus()[0]?.model ?? '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/g, '').replace(/\s+/g, ' ').trim(), hasKey: store.hasKey(), log: store.log }));
+  handle('home:info', (): HomeInfo => ({ platform: isMac ? 'mac' : 'win', version: app.getVersion(), settings: store.settings, shortcut, memoryGB: Math.round(totalmem() / 2 ** 30), chip: (cpus()[0]?.model ?? '').replace(/\(R\)|\(TM\)|CPU|Processor|@.*$/g, '').replace(/\s+/g, ' ').trim(), hasKey: store.hasKey(), log: store.log, usage: store.usage }));
   handle('settings:set', (c: Partial<Settings>) => { change(c); return store.settings; });
   handle('key:check', async (p: ProviderId, key: string, base?: string) => { const models = await listModels(connection(p, String(key).trim(), base)); return { models }; });
   handle('key:set', (p: ProviderId, key: string) => { store.setKey(p, String(key).trim()); return store.hasKey(); });
@@ -276,6 +276,7 @@ function start(): void {
     return { ms: Date.now() - t, works: r.calls.some((c) => c.name === 'act') };
   });
   handle('log:clear', () => { store.clearLog(); });
+  handle('usage:clear', () => { store.clearUsage(); });
   handle('route:save', (name: string) => { const t = pilot.lastTask(); change({ routes: [...store.settings.routes, { id: randomUUID(), name: String(name).trim().slice(0, 60) || 'My route', ...t }] }); pilot.set({ canSave: false }); return store.settings.routes; });
   handle('auto:add', (a: { task: string; time: string; days: number[] }) => {
     const task = String(a.task ?? '').trim().slice(0, 1000), days = (a.days ?? []).map(Number).filter((d) => d >= 0 && d <= 6);

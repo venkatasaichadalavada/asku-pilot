@@ -95,5 +95,5 @@ export const restingBar: BarState = {
 };
 
 export interface HomeInfo {
-  platform: 'mac' | 'win'; version: string; settings: Settings; shortcut: string; memoryGB: number; chip: string; hasKey: Record<string, boolean>; log: LogEntry[];
+  platform: 'mac' | 'win'; version: string; settings: Settings; shortcut: string; memoryGB: number; chip: string; hasKey: Record<string, boolean>; log: LogEntry[]; usage?: import('./usage.ts').Usage;
 }
