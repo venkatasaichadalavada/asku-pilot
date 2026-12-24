@@ -11,13 +11,13 @@ import { promptAsk } from '../../src/core/prompts.ts';
 // what a recognizer makes of names. Each one is done at once, without a model. The second half is what must never be.
 const apps = ['Brave Browser', 'Safari', 'Google Chrome', 'Notes', 'System Settings', 'Finder', 'Calculator', 'WhatsApp', 'Spotify', 'Maps', 'Calendar', 'Photoshop', 'Visual Studio Code', 'Mail', 'Music', 'Claude', 'ChatGPT'];
 const now = new Date(2026, 11, 24, 10, 30);
-const mac: Known = { mac: true, apps, now }, brave: Known = { ...mac, app: 'Brave Browser', site: null }, tube: Known = { ...brave, site: 'youtube' }, win: Known = { mac: false, apps, app: 'Google Chrome', site: null, now };
+const mac: Known = { mac: true, apps, now }, brave: Known = { ...mac, app: 'Brave Browser', site: null }, tube: Known = { ...brave, site: 'youtube' }, amazon: Known = { ...brave, site: 'amazon' }, win: Known = { mac: false, apps, app: 'Google Chrome', site: null, now };
 /** What is done, shortly: keys, apps by name, addresses without their front, a row of the same key as "key x3". Clock times are "T" and the day in another city "D", so the test is the same everywhere. */
 const short = (t: string, k: Known): string | null => {
   const out: string[] = [];
   for (const q of instant(t, k) ?? []) {
     const s = q.do === 'keys' ? q.keys : q.do === 'app' ? q.name : q.do === 'type' ? `"${q.text}"` : q.do === 'scroll' ? `scroll ${q.dy}` : q.do === 'url' ? q.url.replace('https://www.google.com/maps/', 'maps:').replace('https://www.google.com/search?q=', 'web:').replace('https://www.youtube.com/results?search_query=', 'tube:').replace(/^https:\/\/(www\.)?/, '')
-      : q.do === 'say' ? `say ${q.text.replace(/\*\*/g, '').replace(/\d{1,2}:\d\d [AP]M/g, 'T').replace(/, \w+day\.$/, ', D.')}` : q.do === 'folder' ? `folder ${q.name}` : q.do === 'quit' ? `quit ${q.name}` : q.do === 'window' ? `window ${q.how}${q.app ? ` ${q.app}` : ''}` : q.do;
+      : q.do === 'say' ? `say ${q.text.replace(/\*\*/g, '').replace(/\d{1,2}:\d\d [AP]M/g, 'T').replace(/, \w+day\.$/, ', D.').replace(/^It’s \w+day, \w+ \d{1,2} in /, 'It’s DATE in ')}` : q.do === 'folder' ? `folder ${q.name}` : q.do === 'quit' ? `quit ${q.name}` : q.do === 'window' ? `window ${q.how}${q.app ? ` ${q.app}` : ''}` : q.do;
     const last = out.at(-1), n = last?.split(' x'); if (n && n[0] === s) out[out.length - 1] = `${s} x${Number(n[1] ?? 1) + 1}`; else out.push(s);
   }
   return out.length ? out.join(' > ') : null;
@@ -114,8 +114,8 @@ test('scrolling and the page', () => {
   all(brave, [
     ["scroll down", "scroll 12"], ["scroll up", "scroll -12"], ["scroll down a bit", "scroll 5"], ["scroll down a little bit", "scroll 5"], ["can you scroll down", "scroll 12"], ["please scroll down a little", "scroll 5"],
     ["scroll down more", "scroll 12"], ["scroll down a lot", "scroll 30"], ["scroll a little", "scroll 5"], ["scroll", "scroll 12"], ["scroll down please", "scroll 12"], ["just scroll down", "scroll 12"],
-    ["scroll further down", "scroll 12"], ["go down", "scroll 12"], ["go up", "scroll -12"], ["go down a little", "scroll 5"], ["move down", "scroll 12"], ["page down", "scroll 12"], ["page up", "scroll -12"],
-    ["scroll to the top", "cmd+up"], ["scroll to the bottom", "cmd+down"], ["go to the top", "cmd+up"], ["go to the bottom of the page", "cmd+down"], ["scroll all the way up", "cmd+up"],
+    ["keep scrolling", "scroll 12"], ["scroll further down", "scroll 12"], ["go down", "scroll 12"], ["go up", "scroll -12"], ["go down a little", "scroll 5"], ["move down", "scroll 12"], ["page down", "scroll 12"],
+    ["page up", "scroll -12"], ["scroll to the top", "cmd+up"], ["scroll to the bottom", "cmd+down"], ["go to the top", "cmd+up"], ["go to the bottom of the page", "cmd+down"], ["scroll all the way up", "cmd+up"],
     ["scroll all the way to the bottom", "cmd+down"], ["scroll down slowly", "scroll 5"], ["scroll down like a little bit", "scroll 5"], ["scroll down kind of a lot", "scroll 30"], ["scroll up a little bit please", "scroll -5"],
     ["can you scroll up for me", "scroll -12"], ["do one thing, scroll down", "scroll 12"], ["kindly scroll down", "scroll 12"], ["scroll down only", "scroll 12"], ["scroll back up", "scroll -12"], ["go back up", "scroll -12"],
     ["scroll back to the top", "cmd+up"], ["scroll down the page", "scroll 12"], ["scroll the page down", "scroll 12"], ["scroll the page up a bit", "scroll -5"], ["scroll down two times", "scroll 24"],
@@ -332,6 +332,73 @@ test('the same on Windows', () => {
     ["select all", "ctrl+a"], ["copy that", "ctrl+c"], ["paste it", "ctrl+v"], ["undo", "ctrl+z"],
   ]);
 });
+test('forward and back, said in more ways', () => {
+  all(tube, [
+    ["Can you forward a little bit", "l"], ["can you forward it a bit more", "l"], ["forward some more", "l"], ["forward more", "l"], ["a little forward", "l"], ["a bit back", "j"], ["little bit back", "j"],
+    ["go back a few seconds", "j"], ["rewind a few seconds", "j"], ["can you rewind it a little", "j"], ["take it back a little bit", "j"], ["take it back a few seconds", "j"], ["move ahead a little", "l"],
+    ["skip a little bit", "l"], ["skip forward a little", "l"], ["skip back 10 seconds", "j"], ["skip back a bit", "j"], ["jump back ten seconds", "j"], ["go forward ten seconds please", "l"],
+    ["forward the video by like 30 seconds", "l x3"], ["forward by about 20 seconds", "l x2"], ["rewind by around 30 seconds", "j x3"], ["forward it by 1 minute", "l x6"], ["go ahead by 30 seconds", "l x3"],
+    ["go 10 seconds back", "j"], ["go 30 seconds forward", "l x3"], ["go 10 seconds ahead", "l"], ["can you go 10 seconds back please", "j"], ["move 20 seconds back", "j x2"], ["wind it back 10 seconds", "j"],
+    ["rewind like 10 seconds or so", "j"], ["forward 10 seconds or so", "l"], ["forward ten more seconds", "l"], ["go back ten more seconds", "j"], ["forward another 10 seconds", "l"], ["again forward 10 seconds", "l"],
+    ["forward 10 seconds again", "l"], ["rewind again", "j"], ["once more forward 10 seconds", "l"], ["10 seconds ahead", "l"], ["ten seconds forward please", "l"], ["thirty seconds back", "j x3"], ["forward 20", "l x2"],
+    ["forward the song 10 seconds", "l"], ["rewind the song a bit", "j"], ["forward this by 10 seconds", "l"], ["just go back a little bit in the video", "j"], ["go back a little in the video", "j"],
+    ["move the video forward by 10 seconds", "l"], ["move the video back 10 seconds", "j"], ["can you move the video a little forward", "l"], ["could you take the video back by 10 seconds", "j"],
+  ]);
+});
+test('more questions with one answer', () => {
+  all(mac, [
+    ["what's the time in hyderabad india", "say It’s T in Hyderabad, D."], ["what's the time in India", "say It’s T in India, D."], ["time in the UK", "say It’s T in the UK, D."],
+    ["what time is it in the UK right now", "say It’s T in the UK, D."], ["what's the time in california", "say It’s T in California, D."], ["time in new york city", "say It’s T in New York City, D."],
+    ["what's the time in bangalore now", "say It’s T in Bangalore, D."], ["time at london", "say It’s T in London, D."], ["london time now", "say It’s T in London, D."], ["what is the india time now", "say It’s T in India, D."],
+    ["what's the time in IST", "say It’s T in IST, D."], ["what time is it in eastern time", "say It’s T in Eastern time, D."], ["what time in london", "say It’s T in London, D."],
+    ["whats time in london", "say It’s T in London, D."], ["time in london?", "say It’s T in London, D."], ["current time in hyderabad please", "say It’s T in Hyderabad, D."],
+    ["right now what is the time in hyderabad", "say It’s T in Hyderabad, D."], ["what's the time right now in hyderabad asku", "say It’s T in Hyderabad, D."], ["so what's the time in hyderabad", "say It’s T in Hyderabad, D."],
+    ["and what's the time in london", "say It’s T in London, D."], ["ok what time is it in tokyo", "say It’s T in Tokyo, D."], ["what's the date in india", "say It’s DATE in India."],
+    ["what day is it in india", "say It’s DATE in India."], ["what is today", "say It’s Thursday, December 24, 2026."], ["today is what day", "say It’s Thursday, December 24, 2026."],
+    ["which date is today", "say It’s Thursday, December 24, 2026."], ["what's today's day", "say It’s Thursday, December 24, 2026."], ["day today", "say It’s Thursday, December 24, 2026."],
+    ["date today", "say It’s Thursday, December 24, 2026."], ["today's date", "say It’s Thursday, December 24, 2026."], ["what is the date and time", "say It’s T on Thursday, December 24, 2026."],
+    ["what is the time and date", "say It’s T on Thursday, December 24, 2026."], ["what's the day and date today", "say It’s Thursday, December 24, 2026."], ["what month is it", "say It’s December 2026."],
+    ["what year is it", "say It’s 2026."], ["which month is this", "say It’s December 2026."], ["what is 15 percent of 200 please", "say 15 percent of 200 = 30"], ["what's 20 percent of 80", "say 20 percent of 80 = 16"],
+    ["how much is 15% of 200", "say 15% of 200 = 30"], ["15 percent of 200 is how much", "say 15 percent of 200 = 30"], ["what will be 18 percent of 4500", "say 18 percent of 4500 = 810"],
+    ["how much is 18% gst on 4500", "say 18% of 4,500 is 810. Together that is 5,310."], ["what is 4500 plus 18 percent", "say 5,310"], ["4500 plus 18% gst", "say 5,310"], ["48 times 17 is", "say 48 times 17 = 816"],
+    ["48 times 17 equals what", "say 48 times 17 = 816"], ["what is 48 multiplied by 17", "say 48 multiplied by 17 = 816"], ["multiply 48 and 17", "say 816"], ["48 into 17 please", "say 48 into 17 = 816"],
+    ["how much is 100 minus 37", "say 100 minus 37 = 63"], ["what's 9 squared", "say 81"], ["what is the cube root of 27", "say 3"], ["5 plus 5 plus 5", "say 5 plus 5 plus 5 = 15"],
+    ["what's 1000 divided by 8", "say 1000 divided by 8 = 125"], ["divide 1000 by 8", "say 125"], ["can you add 45 and 55", "say 100"], ["sum of 45 and 55", "say 100"], ["what is the sum of 45 and 55", "say 100"],
+    ["difference between 100 and 37", "say 63"], ["product of 12 and 12", "say 144"], ["average of 10 and 20", "say 15"], ["split 3000 between 3 people", "say 1,000 each, for 3 people."],
+    ["split 3000 rupees among 3 friends equally", "say 1,000 each, for 3 people."], ["divide 3000 equally among 3 people", "say 1,000 each, for 3 people."], ["split the bill of 3000 three ways", "say 1,000 each, for 3 people."],
+    ["split 2400 by four people", "say 600 each, for 4 people."], ["how many days until new year's eve", "say 7 days until Thursday, December 31, 2026."], ["days until christmas", "say 1 day until Friday, December 25, 2026."],
+    ["how long until christmas", "say 1 day until Friday, December 25, 2026."], ["how many weeks until march 5", "say 10 weeks and 1 day until Friday, March 5, 2027."],
+    ["when is christmas", "say Friday, December 25, 2026, in 1 day."], ["what day is new year", "say January 1, 2027 is a Friday."], ["what day was january 1", "say January 1, 2027 is a Friday."],
+    ["is this year a leap year", "say No, 2026 is not a leap year."], ["is 2026 a leap year", "say No, 2026 is not a leap year."],
+  ]);
+});
+test('home, and scrolling on from there', () => {
+  all(tube, [
+    ["go to home", "youtube.com"], ["go home", "youtube.com"], ["go to the home page", "youtube.com"], ["go to youtube home", "youtube.com"], ["Can you go to home", "youtube.com"], ["go back to home", "youtube.com"],
+    ["go back home", "youtube.com"], ["take me home", "youtube.com"], ["take me to the home page", "youtube.com"], ["go to the homepage", "youtube.com"], ["go to youtube home page", "youtube.com"],
+    ["go to the home screen", "youtube.com"], ["open the home page", "youtube.com"], ["go to the main page", "youtube.com"], ["kindly go to home", "youtube.com"], ["do one thing, go to home", "youtube.com"],
+    ["go to home please", "youtube.com"], ["just go home", "youtube.com"], ["go to home and scroll", "youtube.com > scroll 12"], ["go home and scroll, I'll select the video", "youtube.com > scroll 12"],
+    ["go to home and scroll, I will select the video", "youtube.com > scroll 12"], ["go to home and scroll down a bit", "youtube.com > scroll 5"], ["go home then scroll", "youtube.com > scroll 12"],
+    ["go to home and keep scrolling", "youtube.com > scroll 12"], ["scroll a bit more", "scroll 5"], ["keep scrolling", "scroll 12"], ["scroll a little", "scroll 5"], ["scroll some more", "scroll 12"], ["scroll more", "scroll 12"],
+    ["scroll a little more", "scroll 5"], ["keep scrolling down", "scroll 12"], ["continue scrolling", "scroll 12"], ["scroll down a bit more", "scroll 5"], ["scroll further", "scroll 12"],
+    ["scroll down, I'll pick one", "scroll 12"],
+  ]);
+});
+test('home on another site', () => {
+  all(amazon, [
+    ["go to home", "amazon.com"], ["go home", "amazon.com"], ["go to the home page", "amazon.com"], ["go to amazon home", "amazon.com"], ["go home and scroll", "amazon.com > scroll 12"],
+  ]);
+});
+test('home with no site known is only done when the site is named', () => {
+  all(brave, [
+    ["go to youtube home", "youtube.com"],
+  ]);
+});
+test('home outside a browser', () => {
+  all(mac, [
+    ["go to youtube home page", "youtube.com"], ["open the home page of youtube", "youtube.com"],
+  ]);
+});
 test('an exact time in a video', () => {
   const rows: [string, number][] = [
     ["go to 1:20", 80], ["skip to 90 seconds", 90], ["go to one minute twenty", 80], ["go to 2 minutes", 120], ["jump to the 2 minute mark", 120], ["can you go to 1:30", 90], ["please skip to 3 minutes", 180],
@@ -370,6 +437,23 @@ test('earphones, Wi-Fi and Bluetooth', () => {
     ["turn off my airpods", "disconnect airpods"], ["output to speakers", "output speakers"], ["switch audio output to mac speakers", "output mac speakers"], ["use the laptop speakers", "output laptop speakers"],
     ["play through laptop speakers", "output laptop speakers"], ["change audio to speakers", "output speakers"], ["set the output to my airpods", "output airpods"], ["I want the sound from my earphones", "output earphones"],
     ["audio from earphones", "output earphones"], ["switch to speakers", "output speakers"], ["switch to the speakers", "output speakers"], ["can you switch to my headphones", "output headphones"],
+    ["connect my earphones please", "connect earphones"], ["can you connect to my earphones", "connect earphones"], ["connect earphones to laptop", "connect earphones"], ["connect the earphones to my mac", "connect earphones"],
+    ["connect my bluetooth earphones", "connect earphones"], ["connect to my bluetooth headphones", "connect headphones"], ["hook up my airpods", "connect airpods"], ["pair with my airpods", "connect airpods"],
+    ["pair my airpods with this mac", "connect airpods"], ["link my airpods", "connect airpods"], ["connect airpods pro", "connect airpods pro"], ["connect my airpods pro", "connect airpods pro"],
+    ["connect my sony headphones", "connect sony headphones"], ["connect the jbl speaker", "connect jbl speaker"], ["connect to jbl", "connect jbl"], ["connect my beats", "connect beats"],
+    ["connect to the speaker", "connect speaker"], ["connect my mouse", "connect mouse"], ["connect my keyboard", "connect keyboard"], ["connect my magic trackpad", "connect magic trackpad"], ["connect the mouse", "connect mouse"],
+    ["connect bluetooth mouse", "connect mouse"], ["connect the bluetooth keyboard", "connect keyboard"], ["connect my controller", "connect controller"], ["connect my ps5 controller", "connect ps5 controller"],
+    ["disconnect the mouse", "disconnect mouse"], ["disconnect my keyboard", "disconnect keyboard"], ["disconnect bluetooth", "bluetooth off"], ["disconnect all bluetooth devices", "bluetooth off"],
+    ["turn the bluetooth off", "bluetooth off"], ["turn off the bluetooth", "bluetooth off"], ["bluetooth off please", "bluetooth off"], ["switch off bluetooth now", "bluetooth off"],
+    ["open bluetooth settings and connect", "connect"], ["open bluetooth and connect to the first device", "connect first"], ["open bluetooth and connect my earphones please", "connect earphones"],
+    ["open the bluetooth and connect earphones", "connect earphones"], ["go to bluetooth settings and connect my airpods", "connect airpods"], ["open bluetooth and pair my headphones", "connect headphones"],
+    ["let the audio come through my earphones", "output earphones"], ["make the sound come from the speakers", "output speakers"], ["get the sound on my earphones", "output earphones"], ["audio to earphones", "output earphones"],
+    ["move the audio to my airpods", "output airpods"], ["route audio to airpods", "output airpods"], ["change output to speakers", "output speakers"], ["change the audio output to speakers", "output speakers"],
+    ["set speakers as output", "output speakers"], ["set my airpods as the output", "output airpods"], ["make my airpods the output", "output airpods"], ["use speakers", "output speakers"], ["use the speakers", "output speakers"],
+    ["use my earphones for audio", "connect earphones"], ["use airpods for sound", "connect airpods"], ["play it on the speakers", "output speakers"], ["play this on my airpods", "output airpods"],
+    ["switch sound to laptop speakers", "output laptop speakers"], ["switch to laptop speakers", "output laptop speakers"], ["switch to mac speakers", "output mac speakers"], ["switch back to the speakers", "output speakers"],
+    ["turn on wifi please", "wifi on"], ["turn the wi-fi on", "wifi on"], ["switch on the wifi", "wifi on"], ["wifi on please", "wifi on"], ["turn on my wifi", "wifi on"], ["can you switch on wi fi", "wifi on"],
+    ["enable wi-fi", "wifi on"], ["enable the wifi", "wifi on"], ["turn off wifi for me", "wifi off"], ["stop wifi", "wifi off"], ["start bluetooth", "bluetooth on"],
   ];
   for (const [t, want] of rows) assert.equal(device(t), want, t);
 });
@@ -414,8 +498,9 @@ test('left to the model, because one quick guess could be wrong', () => {
   const rows: [Known, string][] = [
     [tube, "stop it"], [tube, "stop playing"], [tube, "start playing"], [tube, "stop"], [tube, "play at 2x"], [tube, "play at 2x speed"], [tube, "set speed to 1.5"], [tube, "play at double speed"], [tube, "normal speed"],
     [tube, "skip the ad"], [tube, "skip ad"], [tube, "skip to the end"], [mac, "open insta"], [brave, "minimize all windows"], [brave, "close it"], [brave, "close this"], [brave, "go to the last tab"], [brave, "close all tabs"],
-    [brave, "duplicate this tab"], [brave, "duplicate tab"], [brave, "pin this tab"], [brave, "tab next"], [brave, "keep scrolling"], [brave, "scroll halfway down"], [mac, "skip"], [mac, "play next"], [mac, "next"],
-    [mac, "previous"], [brave, "search for it"], [brave, "search"], [brave, "google it"], [brave, "youtube lofi music"],
+    [brave, "duplicate this tab"], [brave, "duplicate tab"], [brave, "pin this tab"], [brave, "tab next"], [brave, "scroll halfway down"], [mac, "skip"], [mac, "play next"], [mac, "next"], [mac, "previous"],
+    [brave, "search for it"], [brave, "search"], [brave, "google it"], [brave, "youtube lofi music"], [tube, "forward again"], [brave, "go to home"], [brave, "go home"], [brave, "go to the home page"], [brave, "open home"],
+    [brave, "show me home"], [brave, "go home and scroll"], [mac, "go to home"], [mac, "go home"], [mac, "open home"], [mac, "go to the home folder"], [mac, "take me home"],
   ];
   for (const [k, t] of rows) assert.equal(short(t, k), null, t);
 });
@@ -491,9 +576,23 @@ test('talk about these things, questions and longer work are never a quick comma
     "i want to eat healthy", "i want to have a meeting tomorrow", "i need food stamps information", "i feel like a burger commercial jingle", "let's get coffee sometime message to Sam",
     "can we get pizza delivered to the office on friday for 20 people", "order something from amazon", "order something nice for my mom", "i am hungry what should I cook", "i'm hungry for knowledge", "order status of my pizza",
     "eat pizza", "get directions for use of this medicine", "get me directions on how to apply", "find me the way to solve this", "tell me the way to fix this error", "i want the route planner app name",
-    "what is the route to success quote",
+    "what is the route to success quote", "do you know youtube shorts", "do you know google translate", "tell me about amazon orders", "do you know how to open youtube", "can you tell me how to take a screenshot",
+    "tell me how to turn on bluetooth", "do you know how to connect airpods to a mac", "tell me why the volume is low", "can you tell me what full screen mode does", "do you know what the mute button does",
+    "tell me which tab is playing music", "i want to know how to scroll faster", "let me know if you can open safari", "tell me if the wifi is on", "do you know if bluetooth is on",
+    "can you tell me whether my airpods are connected", "tell me what you can see on my screen", "tell me the news about my company in a summary email", "tell me the weather report for my presentation slide",
+    "do you know the weather forecast accuracy for last year", "tell me the directions for use on this bottle", "tell me the nearest thing to a miracle", "do you know the nearest star to the sun",
+    "i want to know the route cause analysis format", "tell me the square root of my problems joke", "do you know what 5 stars means on this site", "tell me what time works for you", "do you know what time the meeting is",
+    "can you tell me what day the package arrives", "tell me how many days i have worked this month", "tell me how many days until my birthday", "do you know how many days are left on my trial",
+    "tell me what percent of my battery is left", "tell me what is 20 percent of my salary", "do you know half of the people here", "tell me the time I should wake up", "tell me the date of my last backup",
+    "what would be the time taken to drive there", "what's the time limit in the exam in london colleges", "ask you something", "ask you a question about bluetooth", "ask you to write an email", "ask you what to do next",
+    "do one thing at a time advice", "one thing I want to ask is how to pause a download", "listen to this song and tell me its name", "kindly note that the meeting moved", "please note the time in the calendar",
+    "just in time compilation explained", "only time will tell meaning", "itself is a reflexive pronoun explain", "now you see me cast", "right now what should i focus on", "for me the best option is which",
+    "open youtube only when i say so", "forward 10 seconds worth of logs to Sam", "rewind 10 seconds of audio in audacity and cut it", "skip 10 seconds in the podcast app", "back 10 rows in the sheet", "forward 2 slides",
+    "go back 2 pages in the pdf", "go forward 3 tabs", "skip 5 songs", "move forward with plan b", "move back the meeting by 30 minutes", "push forward the deadline by a minute", "bring forward the meeting 30 minutes",
+    "take back what i said in the email", "put back the paragraph i deleted", "wind back the clock essay", "seek forward feedback from my manager", "a bit forward thinking ideas", "few seconds of fame joke",
+    "half a minute of silence for the speech", "a minute and a half long video ideas", "set brightness in the css to 50 percent", "max brightness phones list", "volume 80 liters to gallons", "sound 50 hz tone generator",
   ]) {
-    for (const [name, k] of [['mac', mac], ['brave', brave], ['tube', tube], ['win', win]] as const) assert.equal(short(t, k), null, `${name}: ${t}`);
+    for (const [name, k] of [['mac', mac], ['brave', brave], ['tube', tube], ['amazon', amazon], ['win', win]] as const) assert.equal(short(t, k), null, `${name}: ${t}`);
     assert.equal(deviceAsk(t), null, t); assert.equal(promptAsk(t), null, t); assert.equal(noticesAsk(t), false, t); assert.equal(at(t), null, t);
   }
 });

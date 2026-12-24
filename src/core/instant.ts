@@ -94,7 +94,10 @@ function talk(s: string, now: Date): string | null {
   if (/^(?:help me|help|i need (?:some |your )?help|what do you do|what (?:all )?can you do|what can i (?:ask|say)(?: you)?)(?: asku)?$/.test(s)) return '**Of course. Tell me what you want done.** I can open apps, search, fill forms, write emails, design a poster, or show you how something works.';
   if (/^(?:hear me|are you there|you there|are you listening|do you hear me)(?: asku)?$/.test(s)) return 'Yes, I hear you.';
   if (/^(?:what(?:s| is) the (?:current |exact |local )?time|what time (?:is it|it is|is it here)|(?:the )?(?:current |exact )?time|tell me the time|whats the time|(?:do you )?have the time|what is the time|time (?:is it|it is))(?: now| right now| please| here| exactly| currently| at the moment| today)*$/.test(s)) return `It’s ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
-  if (/^(?:(?:what|which)(?:s| is)? (?:the |todays )?(?:date|day)(?: is it| it is| is today| today is| is this| are we)?|what(?:s| is) today|(?:the |todays )(?:date|day)|todays date and day)(?: today| now| right now| please| here)*$/.test(s)) return `It’s ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.`;
+  if (/^(?:(?:what|which)(?:s| is)? (?:the |todays )?(?:date|day)(?: is it| it is| is today| today is| is this| are we)?|what(?:s| is) today|(?:the |todays )(?:date|day)|(?:date|day) today|today is (?:what|which) (?:date|day)|(?:the |todays )?(?:date and day|day and date)|what(?:s| is) (?:the |todays )?(?:date and day|day and date))(?: today| now| right now| please| here)*$/.test(s)) return `It’s ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.`;
+  if (/^(?:what(?:s| is) )?(?:the )?(?:(?:current |exact )?time and (?:the )?(?:date|day)|(?:date|day) and (?:the )?(?:current )?time)(?: today| now| right now| please)*$/.test(s)) return `It’s ${now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} on ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}.`;
+  const span = /^(?:what|which) (month|year) (?:is it|is this|is it now|are we in|is going on)(?: now| right now)?$|^what(?:s| is) the (?:current )?(month|year)(?: now| right now)?$/.exec(s);
+  if (span) return (span[1] ?? span[2]) === 'year' ? `It’s ${now.getFullYear()}.` : `It’s ${now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}.`;
   // "18% gst on 4500", "20% off 80", "15 percent tip on 64"
   const p = /^(?:calculate |what is |whats |add )?(\d+(?:\.\d+)?) ?(?:%|percent) (gst|tax|vat|tip|discount|off|interest)? ?(?:on|of|off|for|from)? ?(?:rs\.? ?|[$₹€£])?([\d,]+(?:\.\d+)?)$/.exec(s);
   if (p?.[2]) { const rate = Number(p[1]), base = Number(p[3]!.replace(/,/g, '')), part = base * rate / 100, less = /off|discount/.test(p[2]); return `${number(rate)}% of ${number(base)} is ${number(part)}. ${less ? 'You pay' : 'Together that is'} **${number(less ? base - part : base + part)}**.`; }
@@ -157,6 +160,11 @@ function one(raw: string, k: Known): Quick[] | null {
     if (to) return [{ do: 'url', url: to + qs(at(2)), name: titled(where) }];
   }
   if (pages[s]) return [{ do: 'url', url: pages[s], name: s }];
+  // "Go home", "go to the YouTube home page": the front page of the site in front. With no site known it could be a folder, so it is left alone.
+  if ((m = /^(?:(?:go|get|take me|head|move|navigate)(?: back)?(?: to)?|open|show|show me|back to) (?:the |my )?(?:(youtube|amazon|flipkart|ebay|walmart|wikipedia|reddit|linkedin|netflix|google) )?(?:home|home ?page|main page|front page|start page|home screen|home feed)(?: (?:of|on|in) (?:the |this )?(?:(youtube|amazon|flipkart|ebay|walmart|wikipedia|reddit|linkedin|netflix|google)|site|website|page))?$/.exec(s))) {
+    const named = m[1] ?? m[2], site = named ?? (k.site && k.site !== 'web' && k.site !== 'new tab' ? k.site : null), home = site && (site === 'amazon.in' ? 'https://www.amazon.in' : sites[site] ?? Object.keys(starts).find((u) => starts[u] === site));
+    if (home && (named || !/^(?:open|show)/.test(s) || /page|feed|screen/.test(s))) return [{ do: 'url', url: home, name: `${titled(site!)} home` }];
+  }
   if ((m = /^(?:google|search (?:the web|the internet|online|google)(?: for)?|look up)\s+(.+)$/.exec(s)) && !/^(for|in|on|from|at|to|and|it|that|them|him|her|my|this|here|maps|docs|drive|sheets|photos|calendar)\b/.test(m[1]!)) return [{ do: 'url', url: `https://www.google.com/search?q=${qs(at(1))}`, name: 'the web' }];
   if ((m = /^(?:search for|find) (.+)$/.exec(s)) && sites[m[1]!]) return [{ do: 'url', url: sites[m[1]!]!, name: titled(m[1]!) }];
   // On YouTube, "search for" means on YouTube.
@@ -219,13 +227,14 @@ function one(raw: string, k: Known): Quick[] | null {
   // Louder, quieter, brighter: a few taps each, more for "a lot".
   const level = /^(?:turn (?:up|down)|(?:increase|raise|decrease|lower|reduce)) (?:the |my )?(volume|sound|brightness)( a lot)?$|^(volume|sound|brightness) (?:up|down)( a lot)?$|^turn (?:the |my )?(volume|sound|brightness) (?:up|down)( a lot)?$|^(?:make it |a (?:bit|little) )?(?:louder|quieter|brighter|dimmer)$/.exec(s);
   if (level) { const light = /bright|dimm/.test(s), up = /\bup\b|increase|raise|louder|brighter/.test(s); if (!light || k.mac) return Array.from({ length: /a lot/.test(s) ? 6 : light ? 3 : 2 }, () => ({ do: 'keys', keys: light ? (up ? 'brightnessup' : 'brightnessdown') : up ? 'volumeup' : 'volumedown', say: light ? (up ? 'Brighter' : 'Dimmer') : up ? 'Louder' : 'Quieter' }) as const); }
-  if ((m = /^(?:what is|whats|what's|what|calculate|work out|compute|how much is|how much|solve|find)?\s*(.+?)(?: (?:equals?|is equal to|equal to|is|makes|comes to|gives)(?: what| how much| to what)?)?\??$/.exec(s))) { const v = sum(m[1]!) ?? sum(numerals(m[1]!)); if (v !== null) return [{ do: 'say', text: `${m[1]!.trim()} = ${v.toLocaleString('en-US', { maximumFractionDigits: 10 })}` }]; }
+  if ((m = /^(?:what is|whats|what's|what will be|what would be|what does|what|calculate|work out|compute|how much is|how much|solve|find)?\s*(.+?)(?: (?:equals?|is equal to|equal to|is|makes|comes to|gives)(?: what| how much| to what)?)?\??$/.exec(s))) { const v = sum(m[1]!) ?? sum(numerals(m[1]!)); if (v !== null) return [{ do: 'say', text: `${m[1]!.trim()} = ${v.toLocaleString('en-US', { maximumFractionDigits: 10 })}` }]; }
   return null;
 }
 
 /** All of what was asked as quick steps, or null when any part of it needs thought. No part is ever left out. */
 export function instant(words: string, k: Known): Quick[] | null {
-  let text = repaired(words).trim();
+  // "Go home and scroll, I'll select the video": the end only says who does the rest.
+  let text = repaired(words).trim().replace(/[,.;]? +(?:and |then |so |so that |because )?(?:i['’]?ll|i will|i can|i would|let me|i want to) (?:select|pick|choose|find|click|tap|open|take|see|look|do|tell|handle|decide)\b[^.!?]{0,60}[.!?]*$/i, (end, at: number) => (at > 3 ? '' : end)).trim();
   if (!text || text.length > 160 || /\n/.test(text)) return null;
   // "Avengers Endgame trailer you can search", "Best Buy on Brave": the thing first.
   const turned = /^(?!(?:how|what|which|where|who|why|when|is|are|if|that|this|it|places?|things?|sites?|apps?|ways?)\b)(.{3,80}?),? (?:you|u) can (search|search for|open|play|close)(?: (?:it|that|for it))?[.!]?$/i.exec(polite(text)); if (turned && !commands.test(turned[1]!)) return instant(`${/^search/i.test(turned[2]!) ? 'search for' : turned[2]} ${turned[1]}`, k);
@@ -243,7 +252,7 @@ export function instant(words: string, k: Known): Quick[] | null {
   const list = several(polite(text), k); if (list) return list;
   // The words around a request come off a little at a time: what people say first, then every filler, then how a question is put.
   const kind = polite(text), plain = bare(text), put = asked(plain);
-  const whole = one(text, k) ?? (kind && kind !== text ? one(kind, k) : null) ?? (plain && plain !== text && plain !== kind ? one(plain, k) : null) ?? (put && put !== plain ? one(put, k) : null); if (whole) return whole;
+  const whole = one(text, k) ?? (kind && kind !== text ? one(kind, k) : null) ?? (plain && plain !== text && plain !== kind ? one(plain, k) : null) ?? (put && put !== plain ? answered(one(put, k), put) : null); if (whole) return whole;
   const m = /^(.*?\S)(?:,? and then | then |,? and |, |[.;] )(.+)$/i.exec(text) ?? unsaid(text, k); if (!m) return null;
   const first = one(m[1]!, k); if (!first) return null;
   // "Open calculator and work out 48 times 17": the sum also goes into the app they asked for.
@@ -259,6 +268,8 @@ export function instant(words: string, k: Known): Quick[] | null {
   const next = rest[0]!, same = home && next.do === 'url' && /^https:/.test(next.url) && new URL(next.url).host === new URL((last as { url: string }).url).host && next.url !== (last as { url: string }).url;
   return [...(same ? first.slice(0, -1) : first), ...rest];
 }
+/** "Do you know …", "tell me …": only what answers a question, in words or with a page that shows it. "Do you know YouTube Shorts" opens nothing. */
+const answered = (q: Quick[] | null, put: string): Quick[] | null => (q && q.every((x) => x.do === 'say' || x.do === 'url' && !/^settings:/.test(x.url)) && !pages[put.toLowerCase()] ? q : null);
 /** How a request for something to be done begins. */
 const commands = /^(?:open|close|quit|exit|launch|start|go (?:to|back)|switch|search|google|look (?:for|up)|find|play|pause|put|make|turn|mute|unmute|set|volume|scroll|zoom|minimi[sz]e|maximi[sz]e|full ?screen|take a|show|new tab|refresh|undo|save|print|lock|youtube|move|snap)\b/i;
 /** "Open WhatsApp, Spotify and Notes": one verb for all of them. Every single name has to be known. */
