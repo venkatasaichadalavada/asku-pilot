@@ -58,6 +58,8 @@ interface Who { provider: ProviderId; model: string }
 const leaves = /(?:cmd|command|alt|option|win|ctrl|control|super)\+(?:tab|space|q|h|m|w|`|esc)$|^win\b|f4$/i;
 
 /** Joins the agent, the helper and the windows: what the person says goes in, what they see comes out. */
+/** A page of which only the browser's own bar is there yet. */
+const empty = (l: Snapshot): boolean => l.elements.length < 60 && l.elements.filter((e) => e.rect[1] > 170 && e.name.trim()).length < 4;
 export class Pilot {
   state: BarState = structuredClone(restingBar);
   private readonly agent: Agent;
@@ -798,12 +800,14 @@ export class Pilot {
       let list: Offer[] = [], had = -1, last: Snapshot | null = null, deep = 0, front = 0, twice = false; const on = new Map<string, number>(), key = (o: Offer) => `${o.title}|${o.price}`;
       const opened = Date.now(); let until = opened + 7000, seen = 0, nudged = 0;
       for (; Date.now() < until && !stopped(); await sleep(list.length ? 140 : 60)) {
-        const now = await look();
+        let now = await look();
+        // The title can be there a minute before the page is: some shops keep a browser they don't know waiting.
+        if (now && empty(now) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); continue; }
         if (!now) {
           // A shop that has never seen this browser may send it to its front page first. The second time the search opens.
           if (last || twice) continue; const at = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] });
           // Some shops keep a browser they don't know waiting on an empty page for most of a minute.
-          if (atStore(w.shop, w.store, at) && at.elements.length < 60 && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); front = 0; continue; }
+          if (atStore(w.shop, w.store, at) && empty(at) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); front = 0; continue; }
           if (!atStore(w.shop, w.store, at) || !/^(?:https?:\/\/)?[^/]+\/?$/.test(addressOf(at.elements)) || at.elements.length < 60) { front = 0; continue; }
           front ||= Date.now(); if (Date.now() - front > 1200) { twice = true; await this.openPage(w.url); until = Date.now() + 7000; } continue;
         }
@@ -1021,7 +1025,9 @@ export class Pilot {
     // Only on the page of this very product: they may have gone to another tab of the same shop. Further down its name is out of sight, but the title stays.
     this.set({ status: 'Putting it in the cart' }); let shot = await look(), page = '', late = false, put: ReturnType<typeof toAdd<Snapshot['elements'][number]>> = { sold: false };
     const read = () => { put = { sold: false }; if (!safe(shot)) return false; if (stands(o.title, [...onPage(shot.elements), { id: 0, role: '', name: shot.window, rect: [0, 0, 0, 0] }])) page = shot.window; if (!page || shot.window !== page) return false; put = toAdd(o.title, shot.elements, late); return true; };
-    let on = read(); for (const until = Date.now() + 9000; !put.add && !put.sold && Date.now() < until && !stopped();) {
+    let on = read(); const began = Date.now(); for (let until = began + 9000; !put.add && !put.sold && Date.now() < until && !stopped();) {
+      // A page that is still empty has shown nothing yet, so its time has not begun.
+      if (empty(shot) && safe(shot) && Date.now() - began < 75_000) { until = Date.now() + 9000; this.set({ status: `Waiting for ${name}` }); await sleep(300); shot = await look(); on = read(); continue; }
       if (on && Date.now() - until > -6500) { const r = shot.elements.find((e) => e.role === 'link' && e.rect[1] > 250)?.rect; if (r) await this.helper.call('scroll', { x: r[0] + r[2] / 2, y: r[1] + 10, dx: 0, dy: 8 }); }
       late = Date.now() - until > -6500; await sleep(late ? 250 : 90); shot = await look(); on = read();
     }

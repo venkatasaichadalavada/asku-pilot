@@ -89,6 +89,16 @@ export const claimsSent = (reply: string) => /^(?:(?:done|ok(?:ay)?)[,.!] )?(?:i
 /** "I do not have access to general knowledge", or a task asked back, to a question that only had to be answered. */
 export const dodges = (reply: string) => /\b(?:do not|don['’]t|cannot|can['’]t|no|unable to|not able to) (?:have |currently )*(?:access|provide|general knowledge|answer|see any)\b|\bgeneral knowledge\b|\bneed (?:more |some |additional |further )?(?:information|details|context|instructions?)\b|\b(?:tell me|let me know|please (?:specify|provide|tell)|what would you like|what do you want)\b.{0,50}\b(?:to do|do for you|me to|task|instructions?|help with|request)\b/i.test(reply);
 /** The words of a page, for a question about it. */
+/** A question that points at what is in front: "when was he born", "how much is this", "what does it say about refunds". */
+export const pointsAtPage = (task: string): boolean => /\b(?:he|she|him|his|her|hers|it|its|they|them|their|this|these|that|those|here|the (?:page|article|site|website|email|mail|document|letter|post|text|screen|video|product|item|list|table|form))\b/i.test(task.replace(/\b(?:what(?: time| day| date)? is it|how (?:hot|cold|warm|late|far|long) is it|is it (?:raining|snowing|going to))\b/gi, ' '));
+/** The page with the lines first that have the question's own words in them, so the answer is not past the end of what a small model reads. */
+export function pageFor(task: string, l: Look, max = 6000): string {
+  const stem = (w: string) => w.toLowerCase().replace(/(?:ing|ed|es|s)$/, ''), dull = /^(?:what|when|where|which|who|whose|how|does|did|was|were|is|are|the|this|that|they|their|have|has|had|from|with|about|page|tell|much|many|here|it|he|she|his|her|say|says)$/i;
+  const keys = [...new Set((task.match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !dull.test(w)).map(stem))].filter((w) => w.length > 2);
+  if (!keys.length) return pageText(l, max);
+  const hit = (t: string) => { const low = t.toLowerCase(); return keys.some((k) => low.includes(k)); }, first = l.elements.filter((e) => hit(`${e.name} ${e.value ?? ''}`));
+  return pageText({ ...l, elements: [...first, ...l.elements.filter((e) => !first.includes(e))] }, max);
+}
 export function pageText(l: Look, max = 6000): string { const out: string[] = []; let n = 0; for (const e of l.elements) { const t = [e.name, e.role.startsWith('text') || e.role === 'cell' ? e.value : ''].filter(Boolean).join(': ').trim(); if (!t || out.includes(t)) continue; if ((n += t.length + 1) > max) break; out.push(t); } return `${l.app}${l.window ? `, “${l.window}”` : ''}\n${out.join('\n')}`; }
 
 /**
