@@ -130,7 +130,7 @@ test('the examples in the brief are lessons, and so are shapes at their largest'
   assert.ok(textWidth('mmmm', 20) > textWidth('iiii', 20));
 });
 test('a drawing with nothing in it, and a board with no room', () => {
-  assert.deepEqual(place([], [0, 0, 800, 400], 1), { prims: [], targets: {}, blocks: [], marks: [], say: '' });
+  assert.deepEqual(place([], [0, 0, 800, 400], 1), { prims: [], targets: {}, blocks: [], marks: [], radii: [], say: '' });
   const tiny = place([{ shape: 'box', id: 'b', text: 'hello' }], [10, 10, 40, 20], 1, ['b', 'nothing']); assert.equal(tiny.marks.length, 1); for (const p of tiny.prims) assert.ok(inside(bounds(p), [10, 10, 40, 20], 1));
 });
 
@@ -146,7 +146,7 @@ test('the pen: what stays, what slides, what is drawn, and in which order', () =
   assert.equal(how('a.box'), 'keep'); assert.equal(how('a.v3'), 'keep'); assert.equal(how('a.p.lo'), 'slide'); assert.equal(how('a.p.mid'), 'slide'); assert.equal(how('a.p.hi'), 'keep'); assert.equal(move.gone.length, 0); assert.ok(move.markFor > 0);
   const mid = frame(all[2]!, all[3]!, move, 0.275).ink.find((i) => i.prim.key === 'a.p.mid')!.prim, was = all[2]!.prims.find((p) => p.key === 'a.p.mid')!, will = all[3]!.prims.find((p) => p.key === 'a.p.mid')!;
   assert.ok(mid.kind === 'arrow' && was.kind === 'arrow' && will.kind === 'arrow' && mid.x1 > was.x1 && mid.x1 < will.x1, 'half way there');
-  const m0 = frame(all[2]!, all[3]!, move, 0).marks[0]!.rect, m1 = frame(all[2]!, all[3]!, move, move.total).marks[0]!.rect; assert.deepEqual(m0, all[2]!.marks[0]); assert.deepEqual(m1, all[3]!.marks[0]);
+  const m0 = frame(all[2]!, all[3]!, move, 0).marks[0]!.rect, m1 = frame(all[2]!, all[3]!, move, move.total).marks[0]!.rect; assert.deepEqual(m0, all[2]!.marks[0]); assert.deepEqual(m1, all[3]!.marks[0]); assert.ok(lay(readyLesson('tree traversal')!, 1280, 720)[0]!.radii[0]! > 100, 'a round node gets a round mark');
   // The last step changes only the sentence.
   const last = plan(all[4]!, all[5]!); assert.ok(last.items.every((i) => i.how === 'keep')); assert.equal(last.markFor, 0); assert.ok(last.sayFor > 0 && last.total < 2.2);
   // A swap in bubble sort: the old numbers go, the new ones are written.

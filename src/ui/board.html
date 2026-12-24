@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>Asku Pilot board</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="board.css">
+</head>
+<body data-mode="light">
+<main id="board" hidden>
+<canvas id="paper" aria-live="polite"></canvas>
+<div id="top"><button data-do="save" title="Save as a GIF and pictures">Save</button><button data-do="close" title="Close (Esc)" aria-label="Close">Close</button></div>
+<div id="turn"><button data-do="back" title="Back (left arrow)">Back</button><span id="count"></span><button data-do="next" class="go" title="Next (right arrow)">Next</button></div>
+</main>
+<script src="board.js"></script>
+</body>
+</html>

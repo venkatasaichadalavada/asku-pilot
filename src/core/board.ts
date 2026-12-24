@@ -13,7 +13,7 @@ export type Prim =
   | { kind: 'circle'; key: string; x: number; y: number; r: number; pen: Pen }
   /** x is the left edge, the middle or the right edge of the words, as `align` says. y is their middle. w is the room they have. */
   | { kind: 'text'; key: string; x: number; y: number; w: number; size: number; text: string; pen: Pen; align: 'left' | 'center' | 'right'; bold?: boolean; dim?: boolean };
-export interface Laid { prims: Prim[]; /** Where the marker lies, behind the ink. */ marks: Rect[]; /** What can be pointed at. */ targets: Record<string, Rect>; /** Each shape's own room. No two of them touch. */ blocks: { id: string; rect: Rect }[]; say: string }
+export interface Laid { prims: Prim[]; /** Where the marker lies, behind the ink. */ marks: Rect[]; /** How round each of those is at its corners. */ radii: number[]; /** What can be pointed at. */ targets: Record<string, Rect>; /** Each shape's own room. No two of them touch. */ blocks: { id: string; rect: Rect }[]; say: string }
 export interface Sheet { /** One unit: a board of 1280 by 720 has 1. */ u: number; title: Rect; area: Rect; say: Rect }
 
 /** The parts of the board: the title on top, the drawing in the middle, the sentence of the step below. */
@@ -25,7 +25,7 @@ export function sheet(W: number, H: number): Sheet {
 export const textWidth = (text: string, size: number): number => Math.max(1, [...text].reduce((n, ch) => n + (/[il.,:;'!|1 ]/.test(ch) ? 0.34 : /[mwMW@]/.test(ch) ? 0.86 : /[A-Z0-9]/.test(ch) ? 0.64 : 0.54), 0)) * size;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v)), longest = (list: string[], size: number) => Math.max(0, ...list.map((t) => textWidth(t, size)));
 
-interface Block { id: string; w: number; h: number; prims: Prim[]; targets: Record<string, Rect> }
+interface Block { id: string; w: number; h: number; prims: Prim[]; targets: Record<string, Rect>; /** Round things, which a marker with corners would stick out of. */ round?: boolean }
 const text = (key: string, x: number, y: number, w: number, size: number, t: string, pen: Pen, more: { align?: 'left' | 'center' | 'right'; bold?: boolean; dim?: boolean } = {}): Prim => ({ kind: 'text', key, x, y, w, size, text: t, pen, align: more.align ?? 'center', ...(more.bold ? { bold: true } : {}), ...(more.dim ? { dim: true } : {}) });
 const name = (id: string, label: string | undefined, w: number): { prims: Prim[]; h: number } => (label ? { prims: [text(`${id}.name`, 0, 13, Math.max(w, textWidth(label, 20) + 4), 20, label, 'blue', { align: 'left', bold: true })], h: 34 } : { prims: [], h: 0 });
 
@@ -55,7 +55,7 @@ function tree(s: Extract<Shape, { shape: 'tree' }>): Block {
   };
   place(s.root, 0); const w = Math.max(leaf, 1) * slotW, h = deepest * level + nh; targets[s.id] = [0, 0, w, h];
   // Boxes first, so a line never seems to run through the one it starts from.
-  return { id: s.id, w, h, prims: [...prims.filter((p) => p.kind === 'rect'), ...prims.filter((p) => p.kind === 'line'), ...prims.filter((p) => p.kind === 'text')], targets };
+  return { id: s.id, w, h, prims: [...prims.filter((p) => p.kind === 'rect'), ...prims.filter((p) => p.kind === 'line'), ...prims.filter((p) => p.kind === 'text')], targets, round: true };
 }
 function table(s: Extract<Shape, { shape: 'table' }>): Block {
   const pen = s.color ?? 'ink', all = [...(s.head ? [s.head] : []), ...s.rows], cols = Math.max(...all.map((r) => r.length)), widths = Array.from({ length: cols }, (_, c) => clamp(longest(all.map((r) => r[c] ?? ''), 20) + 30, 70, 260)), rh = 42;
@@ -105,26 +105,31 @@ function leave(r: Rect, to: [number, number]): [number, number] {
 
 /** One drawing, placed in `area`. Boxes stand side by side, everything else gets a row of its own, and the whole is made to fit. */
 export function place(draw: Shape[], area: Rect, u: number, highlight: string[] = [], say = ''): Laid {
-  const blocks = draw.filter((s): s is Exclude<Shape, { shape: 'arrow' }> => s.shape !== 'arrow').map(build), gapX = 96, gapY = 40, most = area[2] / u;
-  const rows: Block[][] = []; draw.filter((s) => s.shape !== 'arrow').forEach((s, i) => { const b = blocks[i]!, last = rows.at(-1) as (Block[] & { kind?: string }) | undefined, kind = s.shape === 'box' || s.shape === 'table' ? s.shape : ''; if (kind && last && last.kind === kind && last.reduce((n, x) => n + x.w + gapX, 0) + b.w <= most) last.push(b); else rows.push(Object.assign([b], { kind })); });
+  const arrows = draw.filter((s): s is Extract<Shape, { shape: 'arrow' }> => s.shape === 'arrow'), blocks = draw.filter((s): s is Exclude<Shape, { shape: 'arrow' }> => s.shape !== 'arrow').map(build), gapX = 96, gapY = arrows.length ? 92 : 40, most = area[2] / u;
+  const rows: Block[][] = []; draw.filter((s) => s.shape !== 'arrow').forEach((s, i) => { const b = blocks[i]!, last = rows.at(-1) as (Block[] & { kind?: string }) | undefined, kind = s.shape === 'box' || s.shape === 'table' ? s.shape : ''; if (kind && last && last.kind === kind && !(s.shape === 'box' && s.below) && last.reduce((n, x) => n + x.w + gapX, 0) + b.w <= most) last.push(b); else rows.push(Object.assign([b], { kind })); });
   const wide = (r: Block[]) => r.reduce((n, b) => n + b.w, 0) + (r.length - 1) * gapX, tall = (r: Block[]) => Math.max(...r.map((b) => b.h)), TW = Math.max(1, ...rows.map(wide)), TH = Math.max(1, rows.reduce((n, r) => n + tall(r), 0) + (rows.length - 1) * gapY);
-  const k = u * Math.min(1.35, area[2] / u / TW, area[3] / u / TH), prims: Prim[] = [], targets: Record<string, Rect> = {}, rects: Laid['blocks'] = []; let y = area[1] + (area[3] - TH * k) / 2;
+  const k = u * Math.min(1.35, area[2] / u / TW, area[3] / u / TH), prims: Prim[] = [], targets: Record<string, Rect> = {}, rects: Laid['blocks'] = [], round = new Set<string>(); let y = area[1] + (area[3] - TH * k) / 2;
   for (const row of rows) {
     let x = area[0] + (area[2] - wide(row) * k) / 2; const h = tall(row);
-    for (const b of row) { const oy = y + ((h - b.h) * k) / 2; for (const p of b.prims) prims.push(moved(p, x, oy, k)); for (const [id, r] of Object.entries(b.targets)) targets[id] = [x + r[0] * k, oy + r[1] * k, r[2] * k, r[3] * k]; rects.push({ id: b.id, rect: [x, oy, b.w * k, b.h * k] }); x += (b.w + gapX) * k; }
+    for (const b of row) { const oy = y + (row.some((o) => o.h !== b.h) ? 0 : ((h - b.h) * k) / 2); if (b.round) for (const id of Object.keys(b.targets)) if (id !== b.id) round.add(id); for (const p of b.prims) prims.push(moved(p, x, oy, k)); for (const [id, r] of Object.entries(b.targets)) targets[id] = [x + r[0] * k, oy + r[1] * k, r[2] * k, r[3] * k]; rects.push({ id: b.id, rect: [x, oy, b.w * k, b.h * k] }); x += (b.w + gapX) * k; }
     y += (h + gapY) * k;
   }
-  const arrows = draw.filter((s): s is Extract<Shape, { shape: 'arrow' }> => s.shape === 'arrow');
   for (const a of arrows) {
     const A = targets[a.from], B = targets[a.to]; if (!A || !B) continue;
     // Two arrows between the same pair, there and back, run beside each other.
     const both = arrows.some((o) => o.from === a.to && o.to === a.from), ca: [number, number] = [A[0] + A[2] / 2, A[1] + A[3] / 2], cb: [number, number] = [B[0] + B[2] / 2, B[1] + B[3] / 2], d = Math.hypot(cb[0] - ca[0], cb[1] - ca[1]) || 1, nx = -(cb[1] - ca[1]) / d, ny = (cb[0] - ca[0]) / d, off = both ? 11 * k : 0;
     const from = leave(grown(A, 7 * k), cb), to = leave(grown(B, 9 * k), ca), x1 = from[0] + nx * off, y1 = from[1] + ny * off, x2 = to[0] + nx * off, y2 = to[1] + ny * off, pen = a.color ?? 'green', key = `ar.${a.from}.${a.to}`;
     prims.push({ kind: 'arrow', key, x1, y1, x2, y2, pen });
-    // The words sit beside the line, on the side away from its twin, and above a line that lies flat.
-    if (a.text) { const side = both ? 1 : ny > 0 || !ny && nx < 0 ? -1 : 1, room = Math.max(40 * k, Math.hypot(x2 - x1, y2 - y1) - 8 * k), size = 17 * k, lift = (off ? 16 : 15) * k + (Math.abs(nx) > 0.5 ? Math.min(textWidth(a.text, size), room) / 2 : 0); prims.push(text(`${key}.t`, (x1 + x2) / 2 + nx * side * lift, (y1 + y2) / 2 + ny * side * lift, room, size, a.text, pen)); }
+    // The words sit beside the line: above one that lies flat, away from its twin, and wherever they run into nothing else.
+    if (a.text) {
+      const first = both ? 1 : ny > 0 || !ny && nx < 0 ? -1 : 1, room = Math.max(40 * k, Math.hypot(x2 - x1, y2 - y1) - 8 * k), size = 17 * k, lift = 14 * k + Math.abs(nx) * Math.min(textWidth(a.text, size), room) / 2 + Math.abs(ny) * size * 0.3;
+      const at = (side: number, t: number) => text(`${key}.t`, x1 + (x2 - x1) * t + nx * side * lift, y1 + (y2 - y1) * t + ny * side * lift, room, size, a.text!, pen), meets = (r: Rect, o: Rect) => r[0] < o[0] + o[2] && o[0] < r[0] + r[2] && r[1] < o[1] + o[3] && o[1] < r[1] + r[3];
+      const free = (p: Prim) => { const r = grown(bounds(p), 2 * k); return !rects.some((b) => meets(r, b.rect)) && !prims.some((o) => o.kind === 'text' && o.key.startsWith('ar.') && meets(r, bounds(o))) && r[0] >= area[0] && r[0] + r[2] <= area[0] + area[2]; };
+      const tries = (both ? [[1, 0.5]] : [[first, 0.5], [-first, 0.5], [first, 0.3], [-first, 0.3], [first, 0.7], [-first, 0.7]]).map(([side, t]) => at(side!, t!)); prims.push(tries.find(free) ?? tries[0]!);
+    }
   }
-  return { prims, targets, blocks: rects, marks: highlight.map((h) => targets[h]).filter((r): r is Rect => !!r).map((r) => grown(r, -3 * k)), say };
+  const marked = highlight.filter((h) => targets[h]);
+  return { prims, targets, blocks: rects, marks: marked.map((h) => grown(targets[h]!, -3 * k)), radii: marked.map((h) => (round.has(h) ? 999 : 7 * k)), say };
 }
 /** Every step of a lesson, placed on a board of that size. */
 export function lay(l: Lesson, W: number, H: number): Laid[] { const s = sheet(W, H); return l.steps.map((step, i) => place(drawingAt(l, i), s.area, s.u, step.highlight ?? [], step.say)); }
@@ -157,7 +162,7 @@ export function plan(prev: Laid | null, next: Laid, u = 1): Plan {
   const end = Math.max(t, slides ? 0.55 : 0, ...fresh.map((i) => i.start + i.dur)), marked = JSON.stringify(prev?.marks ?? []) !== JSON.stringify(next.marks), markAt = end + (fresh.length ? 0.1 : 0), markFor = marked ? 0.55 : 0, sayFor = prev && prev.say === next.say ? 0 : clamp(0.3 + [...next.say].length * 0.018, 0.4, 1.6);
   return { items, gone, markAt, markFor, sayFor, total: Math.max(markAt + markFor, sayFor) + 0.2 };
 }
-export interface Frame { /** Ink: how much of each piece is on the paper (0 to 1) and how strong it is. */ ink: { prim: Prim; p: number; alpha: number }[]; marks: { rect: Rect; alpha: number }[]; /** How much of the sentence is written. */ say: number }
+export interface Frame { /** Ink: how much of each piece is on the paper (0 to 1) and how strong it is. */ ink: { prim: Prim; p: number; alpha: number }[]; marks: { rect: Rect; alpha: number; r: number }[]; /** How much of the sentence is written. */ say: number }
 const between = (a: Prim, b: Prim, t: number): Prim => { const out = { ...b } as Record<string, unknown>; for (const [k, v] of Object.entries(b)) { const w = (a as Record<string, unknown>)[k]; if (typeof v === 'number' && typeof w === 'number') out[k] = mix(w, v, t); } return out as Prim; };
 /** The board at a moment of the way from one step to the next. At 0 it is the step before, at `plan.total` the new one, complete. */
 export function frame(prev: Laid | null, next: Laid, pl: Plan, t: number): Frame {
@@ -170,10 +175,10 @@ export function frame(prev: Laid | null, next: Laid, pl: Plan, t: number): Frame
   }
   const was = prev?.marks ?? [], now = next.marks, m = pl.markFor ? ease((t - pl.markAt) / pl.markFor) : 1, marks: Frame['marks'] = [];
   for (let i = 0; i < Math.max(was.length, now.length); i++) {
-    const a = was[i], b = now[i];
-    if (a && b) marks.push({ rect: [mix(a[0], b[0], m), mix(a[1], b[1], m), mix(a[2], b[2], m), mix(a[3], b[3], m)], alpha: 1 });
+    const a = was[i], b = now[i], r = next.radii[i] ?? prev?.radii[i] ?? 0;
+    if (a && b) marks.push({ rect: [mix(a[0], b[0], m), mix(a[1], b[1], m), mix(a[2], b[2], m), mix(a[3], b[3], m)], alpha: 1, r });
     // A new one is pulled across like a marker, an old one fades.
-    else if (b) { if (m > 0) marks.push({ rect: [b[0], b[1], b[2] * m, b[3]], alpha: 1 }); } else if (a && m < 1) marks.push({ rect: a, alpha: 1 - m });
+    else if (b) { if (m > 0) marks.push({ rect: [b[0], b[1], b[2] * m, b[3]], alpha: 1, r }); } else if (a && m < 1) marks.push({ rect: a, alpha: 1 - m, r });
   }
   return { ink, marks, say: pl.sayFor ? clamp(t / pl.sayFor, 0, 1) : 1 };
 }

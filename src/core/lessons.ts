@@ -11,7 +11,7 @@ const sorted = [2, 5, 8, 12, 16, 23, 38, 56, 72, 91];
 const orders = (rows: string[][], head = ['order', 'customer', 'city', 'item'], label = 'Orders', id = 'o'): Shape => ({ shape: 'table', id, head, rows, label });
 const buckets = (held: string[]): Shape => ({ shape: 'table', id: 'b', head: ['bucket', 'holds'], rows: held.map((h, i) => [String(i), h]) });
 const letters: Shape = { shape: 'tree', id: 't', root: ['A', ['B', ['D'], ['E']], ['C', ['F']]] };
-const net = (...arrows: [string, string, string][]): Shape[] => [{ shape: 'box', id: 'you', text: 'Browser' }, { shape: 'box', id: 'res', text: 'Resolver' }, { shape: 'text', id: 'asks', text: 'the resolver asks, in turn', size: 'small' }, { shape: 'box', id: 'root', text: 'Root server' }, { shape: 'box', id: 'com', text: '.com server' }, { shape: 'box', id: 'site', text: 'example.com server' }, ...arrows.map(([from, to, text]): Shape => ({ shape: 'arrow', from, to, text }))];
+const net = (...arrows: [string, string, string][]): Shape[] => [{ shape: 'box', id: 'you', text: 'Browser' }, { shape: 'box', id: 'res', text: 'Resolver' }, { shape: 'box', id: 'root', text: 'Root server', below: true }, { shape: 'box', id: 'com', text: '.com server' }, { shape: 'box', id: 'site', text: 'example.com server' }, ...arrows.map(([from, to, text]): Shape => ({ shape: 'arrow', from, to, text }))];
 
 const ready: Ready[] = [
   {

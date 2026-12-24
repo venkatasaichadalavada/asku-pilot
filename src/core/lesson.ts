@@ -15,7 +15,7 @@ export type Shape =
   | { shape: 'tree'; id: string; root: Branch; color?: Pen }
   | { shape: 'table'; id: string; head?: string[]; rows: string[][]; label?: string; color?: Pen }
   | { shape: 'chain'; id: string; items: string[]; down?: boolean; label?: string; color?: Pen }
-  | { shape: 'box'; id: string; text: string; color?: Pen }
+  | { shape: 'box'; id: string; text: string; /** Starts a new row of boxes under the one before. */ below?: boolean; color?: Pen }
   | { shape: 'text'; id: string; text: string; size?: 'big' | 'small'; color?: Pen }
   | { shape: 'line'; id: string; from: number; to: number; marks?: number[]; label?: string; color?: Pen }
   | { shape: 'arrow'; from: string; to: string; text?: string; color?: Pen };
@@ -62,7 +62,7 @@ function shape(raw: unknown, n: number): Shape | null {
       return { shape: 'table', id, ...(head.length ? { head: fill(head) } : {}), rows: rows.map(fill), ...l, ...c };
     }
     case 'chain': { const items = list(r.items ?? r.values ?? r.steps ?? r.nodes).slice(0, limits.items).map((v) => str(v, limits.item)).filter(Boolean); return items.length ? { shape: 'chain', id, items, ...(r.down === true || /^(?:down|vertical|column)$/i.test(str(r.dir ?? r.direction, 10)) ? { down: true } : {}), ...l, ...c } : null; }
-    case 'box': { const text = str(r.text ?? r.label ?? r.name ?? r.value, limits.box); return text ? { shape: 'box', id, text, ...c } : null; }
+    case 'box': { const text = str(r.text ?? r.label ?? r.name ?? r.value, limits.box); return text ? { shape: 'box', id, text, ...(r.below === true ? { below: true } : {}), ...c } : null; }
     case 'text': { const text = str(r.text ?? r.label ?? r.value, limits.text), size = str(r.size, 8).toLowerCase(); return text ? { shape: 'text', id, text, ...(size === 'big' || size === 'large' ? { size: 'big' as const } : size === 'small' ? { size: 'small' as const } : {}), ...c } : null; }
     case 'line': {
       let from = Number(r.from ?? r.min ?? r.start ?? 0), to = Number(r.to ?? r.max ?? r.end ?? 10); if (!Number.isFinite(from) || !Number.isFinite(to) || from === to) return null; if (from > to) [from, to] = [to, from];
