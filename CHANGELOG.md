@@ -37,6 +37,11 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- Far more everyday phrasings are done at once without a model: "forward a little bit, like 10 seconds", "go home and
+  scroll", "keep scrolling", "bluetooth off", "play through the laptop speakers", "Hyderabad time", sums in words, and more.
+- Requests he ignored after a pause ("next song", "volume up", "it's too loud", "I can't find my resume") are heard again,
+  and small talk in the room ("good morning", "got it", "see you later") is left alone.
+- Ideas and translations asked by voice are answered in words. A step that fails no longer leaves the bar working forever.
 - Dictating into another app while his microphone is on: words that land in that app’s text box are not taken as a
   request for him. Say his name and he listens as before.
 - The typing field folds back into the circle when nothing is typed for four seconds.

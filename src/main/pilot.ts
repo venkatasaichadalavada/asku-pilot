@@ -568,7 +568,7 @@ export class Pilot {
           const named = steps.slice(0, i).findLast((x) => x.do === 'app' && browsers.test(x.name));
           if (q.url.startsWith('maps:')) await shell.openExternal(q.url);
           else if (q.url.startsWith('settings:')) await shell.openExternal(settingsPage(q.url.slice(9), isMac));
-          else if (steps.length === 1) await this.openPage(q.url); else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
+          else if (steps.length === 1 || steps.every((x, n) => n === i || x.do === 'scroll')) { await this.openPage(q.url); if (next?.do === 'scroll') await sleep(1800); } else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
         }
         else if (q.do === 'keys' || q.do === 'type') {
           const { apps } = await this.helper.call<{ apps: { name: string; pid?: number; front: boolean }[] }>('apps'), front = apps.find((a) => a.front);
