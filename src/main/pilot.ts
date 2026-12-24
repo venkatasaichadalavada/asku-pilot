@@ -21,7 +21,7 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, asks, chatter, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, asks, chatter, dictated, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -408,13 +408,21 @@ export class Pilot {
     if (this.agent.running || !this.engine.has(who.model)) return;
     this.connect(who).then((p) => { if (!this.busy) return this.agent.warm(p, this.brief(who), this.rules(who), pointScale(who.model), words); }).catch(() => { /* said when a task starts */ });
   }
-  private request(text: string): void {
+  /** True when the words just heard are being dictated into a text box of another app. He does not wait long for the answer. */
+  private async inBox(said: string): Promise<boolean> {
+    const shot = await Promise.race([this.helper.call<Snapshot>('snapshot', { image: false, elements: true, excludePids: [process.pid] }).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 900))]);
+    const box = shot?.elements?.find((e) => e.focused && /text|search|combo|edit/i.test(e.role) && e.value.length >= 8);
+    return !!box && dictated(said, box.value);
+  }
+  private request(text: string, looked = false): void {
     // With the microphone always on, a cough or an "uh" is not a request.
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
     if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !byName(said) && !cameraWords(said, this.camera) && !seenProduct(said)) return;
     if (onlySwearing(said)) return;
+    // Dictating to another app with his microphone on: the words land in that app's box, and they are not for him.
+    if (!looked && !byName(said) && said.split(/\s+/).length >= 5 && !this.quick(said) && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !this.settleMore && !this.agent.running && !this.starting && !this.teach) { void this.inBox(said).then((there) => { if (!there) this.request(text, true); }, () => this.request(text, true)); return; }
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
     const call = !!this.seen && inCall(this.seen.it.app, this.seen.it.window), clear = hearRoute(hearName(said), this.store.settings.routes.map((r) => r.name)), mine = !call || byName(said);

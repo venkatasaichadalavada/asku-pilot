@@ -154,3 +154,14 @@ const nothing = [
 const polite = /^(?:sorry\b.{0,20}|i(?:'m| am)? (?:cannot|can't|unable to) (?:perform|do|help|assist|act|take|proceed)\b.*|(?:please |could you (?:please )?|can you (?:please )?)*(?:say|try|repeat|rephrase|provide|give me)\b.{0,80})$/i;
 /** While such an answer is still being written, nobody has to see it begin. */
 export const mayBeNothing = (soFar: string) => /^\W*(?:NOTH|(?:I|I['’]?m|I am)\b(?: \w+['’]?\w*){0,2}$|(?:I['’]?m |I am )?(?:sorry|not sure|unable)|I (?:can|could|do|did)(?:not|n['’]?t| not)|(?:please )?(?:specify|clarify|provide|tell me)|please\b|there (?:is|was|are)\b|no (?:clear|specific)\b|what (?:would|do) you|how can i)/i.test(soFar);
+
+/**
+ * What they said also stands in the text box in front, so it was dictated there, for whoever reads that box: a chat,
+ * another assistant, a document. Two recognizers hear a little differently, so most of the words is enough.
+ */
+export function dictated(said: string, field: string): boolean {
+  const words = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').split(/\s+/).filter((w) => w.length > 2);
+  const mine = words(said); if (mine.length < 4) return false;
+  const theirs = new Set(words(field.slice(-Math.max(600, said.length * 4))));
+  return mine.filter((w) => theirs.has(w)).length / mine.length >= 0.6;
+}

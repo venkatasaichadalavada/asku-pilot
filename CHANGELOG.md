@@ -37,6 +37,8 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- Dictating into another app while his microphone is on: words that land in that app’s text box are not taken as a
+  request for him. Say his name and he listens as before.
 - The typing field folds back into the circle when nothing is typed for four seconds.
 - "Asku, what's the time in Hyderabad": when the microphone writes his name as "ask you", it is still his name, and he answers
   instead of asking the question back.
