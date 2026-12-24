@@ -1,6 +1,7 @@
 import { glass } from './glass.ts';
 import { bold, detailNames, habits, noDetails, type Detail } from '../core/personal.ts';
 import { describeWhen, nextRun } from '../core/automation.ts';
+import { enters, shortcutOf } from '../core/keys.ts';
 import { named, often, shown, timeOf, type Watching } from '../core/watch.ts';
 import { localModels, providers, setOwnModels, sizeOf, suggestions, type ProviderId } from '../core/models.ts';
 import type { HomeInfo, Settings } from '../core/state.ts';
@@ -127,13 +128,14 @@ const settingsPage = () => `<div class="set"><div class="side"><div class="who">
 
 let life: Life | null = null;
 function draw(): void { setOwnModels(info.settings.ownModels);
-  const body = document.querySelector('.body'), at = body?.scrollTop ?? 0, field = document.activeElement?.id;
+  const body = document.querySelector('.body'), at = body?.scrollTop ?? 0, now = document.activeElement, field = now?.id, all = () => [...document.querySelectorAll<HTMLElement>('#root :is(button,input,select,textarea,summary)')], nth = now ? all().indexOf(now as HTMLElement) : -1, tag = now?.tagName;
   $('#root').innerHTML = steps[page]?.() ?? settingsPage();
   // The same living figure on every page that shows him whole or large.
   const spot = document.querySelector('.hero.full .asku, .stage .asku, .about .flying .asku'); if (spot) spot.replaceWith((life ??= new Life()).el);
   document.body.dataset.page = steps[page] ? 'steps' : 'settings';
   if (body) $('.body').scrollTop = at;
-  if (field && field !== 'own') document.getElementById(field)?.focus();
+  // The keyboard stays where it was: on the same field, or on the control in the same place when the list around it changed.
+  if (field && field !== 'own') document.getElementById(field)?.focus(); else if (!field && nth >= 0) { const next = all()[nth] ?? all().at(-1); if (next && next.tagName === tag && !(next as HTMLButtonElement).disabled) next.focus(); }
 }
 async function go(p: string): Promise<void> {
   timers.forEach(clearTimeout); timers = [];
@@ -183,20 +185,21 @@ async function paintIcon(hex: string): Promise<void> {
   const at = [38, 95, 436, 436] as const; g.drawImage(rest[0]!, ...at); g.drawImage(k, ...at); for (const i of rest.slice(1)) g.drawImage(i, ...at);
   void pilot.call('icon', c.toDataURL('image/png'));
 }
-/** The next keys pressed become the shortcut. */
+let recording: (() => void) | null = null;
+/** Listens for the new keys on the button only. Esc, Tab, a click elsewhere or a second press of the button leave it as it was. */
 function recordShortcut(b: HTMLElement): void {
+  if (recording) return recording();
   b.textContent = 'Press the keys';
-  const stop = () => { removeEventListener('keydown', hear, true); void go(page); };
+  const stop = () => { recording = null; removeEventListener('keydown', hear, true); b.removeEventListener('blur', stop); void go(page); };
   const hear = (e: KeyboardEvent) => {
+    if (e.key === 'Tab') return;   // focus moves on, and that ends it
     e.preventDefault(); e.stopPropagation();
     if (e.key === 'Escape') return stop();
-    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
-    const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Command'].filter(Boolean);
-    const key = e.code === 'Space' ? 'Space' : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : /^F\d+$/.test(e.code) ? e.code : '';
-    if (!key || (!mods.length && !/^F\d/.test(key))) { b.textContent = 'Add Control, Option or Command'; return; }
-    void save({ shortcut: [...mods, key].join('+') }).then(stop);
+    const keys = shortcutOf(e); if (!keys) return;
+    if (keys === 'no') { b.textContent = mac() ? 'Add Control, Option or Command' : 'Add Ctrl or Alt'; return; }
+    void save({ shortcut: keys }).then(stop);
   };
-  addEventListener('keydown', hear, true);
+  recording = stop; addEventListener('keydown', hear, true); b.addEventListener('blur', stop);
 }
 
 document.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (t.id === 'autotask') auto.task = t.value; else if (t.id === 'autotime') auto.time = t.value; });
@@ -270,7 +273,7 @@ document.addEventListener('change', async (e) => {
 });
 let typing = 0;
 document.addEventListener('input', (e) => { const t = e.target as HTMLTextAreaElement; if (t.id === 'ci') { clearTimeout(typing); typing = window.setTimeout(() => void save({ instructions: t.value }), 400); } });
-document.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const id = (e.target as HTMLElement).id, act = { key: 'key', block: 'block', base: 'connect', basekey: 'connect' }[id]; if (act) document.querySelector<HTMLElement>(`[data-act="${act}"]`)?.click(); });
+document.addEventListener('keydown', (e) => { if (!enters(e)) return; const id = (e.target as HTMLElement).id, act = { key: 'key', block: 'block', base: 'connect', basekey: 'connect', repo: 'addmodel', autotask: 'autoadd' }[id]; if (act) document.querySelector<HTMLElement>(`[data-act="${act}"]`)?.click(); });
 
 let glassy: Look | null = null;
 const flow = glass('home:glass', () => { const side = document.querySelector('.side'); return glassy?.glass && side ? [['side', side, glassy.dark ? '#1c1c1e33' : '#ffffff33']] : []; });
