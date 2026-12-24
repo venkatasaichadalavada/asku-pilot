@@ -28,6 +28,12 @@ version.
 
 ### Fixed
 
+- Windows: apps from the Microsoft Store (Calculator, Photos, WhatsApp, Spotify) are found by name, "open Chrome" brings the
+  open window forward instead of starting a second one, "open Microsoft Word" finds Word, and "open Word and write a letter"
+  no longer waits several seconds before it goes on.
+- Windows: in Edge with several tabs the site in front is recognised again, so YouTube keys and searches on the site work.
+- Windows: Mac shortcuts a model sends by mistake are turned into their Windows keys, and messages no longer point at Mac
+  settings.
 - With a model on this computer, a question about a page that is still loading waits for the page, and a summary reads the
   page itself and not the browser’s tabs and buttons.
 - When a site asks to check that a person is there, he stops and tells you, and does not tick it himself.
