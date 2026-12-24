@@ -21,7 +21,7 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, asks, chatter, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, asks, chatter, inCall, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
@@ -413,7 +413,7 @@ export class Pilot {
     if (onlySwearing(said)) return;
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
-    if (!waiting && !busy && !this.teach && !teachAsk(said) && !routeSaid(this.store.settings.routes, said, this.lastRoute) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
+    if (!waiting && !busy && !this.teach && !teachAsk(said) && !routeSaid(this.store.settings.routes, said, this.lastRoute) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply), !!this.seen && inCall(this.seen.it.app, this.seen.it.window))) { void this.inFront().catch(() => {}); return; }
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
     if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
       const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;

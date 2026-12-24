@@ -29,6 +29,8 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- Talk to someone else is left alone: "you can call me directly", "I'll fix that", "was it restarted", a lone "yeah". In a call
+  (FaceTime, Zoom, Teams, Meet) only what is said with his name, "Asku", reaches him.
 - "Can you watch me" starts Watch me, like "watch me" does.
 - The offline model no longer answers "I can't connect your earphones": such requests are done in System Settings without a model.
 - Windows: the README says why Windows warns about the download and how to get past it. See `docs/code-signing.md`.

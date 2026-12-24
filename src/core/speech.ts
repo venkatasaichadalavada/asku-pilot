@@ -70,11 +70,26 @@ export const asks = (said: string) => [verb, wish, indian].some((r) => r.test(sa
  * The microphone stays on, so it also hears the room. What people say to each other or to themselves is not a request:
  * a swear word, a sentence in another language, a story, or a lone "no" or "okay" long after Asku last said something.
  */
-export function chatter(said: string, sinceAnswer: number, asked = false): boolean {
+/** Said with his name in it, also the ways a recognizer writes it down. */
+export const named = (said: string) => /\b(?:asku|askoo|asko|ask you|as ku|ascii pilot|asku pilot)\b/i.test(said) && !/\b(?:i|we|they|he|she) (?:will |would |can |could |did |do |just )?ask you\b/i.test(said);
+const filler = /^(?:(?:yeah|yes|yep|yup|ok|okay|hmm+|mm+|uh+|um+|oh|right|sure|fine|cool|nice|great|no|nope|nah|bye|hello|hi|hey|thanks|thank you|sorry|what|really|exactly|true|correct|wait|one sec|one second|hold on|never ?mind|forget it|leave it|let it be)[, ]*){1,3}$/;
+/** Words to a person: "you can call me directly", "I'll fix that", "was it restarted", "he said he would come". */
+const toSomeone = /^(?:(?:yeah|yes|yep|no|nah|so|and|but|oh|okay|ok|well|actually|bro|man|dude|sir|madam|mom|dad|see|look|listen|never ?mind)[, ]+)*(?:you (?:can|could|should|may|might|must|have to|need to|know|said|told|always|never)|i'(?:ll|m|d|ve)|i (?:will|am|was|have|had|did|think|thought|guess|know|told|said|mean|just|already|can|could|should|don't|didn't)|we(?:'(?:re|ll|ve|d))?\b|(?:he|she|they)(?:'(?:s|re|ll|d|ve))?\b|it'?s (?:like|just|not|so|too|a|the)|(?:was|were|did|has|have|had) (?:it|he|she|they|you|we|that|this)\b|(?:call|tell|ask|text|ping|meet|see) (?:him|her|them)\b|call your\b)/;
+const wants = /\b(?:please|i (?:want|need|would like|wish)|i (?:have|got) to|i gotta|i'd like|can you|could you|will you|would you|for me)\b/;
+/** Words that are plainly for another person, or for nobody. With his name in them they are for him after all. */
+export const aside = (said: string) => { const t = bare(said); return !named(t) && (filler.test(t) || toSomeone.test(t) && !wants.test(t)); };
+/**
+ * In a call the person talks to the other side all the time. There, only what names him is for him.
+ */
+export const inCall = (app: string, window: string) => /^(?:facetime|zoom(?:\.us)?|microsoft teams|teams|webex|skype|discord|whatsapp|telegram|signal|slack|google meet)$/i.test(app.trim()) && !/^(?:whatsapp|telegram|signal|slack|discord)$/i.test(app.trim()) || /\b(?:meet\.google\.com|google meet|zoom meeting|huddle|is calling|on a call|video call|voice call|in call)\b|^meet [-–] /i.test(window);
+export function chatter(said: string, sinceAnswer: number, asked = false, call = false): boolean {
   const t = bare(said), recent = sinceAnswer < 45_000;
   if (onlySwearing(t)) return true;
   // He just asked something, so a row of names may well be the answer.
   if (recent && asked) return false;
+  if (call && !named(t)) return true;
+  // Seconds after he did something, a "no" or a remark is about that. Later, words to a person are words to a person.
+  if (sinceAnswer > 8_000 && aside(t)) return true;
   if (gibberish(t)) return true;
   // Right after he did something, "what the hell is this" is about that.
   if (recent) return false;
