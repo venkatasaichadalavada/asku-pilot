@@ -5,6 +5,10 @@
 The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
 the screen, routes, instructions and memory, a logbook, and Asku in any color.
 
+- Benchmarks: the same 30 real tasks with a Claude key and with a model on this computer. Time, cost and mistakes are in
+  `docs/benchmarks.md`.
+- Polish: keyboard focus stays where it was in Settings, the close button no longer covers an answer, long choices stay inside
+  their card, and the shortcut opens the typing box over a question.
 - Ads on YouTube: Asku presses "Skip" the moment YouTube offers it, for any video he puts on.
 - Shops: he presses the product's own cart button, not one for something sold beside it, and says "it is in your cart" only after the
   cart page itself shows it. A shop that is slow to load is waited for, and he says so plainly when its products never come.
