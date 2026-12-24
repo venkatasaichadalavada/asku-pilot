@@ -16,7 +16,7 @@ This page says who may sign Asku Pilot and how a signed file is made.
   It can be turned off under Settings, Privacy & security, Windows Security, App & browser control, Smart App Control
   settings. On most versions of Windows 11 it cannot be turned on again without resetting Windows, so decide with that
   in mind.
-* Check the file first: `Get-FileHash .\\Asku-Pilot-Windows.exe -Algorithm SHA256` must give the line for that file in
+* Check the file first: `Get-FileHash .\Asku-Pilot-Windows.exe -Algorithm SHA256` must give the line for that file in
   `SHA256SUMS.txt` beside the release.
 
 ## How a release is made
