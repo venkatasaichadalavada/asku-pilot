@@ -9,7 +9,7 @@ import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
 import { promptAsk } from '../core/prompts.ts';
-import { connected, noticesAsk, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, type DeviceAsk } from '../core/devices.ts';
+import { connected, noticesAsk, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, winAsksKey, winButton, winDeviceNames, winDeviceRow, winLineButton, winMore, winNetworkRow, winOnPage, winOutputBox, winOutputOpener, winOutputPick, winOutputs, winPane, winSwitch, type DeviceAsk } from '../core/devices.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, cartOpen, checkoutButton, emptyCart, inBag, inCart, known, offers, onBadge, onPage, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
@@ -803,6 +803,7 @@ export class Pilot {
   }
   /** "Connect my earphones", "turn off Wi-Fi", "sound through the speakers": the page in System Settings, and what a person would press there. */
   private async devices(words: string, a: DeviceAsk): Promise<boolean> {
+    if (!isMac) return this.devicesOnWindows(words, a);
     const started = Date.now(), did: string[] = [], stopped = () => !!this.starting?.stopped, h = this.helper;
     const look = () => h.call<Snapshot>('snapshot', { image: false, elements: true, limit: 400, excludePids: [process.pid] });
     const said = (e: { name: string; value: string }) => (e.value || e.name).trim();
@@ -861,6 +862,89 @@ export class Pilot {
       if (!want) return end(`**“${name}” is disconnected.**`);
       const to = await sound(name);
       return end(to ? `**“${name}” is connected, and the sound plays through it.**` : `**“${name}” is connected.** I couldn’t choose it for the sound, so the Sound page is open.`);
+    } catch { return false; }
+  }
+  /** The same on Windows 10 and 11, in the Settings app. Things are found by what they are called, and where a page can't be read he says what he opened and what is left. */
+  private async devicesOnWindows(words: string, a: DeviceAsk): Promise<boolean> {
+    const started = Date.now(), did: string[] = [], stopped = () => !!this.starting?.stopped, h = this.helper; let inSettings = false;
+    const look = () => h.call<Snapshot>('snapshot', { image: false, elements: true, limit: 400, excludePids: [process.pid] });
+    const said = (e: { name: string; value: string }) => (e.name || e.value).trim();
+    const open = async (url: string, page: 'bluetooth' | 'wifi' | 'sound'): Promise<Snapshot | null> => {
+      await shell.openExternal(url);
+      for (const until = Date.now() + 8000; Date.now() < until && !stopped(); await sleep(180)) { const s = await look(), here = /settings/i.test(`${s.app} ${s.window}`); inSettings ||= here; if (here && winOnPage(s.elements, page)) { await sleep(300); return look(); } }
+      return null;
+    };
+    const press = (e: Snapshot['elements'][number], point = false) => (point ? h.call('click', { x: Math.round(e.rect[0] + Math.min(e.rect[2], 120) / 2), y: Math.round(e.rect[1] + e.rect[3] / 2), button: 'left', count: 1, restorePointer: true }) : h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }));
+    const end = (reply: string, ok = true) => { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: ok ? 'done' : 'failed', reply, steps: did.map((text) => ({ text, ms: 0 })), ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; };
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Opening Settings' });
+    try {
+      if (a.do === 'switch') {
+        const name = a.what === 'wifi' ? 'Wi-Fi' : 'Bluetooth', s = await open(winPane[a.what], a.what);
+        if (!s) return inSettings ? end(`**Settings is open, but I don’t see ${name} there.** This computer may not have ${name}.`, false) : false;
+        did.push(`Opened ${name} in Settings`);
+        const sw = winSwitch(s.elements, a.what); if (!sw) return end(`**The ${name} page is open, but I don’t see its switch.** Please press it there.`, false);
+        if (isOn(sw) === a.on) return end(`**${name} is already ${a.on ? 'on' : 'off'}.**`);
+        this.set({ status: `Turning ${name} ${a.on ? 'on' : 'off'}` }); await press(sw); did.push(`Pressed the ${name} switch`);
+        let now = sw; for (const until = Date.now() + 5000; Date.now() < until && isOn(now) !== a.on; await sleep(250)) now = winSwitch((await look()).elements, a.what) ?? now;
+        return isOn(now) === a.on ? end(`**${name} is ${a.on ? 'on' : 'off'}.**`) : end(`**I pressed the ${name} switch, but it didn’t change.** The page is open, so please look.`, false);
+      }
+      if (a.do === 'output') {
+        const s = await open(winPane.sound, 'sound'); if (!s) return false; did.push('Opened Sound in Settings');
+        // Windows 11: round buttons, one for each place. The list may be folded away.
+        let now = s, list = winOutputs(now.elements);
+        if (!list.length && !winOutputBox(now.elements)) { const opener = winOutputOpener(now.elements); if (opener) { await press(opener); await sleep(500); now = await look(); list = winOutputs(now.elements); } }
+        if (list.length) {
+          const it = winOutputPick(list, a.name); if (!it) return end(`**I don’t see “${a.name}” among the places sound can go.** I see ${list.slice(0, 6).map((e) => `“${said(e)}”`).join(', ')}. The Sound page is open.`, false);
+          if (isOn(it)) return end(`**The sound already plays through “${said(it)}”.**`);
+          await press(it); did.push(`Chose “${said(it)}” for the sound`); await sleep(600);
+          const after = winOutputs((await look()).elements).find((e) => e.name === it.name);
+          return after && isOn(after) ? end(`**The sound now plays through “${said(it)}”.**`) : end(`**I pressed “${said(it)}”, but I can’t tell whether the sound moved.** The Sound page is open, so please look.`, false);
+        }
+        // Windows 10: one box. What it offers shows once it is open.
+        const box = winOutputBox(now.elements); if (!box) return end('**The Sound page is open, but I can’t read where the sound can go.** Please choose it under Output.', false);
+        const before = new Set(now.elements.filter((e) => e.role === 'row').map((e) => e.name)); await press(box); await sleep(500);
+        const offered = (await look()).elements.filter((e) => e.role === 'row' && e.name.trim() && !before.has(e.name)), it = winOutputPick(offered, a.name);
+        if (!it) { did.push('Opened the list of places for the sound'); return end(offered.length ? `**I don’t see “${a.name}” there.** The list is open with ${offered.slice(0, 6).map((e) => `“${said(e)}”`).join(', ')}, so please pick one.` : '**The Sound page is open.** Please choose where the sound goes under Output.', false); }
+        await press(it, true); did.push(`Chose “${said(it)}” for the sound`);
+        return end(`**I chose “${said(it)}” for the sound.**`);
+      }
+      if (a.do === 'network') {
+        const s = await open(winPane.wifi, 'wifi'); if (!s) return inSettings ? end('**Settings is open, but I don’t see Wi-Fi there.** This computer may not have Wi-Fi.', false) : false; did.push('Opened Wi-Fi in Settings');
+        const sw = winSwitch(s.elements, 'wifi'); if (sw && !isOn(sw)) { this.set({ status: 'Turning Wi-Fi on' }); await press(sw); did.push('Turned Wi-Fi on'); await sleep(4000); }
+        // The networks in reach are a list of their own, the one that opens from the corner of the screen.
+        this.set({ status: 'Looking for the network' }); await shell.openExternal(winPane.networks); did.push('Opened the list of networks');
+        let now = await look(), row = winNetworkRow(now.elements, a.name); for (const until = Date.now() + 7000; !row && Date.now() < until && !stopped(); await sleep(400)) row = winNetworkRow((now = await look()).elements, a.name);
+        if (!row) return end(`**I don’t see a network called “${a.name}”.** The list of networks in reach is open.`, false);
+        const name = said(row).split(',')[0]!.trim(); this.set({ status: `Joining ${name.slice(0, 40)}` });
+        let button = winButton(now.elements, 'connect');
+        if (!button) { await press(row); for (const until = Date.now() + 2500; !button && Date.now() < until; await sleep(250)) { now = await look(); button = winButton(now.elements, 'connect'); } }
+        if (!button) return end(winButton(now.elements, 'disconnect') ? `**You are on “${name}” already.**` : `**“${name}” is in the list, but no Connect button showed.** The list is open, so please press it there.`, !!winButton(now.elements, 'disconnect'));
+        await press(button); did.push(`Pressed Connect for “${name}”`); await sleep(2500);
+        if (winAsksKey((await look()).elements)) return end(`**“${name}” asks for its password.** That part is yours: type it and press Next.`);
+        return end(`**I pressed Connect for “${name}”.** The list shows it as connected once it has joined.`);
+      }
+      // A Bluetooth device, in the list of all of them.
+      let s = await open(winPane.devices, 'bluetooth') ?? await open(winPane.bluetooth, 'bluetooth'); if (!s) return inSettings ? end('**Settings is open, but I don’t see Bluetooth there.** This computer may not have Bluetooth.', false) : false; did.push('Opened Bluetooth in Settings');
+      const sw = winSwitch(s.elements, 'bluetooth'); if (sw && !isOn(sw)) { if (a.do === 'disconnect') return end('**Bluetooth is off, so nothing is connected.**'); this.set({ status: 'Turning Bluetooth on' }); await press(sw); did.push('Turned Bluetooth on'); await sleep(3000); s = await look(); }
+      let row = winDeviceRow(s.elements, a.name); for (const until = Date.now() + 3500; !row && Date.now() < until && !stopped(); await sleep(300)) row = winDeviceRow((s = await look()).elements, a.name);
+      // A long list: the device may be further down.
+      for (let i = 0; !row && i < 3 && !stopped(); i++) { const mid = s.elements.find((e) => e.role === 'text' && e.rect[0] > Math.min(...s!.elements.map((x) => x.rect[0])) + 200); if (!mid) break; await h.call('scroll', { x: Math.round(mid.rect[0] + 80), y: Math.round(mid.rect[1] + 40), dx: 0, dy: 12 }); await sleep(450); row = winDeviceRow((s = await look()).elements, a.name); }
+      if (!row) { const all = winDeviceNames(s.elements); if (all.length && (!a.name.trim() || all.filter((n) => a.name.split(' ').some((x) => x.length > 2 && n.toLowerCase().includes(x))).length > 1)) return end(`**Which one?** I see ${all.slice(0, 8).map((n) => `“${n}”`).join(', ')}. Say “${a.do === 'disconnect' ? 'disconnect' : 'connect'}” and its name.`); }
+      if (!row) return end(`**I don’t see “${a.name}” among your Bluetooth devices.** The Bluetooth page is open. If it is new, put it in pairing mode and press “Add device” there.`, false);
+      const name = said(row.name), want = a.do === 'connect';
+      if (connected(row) === want) { did.push(`“${name}” was ${want ? 'connected already' : 'not connected'}`); return end(want ? `**“${name}” is connected already.**` : `**“${name}” is not connected.**`); }
+      this.set({ status: `${want ? 'Connecting' : 'Disconnecting'} ${name.slice(0, 40)}` });
+      const again = async () => { s = await look(); const r = winDeviceRow(s.elements, name) ?? row!; return winLineButton(s.elements, r, a.do as 'connect' | 'disconnect'); };
+      let button = winLineButton(s.elements, row, a.do), menu = false;
+      // Windows 10 shows the buttons once the line is pressed. Windows 11 keeps them behind "More options".
+      if (!button && row.name.role !== 'text') { await press(row.name); for (const until = Date.now() + 1500; !button && Date.now() < until; await sleep(250)) button = await again(); }
+      if (!button) { const more = winMore(s.elements, winDeviceRow(s.elements, name) ?? row); if (more) { await press(more); menu = true; for (const until = Date.now() + 1500; !button && Date.now() < until; await sleep(250)) button = await again(); } }
+      if (!button) { if (menu) await h.call('key', { keys: 'esc', pid: s.pid, own: process.pid }).catch(() => {}); return end(`**I found “${name}”, but I don’t see its ${want ? 'Connect' : 'Disconnect'} button.** The Bluetooth page is open, so please press it there.`, false); }
+      await press(button); did.push(`Pressed ${want ? 'Connect' : 'Disconnect'} for “${name}”`);
+      let now = row; for (const until = Date.now() + 15000; Date.now() < until && connected(now) !== want && !stopped(); await sleep(500)) now = winDeviceRow((await look()).elements, name) ?? now;
+      if (connected(now) !== want) return end(`**I pressed ${want ? 'Connect' : 'Disconnect'} for “${name}”, but it ${want ? 'isn’t connected yet' : 'is still connected'}.** ${want ? 'Check that it is on and near the computer.' : 'The Bluetooth page is open.'}`, false);
+      // Windows moves the sound to earphones by itself when they connect, so the Sound page is left alone.
+      return end(want ? `**“${name}” is connected.**` : `**“${name}” is disconnected.**`);
     } catch { return false; }
   }
   /** A request to a shop, from the search to the cart. Their own mouse and keys end it like Stop, and what was pressed before that is told. */
@@ -1457,7 +1541,7 @@ export class Pilot {
         this.store.record({ id: randomUUID(), at: started, task: words, outcome: r.left ? 'failed' : 'done', reply, steps: [{ text: step, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply);
       }
     }
-    const device = seen || !isMac || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
+    const device = seen || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
     if (device && await this.devices(words, device)) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     let quick = seen ? null : this.quick(words), site: Site | null = null;
