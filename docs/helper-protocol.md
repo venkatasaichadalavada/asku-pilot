@@ -10,8 +10,8 @@ Windows. Both speak the protocol on this page, so the rest of the app does not k
 * Request: `{"id": 7, "method": "click", "params": {...}}`
 * Reply: `{"id": 7, "result": {...}}` or `{"id": 7, "error": {"code": "not_found", "message": "..."}}`
 * Event (no id): `{"event": "user_input", "kind": "mouse"}`
-* Requests run one at a time in the order they arrive, except `ping`, `speech_start` and `speech_stop`, which are
-  answered at once. The helper exits when stdin closes, so it can never outlive the app.
+* Requests run one at a time in the order they arrive, except `ping`, `speech_start`, `speech_stop` and `film_stop`,
+  which are answered at once. The helper exits when stdin closes, so it can never outlive the app.
 
 ## Coordinates
 
@@ -38,8 +38,10 @@ field), `stale` (the element id is too old or unknown, or the element is gone), 
 | `type` | `{text, element?, pid?, whole?, own?}` | `{}` |
 | `key` | `{keys}` such as `cmd+shift+s`, `enter`, `f5` | `{}` |
 | `open_app` | `{name}` | `{app}` the name that was opened |
-| `quit_app` | `{name}` | `{app}` asks the app to quit, so it can still ask about unsaved work (macOS) |
-| `clear_notices` | `{look?}` | `{cleared, found}` opens Notification Center with the clock and clears every group. `look` only says what would be cleared (macOS) |
+| `quit_app` | `{name, own?}` | `{app}` asks the app to quit, so it can still ask about unsaved work. On Windows every window of the best fitting app gets a close request (`WM_CLOSE`, never an end by force) and the result also has `asked`, how many windows that was. `own` is the app's own pid. The helper never asks Asku Pilot, the shell (`explorer.exe`) or a system process, and answers `not_found` when nothing by that name is open |
+| `clear_notices` | `{look?}` | `{cleared, found, opened}`. `found` says that the notification center was there to look at, `opened` that the helper opened it (and closed it again). `look` clears nothing and adds `would`, what would be pressed. On macOS Notification Center is opened with the clock and `cleared` counts the groups. On Windows it is opened with Win+N (Windows 11) or Win+A (Windows 10), "Clear all" is pressed once through UI Automation, and `cleared` is 1 when the button is gone afterwards; `left: true` is added when it was pressed and something is still there or can't be read |
+| `film` | `{n, pid?, own?, stops: [{keys: string[]} \| {x}], y, rect, display, rest: [x, y], excludePids?, hideApps?}` | `{count}`. Goes through many places of a video: for each stop it presses the keys, or presses the seek bar at `x`, `y` and parks the pointer at `rest`, then waits until the picture inside `rect` has changed and stands still. Each picture is sent as a `film` event before the result. With no stops it only answers `{count: 0}`, which says that the method is known. Errors: `stopped`, `moved`, `blind` |
+| `film_stop` | | `{}` ends a `film` that is running. Answered at once |
 | `video` | `{clips: [{file, from?, to?, speed?, mute?}], titles?, music?, shape?, fill?, fade?, out}` | `{file, seconds, width, height}` makes a new video; the originals are only read (macOS) |
 | `video_about` | `{file}` | `{seconds, width, height, sound}` (macOS) |
 | `messages` | | `{rows}` the newest chats in Messages, one line each with sender, last message and time, read without bringing it to the front. Only used to find a one-time code; the lines never leave the app (macOS) |
@@ -105,4 +107,5 @@ the picture in pixels, `quality` its JPEG quality from 0 to 1, `limit` the most 
 | `shown` | `{kind, app, window?, …}` | Only while `teach` is on, and never for the app's own window or an app in `blocked`. `click`: `{role, name, secure, right, double}` of the control under the pointer. `typed`: `{role, name, text, secure}` what a box holds when the person leaves it (next click, Return, Tab, a shortcut, another app); `text` is empty for a password box, for a box that can't be read and for more than 2000 letters. `key`: `{keys}` a shortcut, Return, Tab, Escape or an arrow outside typing, never a letter. `app`: another app in front. `url`: `{url}` the page a browser shows, when it changes. `scroll`: `{dy}` -1 up or 1 down, once a second at most |
 | `speech` | `{text, final}` | Words heard so far; `final` when a phrase is complete |
 | `speech_level` | `{level}` 0 to 1 | About ten times a second while listening |
+| `film` | `{n, i, jpeg, w, h, sign}` | One place of a `film` run: `n` as given, `i` the stop, the picture at most 420 wide, and `sign` 144 gray values (16 by 9, row by row) to compare two pictures |
 | `speech_error` | `{code, message}` | Listening stopped because of a problem |

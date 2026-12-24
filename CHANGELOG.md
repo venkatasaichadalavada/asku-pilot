@@ -3,6 +3,20 @@
 What is new and what was fixed in each version of Asku Pilot, newest first. The downloads on GitHub are always the newest
 version.
 
+## Next
+
+### New
+
+- **Wi-Fi, Bluetooth, earphones and sound on Windows.** "Turn off Wi-Fi", "turn on Bluetooth", "connect my earphones",
+  "disconnect my mouse", "switch the sound to my headphones" and "connect to the Home wifi" now work on Windows 10 and 11
+  as they do on a Mac. Asku opens the page in Settings and presses what you would press. A password stays yours, and when
+  he can't read a page he says what he opened and what is left for you.
+- **"Clear all my notifications" on Windows.** He opens the notification center, presses Clear all and closes it again.
+- **"Quit Notepad", "close Spotify" on Windows**, at once and without a model. The app is asked to close the usual way, so
+  unsaved work still gets its question. Windows itself is never closed.
+- **Scenes in a video are found faster on Windows.** "Go to where Thor is fighting" now looks through the video in one go,
+  as on a Mac.
+
 ## 1.0.1, December 24, 2026
 
 ### New

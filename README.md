@@ -92,7 +92,8 @@ and type) and, if you want to speak, the microphone and speech recognition.
   one in your cart. Looking over the order and paying stay with you. Works offline.
 - **Scenes in a video.** With a video open, say "go to where Thor is fighting". He looks through it and jumps there. "Not that one" finds another place.
 - **What you see.** "Find this product on Google" takes the name from the page or the picture on your screen and opens the shops that have it.
-- **Earphones, Wi-Fi and Bluetooth (Mac).** "Connect my earphones" opens Bluetooth, presses Connect and sends the sound there. "Turn off Wi-Fi" presses the switch.
+- **Earphones, Wi-Fi and Bluetooth.** "Connect my earphones" opens Bluetooth in Settings and presses Connect. "Turn off Wi-Fi" presses the switch, and "play the sound through the speakers" chooses them. On a Mac and on Windows 10 and 11.
+- **Notifications and apps.** "Clear all my notifications" opens the notification center and clears it. "Quit Spotify" asks the app to close, so unsaved work still gets its question.
 - **Signing up.** "Sign me up here" fills in your name, email, phone and address, which stay on your computer. The password and the terms are yours.
 - **Forms.** He fills text boxes, menus, checkboxes, radio buttons and dates, asks for what is missing, and stops before Submit.
 - **Camera.** Asku opens the computer's own camera app and draws on it. Say "open the camera, my name is Ana and his name is Sam" and the names stay above your heads. Say "let's play
