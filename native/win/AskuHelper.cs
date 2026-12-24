@@ -3164,9 +3164,13 @@ namespace AskuPilot
         {
             switch (name)
             {
+                // The same names as on a Mac. A model that learned "control+c" or "option+tab" means these keys.
                 case "cmd":
-                case "ctrl": return 0x11;
-                case "alt": return 0x12;
+                case "command":
+                case "ctrl":
+                case "control": return 0x11;
+                case "alt":
+                case "option": return 0x12;
                 case "shift": return 0x10;
                 case "win": return 0x5B;
             }
