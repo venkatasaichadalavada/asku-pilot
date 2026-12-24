@@ -68,6 +68,15 @@ keeps a clear window exactly on top of it. `src/ui/camera.ts` runs the models th
 keeps the list and the times. `src/main/reader.ts` reads a public page in a hidden window with a session of its own: no sign-ins, no sound or
 film, no private addresses, and nothing is clicked. What can't be read that way runs as an ordinary task. `npm run test:watch` checks it all.
 
+## Shown once
+
+"Watch me" turns on `teach` in the helper, which then tells what the person does as `shown` events: the control under a click,
+what a box holds when they leave it, shortcuts, the app in front. `src/core/teach.ts` decides what may be kept (never a password,
+a card number or a code), tidies it into steps by role and name, puts them in words, and saves them on a route as `shown`.
+Running such a route replays the steps in plain code: each control is found again by its name on the screen of now, risky steps
+go through the same yes as everywhere else, and nothing is paid. A model gets the steps in words only when a control is gone or
+the route is asked for in a different way.
+
 ## Choices worth knowing
 
 * The pages have no network access and no Node. They reach the main process only through the names listed in

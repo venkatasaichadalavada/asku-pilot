@@ -56,4 +56,12 @@ export interface LogEntry {
   id: string; at: number; task: string; outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[];
   ms: number; model: string; input: number; output: number; cost: number | null;
 }
-export interface Route { id: string; name: string; task: string; hints: string[] }
+/**
+ * One thing the person did while Asku watched (src/core/teach.ts). Controls are kept by role and name, never by where they
+ * were. `yours` is a step he never repeats, such as a password: there he stops and hands over.
+ */
+export interface ShownStep {
+  do: 'app' | 'url' | 'click' | 'double_click' | 'right_click' | 'type' | 'key' | 'scroll' | 'yours';
+  app: string; role?: string; name?: string; text?: string; keys?: string; url?: string; dy?: number; why?: 'password' | 'card' | 'code' | 'unread';
+}
+export interface Route { id: string; name: string; task: string; hints: string[]; /** Shown once by the person, step by step. */ shown?: ShownStep[] }

@@ -42,6 +42,9 @@ point at him.
 
 * **Codes from your messages.** On a Mac, when a site texts you a code, Asku finds it in Messages and types it after your yes. No model sees it.
 * **Routes.** Save a task you repeat and run it again by its name.
+* **Show him once.** Say "watch me", do a task yourself, and say "done". Asku tells you what he saw and keeps it as a route. Say
+  its name and he does it the same way, or ask for it a little differently: "weekly report with November instead of October".
+  While he watches, nothing is sent anywhere, and he never keeps a password, a card number or a code.
 * **He gets to know you.** Tell him your name or how you like things, and his work fits you. You can read and delete all of it.
 * **Yours.** Pick Asku's color, what his words sit on, where he sits and how fast he moves.
 
