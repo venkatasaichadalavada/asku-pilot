@@ -10,6 +10,8 @@ export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&
 const svg = (d: string, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const I = {
   micoff: svg('<path d="M9 5.5V11a3 3 0 0 0 4.6 2.5M15 10.8V6a3 3 0 0 0-5.2-2M5.5 11.5a6.5 6.5 0 0 0 10.6 5M18.5 11.5c0 .9-.2 1.700-.5 2.500M12 18v3M4 3.500l16 17"/>'),
+  /** Record a route: a ring with a dot. While he watches it is a square, the sign for stop. */
+  rec: svg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none"/>'), recstop: svg('<circle cx="12" cy="12" r="8.5"/><rect x="8.6" y="8.6" width="6.8" height="6.8" rx="1.6" fill="currentColor" stroke="none"/>'),
   mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>'),
   up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>', 2.4), screen: svg('<rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M9 21h6"/>'),
   hand: svg('<path d="M5 4l13 6-5.5 2L10 18z"/>'), chip: svg('<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>'),

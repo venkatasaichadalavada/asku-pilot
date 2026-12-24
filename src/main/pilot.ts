@@ -36,6 +36,7 @@ import type { Approval, LogEntry, LogStep, Picture, Provider, Rect, Route, Shown
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { adapt, goesOnPlaying, keep, listed as shownList, mostMs, mostSteps, nameSaid, playedSays, readSeen, replay, routeFrom, said, shownNote, taughtAsk, teachAsk, teachDrop, teachEnd, tidy, watchingSays, type Adapted, type Played, type Player as Replayer, type Timed } from '../core/teach.ts';
+import { hearRoute, listedNames, routeSaid, runsRoute, type LastRoute } from '../core/routes.ts';
 import { middle } from '../core/screen.ts';
 import { Apps } from './apps.ts';
 import type { Engine } from './engine.ts';
@@ -155,7 +156,7 @@ export class Pilot {
 
   /** Words typed or spoken. What they mean depends on what Asku is waiting for. */
   submit(words: string): void {
-    const text = words.trim();
+    const text = hearRoute(words.trim(), this.store.settings.routes.map((r) => r.name));
     if (!text) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
     if (this.settleApproval) return this.answerApproval(plainYes(text), text);
@@ -329,6 +330,7 @@ export class Pilot {
   stop(): void {
     // Stops the work, not the listening: the microphone has its own button.
     if (this.teach) return this.stopLesson();
+    if (this.wondering) return this.answerQuestion('');
     if (this.settleSoon) return this.answerSoon(false);   // the draft stays, and he says so
     if (this.state.soon) return this.answerQuestion('skip');
     if (this.starting && !this.agent.running) { this.starting.stopped = true; this.starting.quit?.abort(); }
@@ -411,7 +413,7 @@ export class Pilot {
     if (onlySwearing(said)) return;
     const waiting = this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon, busy = this.agent.running || this.starting;
     if (!waiting && busy && gibberish(said)) return;
-    if (!waiting && !busy && !this.teach && !teachAsk(said) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
+    if (!waiting && !busy && !this.teach && !teachAsk(said) && !routeSaid(this.store.settings.routes, said, this.lastRoute) && !this.quick(said) && !seenProduct(said) && chatter(said, Date.now() - this.answeredAt, this.state.mode === 'reply' && /\?\W*$/.test(this.state.reply))) return;
     // Asku began to think while they only took a breath. Nothing has been touched yet, so he starts again with the whole sentence.
     if (!waiting && this.agent.running && this.aloud && !this.agent.hands && !this.drawn && this.spoken.words && this.began - this.handed < 3500) {
       const whole = `${understand(this.spoken.words, this.store.settings.words)} ${this.learnWords(spokenAddress(respell(said).text))}`;
@@ -1376,6 +1378,7 @@ export class Pilot {
   private rejoined = '';
   private async run(words: string, note = ''): Promise<void> {
     if (this.starting || this.teach) return;   // while he watches, he does nothing himself
+    if (this.lastRoute) this.lastRoute = { ...this.lastRoute, loose: false };
     const shown = this.shownWay(words); if (shown === false) return;
     const now = this.starting = { stopped: false, words: [] as string[] }; this.lastWords = words; this.seen = null;
     const aloud = this.byVoice;
@@ -1454,6 +1457,7 @@ export class Pilot {
     }
     if (quick && !shop && !touches(mine, quick) && await this.fast(words, quick)) return;
     const s = this.store.settings, route = findRoute(s.routes, words), nth = quick || route ? null : pick(words, site);
+    if (route) this.lastRoute = { id: route.id, loose: true };
     // What they showed once is done again the same way, without a model. Only when that can't go on does a model get the steps.
     let shownSays = '';
     if (route?.shown?.length) { const as = this.shownAs; this.shownAs = null; const r = as?.model ? shownNote(as.steps, { change: as.change }) : await this.playShown(route, as); if (r === true) return; shownSays = r; }
@@ -1552,8 +1556,44 @@ export class Pilot {
     if (this.agent.running || this.starting) return false;
     const routes = this.store.settings.routes;
     if (taughtAsk(routes, text)) { void this.run(text); return true; }
+    const r = findRoute(routes, text) ? null : routeSaid(routes, text, this.lastRoute);
+    if (r) { void this.routeAsked(r); return true; }
     const ask = findRoute(routes, text) || this.watcher.read(text) ? null : teachAsk(text); if (!ask) return false;
     void this.beginLesson(ask.name); return true;
+  }
+  /** The route most recently saved or run, for "the same route" and "do it again". */
+  private lastRoute: LastRoute | null = null;
+  /** A question of his own is open, which Stop and Escape close like any other. */
+  private wondering = false;
+  private async wonder(question: string, choices: string[] = []): Promise<string> {
+    if (!this.bar.isVisible()) this.bar.showInactive();
+    this.wondering = true;
+    const answer = await new Promise<string>((done) => { this.settleQuestion = done; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'ask', question, choices }); });
+    this.wondering = false; return answer.trim();
+  }
+  /** The Route button: starts watching, and pressed again it ends the way "done" does. */
+  record(): void { if (this.teach) { if (!this.teach.ending) void this.endLesson(true); } else void this.beginLesson(''); }
+  /** "Record a route", "do the route", "the same route for Ravi": routes asked for without their name (src/core/routes.ts). */
+  private async routeAsked(r: NonNullable<ReturnType<typeof routeSaid>>): Promise<void> {
+    const rest = () => this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    const go = (route: Route, change: string) => void this.run(!change ? route.name : route.shown?.length ? `${route.name} ${change}` : `${route.task} This time: ${change}`);
+    if (r.do === 'none') return this.tell('**You have no routes yet.** Say “record a route”, do the task once yourself, and say “done”.');
+    if (r.do === 'list') return this.tell(`**Your routes:** ${listedNames(r.names, 12)}. Say a name and I do it.`);
+    if (r.do === 'run') return go(r.route, r.change);
+    if (r.do === 'which') {
+      const said = await this.wonder(`Which route? You have ${listedNames(r.names)}.`, r.names.length <= 4 ? r.names : []), routes = this.store.settings.routes;
+      if (!said || teachDrop(said) || /^(?:stop|cancel|none|no|nothing|skip)\b/i.test(said)) return rest();
+      const route = findRoute(routes, said) ?? routes.find((x) => said.toLowerCase().includes(x.name.toLowerCase()));
+      return route ? go(route, r.change) : this.tell(`**I have no route called “${said.slice(0, 60)}”.** You have ${listedNames(r.names)}.`);
+    }
+    // "Save this as a route" right after a task: that task is the route. Otherwise he watches them do it.
+    if (!r.kept || this.state.mode !== 'reply' || !this.state.canSave) return this.beginLesson(r.name);
+    const last = this.lastTask(), said = await this.wonder('What should I call this route?'), wanted = !said || teachDrop(said) ? '' : nameSaid(said);
+    if (!wanted) return this.tell('Okay, I did not save it.');
+    const routes = this.store.settings.routes, taken = (n: string) => routes.some((x) => x.name.toLowerCase() === n.toLowerCase()), id = randomUUID();
+    let name = wanted; for (let i = 2; taken(name); i++) name = `${wanted.slice(0, 56)} ${i}`;
+    this.store.set({ routes: [...routes, { id, name, ...last }] }); this.onDone(); this.lastRoute = { id, loose: true };
+    this.tell(`**Saved as “${name}”.** Say “${name.toLowerCase()}” and I do it again.`);
   }
   /** From Settings: the same route, shown once more. */
   watchAgain(id: string): void { const r = this.store.settings.routes.find((x) => x.id === id); if (r) void this.beginLesson(r.name, r.id); }
@@ -1593,20 +1633,22 @@ export class Pilot {
     const answer = await new Promise<{ yes: boolean; words: string }>((settle) => { this.settleApproval = settle; this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'approve', approval: { guard: 'system', yes: 'Save it', title: 'Here is what I saw', detail: `${why ? `${why} ` : ''}${old ? `Save it as “${old.name}” again?` : t.name ? `Save it as “${first}”?` : 'Press Save, or type a name for it.'}`, preview: shownList(steps) } }); });
     this.settleApproval = null;
     // "Save it" and "done" are a yes here. Any other words are the name they want for it.
-    const yes = answer.yes || teachEnd(answer.words), named = !yes && answer.words && !teachDrop(answer.words) ? nameSaid(answer.words) : '';
+    const go = runsRoute(answer.words), yes = answer.yes || go || teachEnd(answer.words), named = !yes && answer.words && !teachDrop(answer.words) ? nameSaid(answer.words) : '';
     if (!yes && !named) return done('Okay, I forgot what I saw.');
     const routes = this.store.settings.routes, wanted = old?.name ?? (named || first), taken = (n: string) => routes.some((r) => r.id !== old?.id && r.name.toLowerCase() === n.toLowerCase());
     let name = wanted; for (let i = 2; taken(name); i++) name = `${wanted.slice(0, 56)} ${i}`;
-    const r = routeFrom(name, steps);
-    this.store.set({ routes: old ? routes.map((x) => (x.id === old.id ? { ...x, task: r.task, hints: r.hints, shown: steps } : x)) : [...routes, { id: randomUUID(), ...r }] }); this.onDone();
+    const r = routeFrom(name, steps), id = old?.id ?? randomUUID();
+    this.store.set({ routes: old ? routes.map((x) => (x.id === old.id ? { ...x, task: r.task, hints: r.hints, shown: steps } : x)) : [...routes, { id, ...r }] }); this.onDone(); this.lastRoute = { id, loose: true };
     done(`**Saved as “${r.name}”.** Say “${r.name.toLowerCase()}” and I do it the same way.${steps.some((x) => x.do === 'type') ? ' You can also ask for it a little differently, the way you would say it: with one word instead of another, or for someone else.' : ''}`);
+    // "Do the route", said to the question whether to save it: saved, and done once more.
+    if (go) void this.run(r.name);
   }
 
   /** "Weekly report for Ravi". The name to start with, null when the words are no shown route, false when he has said why not. */
   private shownWay(words: string): string | null | false {
     const t = taughtAsk(this.store.settings.routes, words); if (!t) return null;
     const a = adapt(t.route.shown!, t.change), model = this.hasModel();
-    if (!a && !model) { this.tell(`**I can’t tell what to change in “${t.route.name}”.** Say it like “${t.route.name.toLowerCase()} with November instead of October”. With a key or a model on this computer I can work out more.`); return false; }
+    if (!a && !model) { this.tell(`**I can’t tell what to change in “${t.route.name}”.** Say it like “${t.route.name.toLowerCase()} but change Maya to Ravi”, with the old word and the new one. With a key or a model on this computer I can work out more.`); return false; }
     // A model reads the request itself and may change more than one word. Without one, the new value goes where the old one was typed.
     this.shownAs = { steps: a?.steps ?? t.route.shown!, swaps: a?.swaps ?? [], change: t.change, model };
     return t.route.name;
@@ -2094,7 +2136,7 @@ export class Pilot {
     if (process.env.ASKU_TRACE && (change.status || change.reply || change.mode)) console.log('  bar:', change.mode ?? '', change.status ?? '', (change.reply ?? '').slice(0, 200));
     // The end of one part is not the end of the request, so it is kept and not shown.
     if (this.part && change.mode && /^(?:reply|problem|rest)$/.test(change.mode)) { this.part.shown = { ...this.part.shown, ...change }; return; }
-    this.state = { ...this.state, ...change }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state);
+    this.state = { ...this.state, ...change, recording: !!this.teach && !this.teach.ending }; this.onState(this.state); this.send(this.bar, 'bar:state', this.state);
   }
   private send(w: BrowserWindow, name: string, ...args: unknown[]): void { if (!w.isDestroyed()) w.webContents.send(name, ...args); }
 }

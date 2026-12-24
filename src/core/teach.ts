@@ -24,11 +24,11 @@ export function teachAsk(words: string): { name: string } | null {
   if (bare.test(t)) return { name: '' };
   const m = /^(?:watch me|let me (?:show|teach) you|i(?:'ll| will| want to|'m going to| am going to| can) (?:show|teach) you|learn how (?=to\b|i\b))(?:[,:]? +(.+))?$/i.exec(t);
   if (!m) return null;
-  const rest = (m[1] ?? '').replace(/^(?:how (?:to|i)|to|while i|as i|do|doing)\b */i, '').replace(/\b(?:once|first|now|and (?:learn|remember|save)(?: (?:it|this|that))?)$/i, '').trim().replace(/^(?:it|this|that|how|something|a task|once)$/i, '');
+  const rest = (m[1] ?? '').replace(/^(?:and |then )?(?:save|record|keep|remember|make|store|turn) (?:this|that|it|what i do)?(?: ?(?:as|into|in))? ?(?:a|my|the)(?: new)? route\b.*$/i, '').replace(/(?:[, ]+(?:okay|ok|please))+$/i, '').replace(/^(?:how (?:to|i)|to|while i|as i|do|doing)\b */i, '').replace(/\b(?:once|first|now|and (?:learn|remember|save)(?: (?:it|this|that))?)$/i, '').trim().replace(/^(?:it|this|that|how|something|a task|once)$/i, '');
   return { name: tidyName(rest) };
 }
-/** "Done", "that's it", "stop watching". */
-export const teachEnd = (words: string) => /^(?:(?:ok|okay|all right|alright|and)[, ]+)?(?:done|i(?:'m| am) done|that(?:'s| is) (?:it|all)|finished|i(?:'m| am) finished|stop watching|you can stop(?: watching)?|stop|end|save (?:it|that|this))(?:[, ]+(?:now|asku|thanks|thank you|please))*[.! ]*$/i.test(words.trim().replace(/[\u2018\u2019]/g, "'"));
+/** "Done", "that's it", "stop watching", "stop recording", "save the route". */
+export const teachEnd = (words: string) => /^(?:(?:ok|okay|all right|alright|and|yeah|yes|yep|yup|right|so)[, ]+)*(?:(?:i(?:'m| am) )?(?:done|finished)(?: recording| with (?:it|that|this|the route))?|that(?:'s| is) (?:it|all|the route)|(?:you can )?stop(?: watching| recording)?|end|(?:stop|end|finish|save|keep|store) (?:the |this |that |my )?(?:route|recording|lesson)|save (?:it|that|this)(?: as (?:a|my|the)(?: new)? route)?)(?:[, ]+(?:now|asku|thanks|thank you|please|okay|ok))*[.! ]*$/i.test(words.trim().replace(/[\u2018\u2019]/g, "'"));
 /** "Never mind": what was seen is thrown away. */
 export const teachDrop = (words: string) => /^(?:cancel|never ?mind|forget (?:it|that|this)|don'?t save(?: (?:it|that|this))?|throw (?:it|that) away|discard(?: (?:it|that))?)[.! ]*$/i.test(words.trim().replace(/[\u2018\u2019]/g, "'"));
 /** What they answer when asked for a name. */
@@ -232,7 +232,7 @@ export function taughtAsk(routes: Route[], words: string): { route: Route; chang
     const name = bare(r.name).split(' ').filter(Boolean).map(rx).join('[^\\p{L}\\p{N}]+'); if (!name) continue;
     const m = new RegExp(`^(?:please[, ]+)?(?:(?:run|start|do|fly|open|launch|repeat)\\s+)?(?:(?:my|the)\\s+)?${name}(?:\\s+route)?(?![\\p{L}\\p{N}])[\\s,:;]*(.*)$`, 'iu').exec(t);
     const rest = m?.[1]?.replace(/[.!]+$/, '').trim();
-    if (rest && /^(?:but|and|this time|only|except|for|with|to|using|on|in|instead|not|where|replac\w+|chang\w+|use)\b/i.test(rest)) return { route: r, change: rest };
+    if (rest && /^(?:but|and|this time|only|except|for|with|to|using|on|in|instead|not|where|replac\w+|chang\w+|swap\w*|use)\b/i.test(rest)) return { route: r, change: rest };
   }
   return null;
 }
@@ -243,14 +243,91 @@ const kindOf = (w: string) => (months.test(w) ? 'month' : days.test(w) ? 'day' :
 const value = (t: string) => t.replace(/^[\s"“”'‘’]+|[\s"“”'‘’.,!?]+$/g, '').trim();
 
 export interface Adapted { steps: ShownStep[]; swaps: [from: string, to: string][] }
+
+/** What a value is, when it shows: a phone number goes where the phone number was typed, a name where the name was. */
+type Kind = 'phone' | 'email' | 'date' | 'month' | 'day' | 'number' | 'name';
+const monthW = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const dateW = `(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[/-]\\d{1,2}(?:[/-]\\d{2,4})?|\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{1,2}(?:st|nd|rd|th)?(?: of)? ${monthW}(?:,? \\d{4})?|${monthW} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?)`;
+const phoneW = '\\+?\\(?\\d[\\d ().-]{5,}\\d', emailW = '[^\\s@,;<>()]+@[^\\s@,;<>()]+\\.[a-z]{2,}';
+const isDate = (t: string) => new RegExp(`^${dateW}$`, 'i').test(t), isPhone = (t: string) => new RegExp(`^${phoneW}$`).test(t) && t.replace(/\D/g, '').length >= 7 && !isDate(t);
+const nameLike = (t: string) => /^\p{L}[\p{L}'’.-]*(?: \p{L}[\p{L}'’.-]*){0,2}$/u.test(t.trim()) && !kindOf(t.trim());
+const valueKind = (t: string): Kind | null => (isDate(t) ? 'date' : isPhone(t) ? 'phone' : kindOf(t) ?? (nameLike(t) ? 'name' : null));
+const takesPerson = /\b(?:to|recipients?|name|who|search|find|contact|person|people|invite)\b/i;
+const kindWord = '(?:(?:phone|mobile|cell|telephone|contact)(?: number)?|number|e-?mail(?: address)?|mail|names?|person|recipient|contact|date|day|month)';
+const kindFor = (w: string): Kind => (/number|phone|mobile|cell/i.test(w) ? 'phone' : /mail/i.test(w) ? 'email' : /date/i.test(w) ? 'date' : /day/i.test(w) ? 'day' : /month/i.test(w) ? 'month' : 'name');
+/** Where one value ends and the next change begins: "for Maya | with 0400999888", "Maya to Ravi | and the phone number to …". */
+const stop = `(?=\\s*(?:$|[,;]|\\b(?:and|but)\\s+(?:also\\s+)?(?:chang|replac|swap|use\\b|set\\b|with\\b|for\\b|the\\b|a new\\b|his\\b|her\\b|their\\b|${kindWord}\\b|\\+?\\d|\\S+@)|\\b(?:with|for|using|but)\\s))`;
+interface Clause { from?: string; kind?: Kind; to: string }
+/** The request cut into its changes. Null when it is not said that way, which leaves it to the plain reading below. */
+function clauses(change: string): Clause[] | null {
+  let c = change.trim().replace(/[.!]+$/, ''); const out: Clause[] = [];
+  for (let n = 0; n < 6; n++) {
+    c = c.replace(/^(?:[\s,;]|(?:and|but|this time|only|also|then|just)\b)+/i, ''); if (!c) break;
+    let m: RegExpExecArray | null;
+    if ((m = new RegExp(`^(?:chang(?:e|ing)|replac(?:e|ing)|swap(?:ping)?|set) (.+?) (?:to|with|for|by|into) (.+?)${stop}`, 'i').exec(c))) {
+      const what = value(m[1]!).replace(/^(?:the|a|an|his|her|their|that|this|my) /i, ''), to = value(m[2]!);
+      out.push(new RegExp(`^${kindWord}$`, 'i').test(what) ? { kind: kindFor(what), to } : { from: value(m[1]!), to });
+    } else if ((m = new RegExp(`^(?:use |with |using |for |to )?(.+?) (?:instead of|rather than|in place of) (.+?)${stop}`, 'i').exec(c))) out.push({ from: value(m[2]!), to: value(m[1]!) });
+    else if ((m = new RegExp(`^(?:with |using |for |to |use )?(?:the |a |an |a new |new |his |her |their |this )?(${kindWord})(?: as| is| of| to| being|:)? (.+?)${stop}`, 'i').exec(c)) && fits(kindFor(m[1]!), value(m[2]!))) out.push({ kind: kindFor(m[1]!), to: value(m[2]!) });
+    else if ((m = new RegExp(`^(?:for|with|to|using|on|in) (.+?)${stop}`, 'i').exec(c)) || (n > 0 && (m = new RegExp(`^(.+?)${stop}`, 'i').exec(c)))) out.push({ to: value(m[1]!) });
+    else return null;
+    c = c.slice(m[0].length);
+  }
+  return c.trim() || !out.length || out.some((x) => !x.to) ? null : out;
+}
+/** "The phone number 0400…" names a phone number. "For Mail Team" names nobody's email. */
+const fits = (kind: Kind, to: string) => { const v = valueKind(to); return kind === 'name' ? !!to : kind === 'phone' ? v === 'phone' || v === 'number' : kind === 'date' ? v === 'date' || v === 'month' || v === 'day' : v === kind; };
+/** Every value of that kind that was typed, each once. */
+function typedOf(kind: Kind, slots: ShownStep[]): string[] {
+  const all = (w: string, ok: (t: string) => boolean = () => true) => slots.flatMap((s) => s.text!.match(new RegExp(w, 'gi')) ?? []).map((t) => t.trim()).filter(ok);
+  const words = (k: string) => slots.flatMap((s) => s.text!.split(/[^\p{L}\p{N}@.+_-]+/u).map((w) => w.replace(/[.,]+$/, '')).filter((w) => kindOf(w) === k));
+  const found = kind === 'date' ? all(dateW) : kind === 'email' ? all(emailW) : kind === 'phone' ? all(phoneW, isPhone) : kind === 'name' ? [] : words(kind).filter((w) => kind !== 'number' || w.replace(/\D/g, '').length < 7);
+  return found.filter((w, i) => found.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i);
+}
 /**
  * Puts the new value where the old one was typed. Null when the words do not say which value they mean, which is when
  * a model has to read them. Only what the person typed is ever changed: never a button, a key or a step that is theirs.
+ * Several changes in one request work when each new value shows what it is: a phone number takes the place of the phone
+ * number that was typed, an email of the email, a date of the date, a name of the name. It never guesses.
  */
 export function adapt(shown: ShownStep[], change: string): Adapted | null {
+  const list = clauses(change), lone = list?.length === 1 && !list[0]!.kind;
+  return adaptMany(shown, change, list) ?? (lone ? adaptOne(shown, change) : null);
+}
+function adaptMany(shown: ShownStep[], change: string, list: Clause[] | null): Adapted | null {
+  const kinds = list?.map((x) => x.kind ?? (x.from ? null : valueKind(x.to))) ?? [];
+  // One plain value, or two that both read like names, is read the plain way.
+  if (!list || !(list.length > 1 ? list.some((x, i) => x.kind || x.from || (kinds[i] && kinds[i] !== 'name')) : list[0]!.kind || kinds[0] === 'phone' || kinds[0] === 'date')) return adaptOne(shown, change);
+  let steps = shown; const swaps: Adapted['swaps'] = [], used = new Set<string>();
+  const put = (from: string, to: string): boolean => {
+    const find = new RegExp(from.includes('@') ? `(?<![\\p{L}\\p{N}])${rx(from)}(?![\\p{L}\\p{N}])` : `(?<![\\p{L}\\p{N}@._-])${rx(from)}(?![\\p{L}\\p{N}@]|[._-][\\p{L}\\p{N}]*@)`, 'giu'); let was = '';
+    if (used.has(from.toLowerCase())) return false;
+    steps = steps.map((s) => { if (s.do !== 'type' || !s.text) return s; const text = s.text.replace(find, (old) => { was ||= old; return to; }); return text === s.text ? s : { ...s, text }; });
+    if (was) { swaps.push([was, to]); used.add(from.toLowerCase()); used.add(to.toLowerCase()); } return !!was;
+  };
+  for (const [i, x] of list.entries()) {
+    if (x.from) { if (!put(x.from, x.to)) return null; continue; }
+    let kind = x.kind ?? kinds[i]; const v = valueKind(x.to); if (!kind) return null;
+    if (kind === 'date' && (v === 'month' || v === 'day')) kind = v;
+    const slots = steps.filter((s) => s.do === 'type' && s.text && !used.has(s.text.toLowerCase()));
+    if (kind === 'name') {
+      // The box that takes a person, or else the one thing typed that reads like a name.
+      const who = slots.filter((s) => takesPerson.test(s.name ?? '')), names = slots.filter((s) => nameLike(s.text!)), pool = [...new Set((who.length ? who : names).map((s) => s.text!))];
+      if (pool.length !== 1) return null;
+      if (nameLike(pool[0]!)) { if (!put(pool[0]!, x.to)) return null; continue; }
+      steps = steps.map((s) => (s.do === 'type' && s.text === pool[0] ? { ...s, text: x.to } : s)); swaps.push([pool[0]!, x.to]); used.add(x.to.toLowerCase()); continue;
+    }
+    // "The number 5" is a plain number, not a phone number.
+    if (kind === 'phone' && v === 'number') kind = 'number';
+    const found = typedOf(kind, slots).filter((w) => !used.has(w.toLowerCase()));
+    if (found.length !== 1 || !put(found[0]!, x.to)) return null;
+  }
+  return { steps, swaps };
+}
+function adaptOne(shown: ShownStep[], change: string): Adapted | null {
   const c = change.trim().replace(/[.!]+$/, ''), slots = shown.filter((s) => s.do === 'type' && s.text), swaps: Adapted['swaps'] = [];
   const put = (from: string, to: string): ShownStep[] | null => {
-    const find = new RegExp(`(?<![\\p{L}\\p{N}])${rx(from)}(?![\\p{L}\\p{N}])`, 'giu'); let was = '';
+    const find = new RegExp(from.includes('@') ? `(?<![\\p{L}\\p{N}])${rx(from)}(?![\\p{L}\\p{N}])` : `(?<![\\p{L}\\p{N}@._-])${rx(from)}(?![\\p{L}\\p{N}@]|[._-][\\p{L}\\p{N}]*@)`, 'giu'); let was = '';
     const steps = shown.map((s) => { if (s.do !== 'type' || !s.text) return s; const text = s.text.replace(find, (old) => { was ||= old; return to; }); return text === s.text ? s : { ...s, text }; });
     if (was) swaps.push([was, to]); return was ? steps : null;
   };

@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
   };
 
   nativeTheme.themeSource = 'light';
-  const sky = 'html{background:linear-gradient(120deg,#dbe7f1,#9db8cc 60%,#5d7f6c)!important}', rest = { mode: 'rest', listening: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null };
+  const sky = 'html{background:linear-gradient(120deg,#dbe7f1,#9db8cc 60%,#5d7f6c)!important}', rest = { mode: 'rest', listening: false, recording: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null };
   const bar = await open('bar', 480, 270, sky), at = (x, y) => bar.webContents.sendInputEvent({ type: 'mouseMove', x, y });
   const state = async (s) => { bar.webContents.send('bar:state', { ...rest, ...s }); return shot(bar, 1900); };
   bar.webContents.send('look', look(false));
