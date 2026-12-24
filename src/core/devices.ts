@@ -5,6 +5,7 @@ import type { ScreenElement } from './types.ts';
 export type DeviceAsk =
   | { do: 'switch'; what: 'wifi' | 'bluetooth'; on: boolean }
   | { do: 'connect' | 'disconnect'; name: string }
+  | { do: 'network'; name: string }
   | { do: 'output'; name: string };
 
 const hello = /^(?:(?:hey|hi|ok|okay)[, ]+)?(?:asku[, ]+)?(?:(?:can|could|would|will) you |please |i want (?:you )?to |i need (?:you )?to )*(?:please )?/i;
@@ -21,6 +22,12 @@ export function deviceAsk(words: string): DeviceAsk | null {
   if ((m = /^(?:turn|switch|put) (on|off) (?:the |my )?(wi-?fi|wi fi|wireless|bluetooth|blue tooth)$/.exec(s))) return { do: 'switch', what: net(m[2]!), on: m[1] === 'on' };
   if ((m = /^(?:turn|switch|put) (?:the |my )?(wi-?fi|wi fi|wireless|bluetooth|blue tooth) (on|off)$/.exec(s))) return { do: 'switch', what: net(m[1]!), on: m[2] === 'on' };
   if ((m = /^(enable|disable|start|stop) (?:the |my )?(wi-?fi|wi fi|wireless|bluetooth|blue tooth)$/.exec(s))) return { do: 'switch', what: net(m[2]!), on: /enable|start/.test(m[1]!) };
+  // "Open Bluetooth settings and connect to my magic mouse": the page is named, so any device on it may be meant.
+  if ((m = /^(?:open|go to|show)(?: the| my)? bluetooth(?: settings?| page| menu)?(?:,? and(?: then)?|,? then|,) (connect|disconnect|pair)(?: (?:to|with|from))?(?: (.{2,50}))?$/.exec(s))) return { do: m[1] === 'disconnect' ? 'disconnect' : 'connect', name: thing(m[2] ?? '') };
+  if ((m = /^(connect|disconnect|pair)(?: (?:to|with|from))? (.{2,50}?) (?:on|in|from|via|over|through|using|with) bluetooth$/.exec(s))) return { do: m[1] === 'disconnect' ? 'disconnect' : 'connect', name: thing(m[2]!) };
+  if ((m = /^(?:connect|pair)(?: to| with)? (?:my |the )?(.{2,50}?(?:mouse|keyboard|trackpad|controller|speaker|watch|tablet|pen))$/.exec(s))) return { do: 'connect', name: thing(m[1]!) };
+  // Another network: "connect to the Home wifi", "switch wifi to Office", "join the network called Cafe".
+  if ((m = /^(?:connect|join|switch|change)(?: (?:to|me to|the wi-?fi to|wi-?fi to|my wi-?fi to|the network to))? (?:the |my |a )?(?:(?:wi-?fi|wireless|network)(?: network)? (?:called |named )?(.{2,40})|(.{2,40}?) (?:wi-?fi|wireless|network|hotspot)(?: network)?)$/.exec(s))) { const n = (m[1] ?? m[2] ?? '').replace(/^(?:to |called |named )+/, '').trim(); if (n && !/^(?:different|another|other|new|the|a|my)$/.test(n)) return { do: 'network', name: n }; }
   if ((m = /^(?:disconnect|unpair from|turn off) (?:from )?(.{2,40})$/.exec(s)) && sounding.test(m[1]!)) return { do: 'disconnect', name: thing(m[1]!) };
   // "Connect my earphones, let the audio come from my earphones": the first half says it all.
   if ((m = /^(connect|pair|turn on|use)(?: to| with)? (.{2,40}?)(?:[, ]+(?:and |so |then |let |to |for |with ).*)?$/.exec(s)) && (sounding.test(m[2]!) || /^(?:connect|pair)/.test(m[1]!) && /^my /.test(m[2]!)) && !/\b(?:wi-?fi|internet|network|vpn|hotspot|printer|phone|server|account|email|calendar)\b/.test(m[2]!)) return { do: 'connect', name: thing(m[2]!) };
@@ -44,19 +51,36 @@ export const isOn = (e: ScreenElement) => /^(?:1|on)$/i.test(e.value);
 export interface Row { name: ScreenElement; status: string }
 const general = /^(?:earphones?|ear ?buds?|buds?|headphones?|headsets?|ear ?pods?|speakers?)$/;
 /** The line of a device: by the name that was said, else the first thing for the ears. Connected ones come first. */
-export function deviceRow(elements: ScreenElement[], name: string, o: { status?: boolean } = {}): Row | null {
-  const texts = elements.filter((e) => e.role === 'text' && said(e)), want = low(name).replace(/^(?:my|the) /, ''), words = want.split(' ').filter((w) => w.length > 1 && !general.test(w));
-  const state = (e: ScreenElement) => { const s = texts.find((x) => x !== e && Math.abs(x.rect[0] - e.rect[0]) < 12 && x.rect[1] > e.rect[1] && x.rect[1] - e.rect[1] < 34 && /^(?:not connected|connected|connecting|bluetooth|built-in|airplay|usb)/i.test(said(x))); return s ? said(s) : ''; };
-  const rows = texts.map((e) => ({ name: e, status: state(e) })).filter((r) => !o.status || r.status).filter((r) => !/^(?:not connected|connected\b|connecting|bluetooth$|built-in$|airplay$|my devices|nearby devices|output|input)/i.test(said(r.name)) || !r.status);
-  const fits = (r: Row) => { const n = low(said(r.name)); return words.length ? words.every((w) => n.includes(w)) : false; };
-  const named = rows.filter((r) => r.status && fits(r));
-  const kind = named.length ? named : general.test(want) || !words.length || sounding.test(want) ? rows.filter((r) => r.status && sounding.test(said(r.name)) && (words.length ? words.some((w) => low(said(r.name)).includes(w)) || general.test(want) || /air ?pods?/.test(want) && /airpods/i.test(said(r.name)) : true)) : [];
-  const pool = kind.length ? kind : !words.length || general.test(want) ? rows.filter((r) => r.status && /head|ear|pod|bud|beats/i.test(said(r.name))) : [];
-  return pool.sort((a, b) => Number(/^connected/i.test(b.status)) - Number(/^connected/i.test(a.status)))[0] ?? null;
+export function deviceRow(elements: ScreenElement[], name: string, _o: { status?: boolean } = {}): Row | null {
+  const texts = elements.filter((e) => e.role === 'text' && said(e)), want = low(name).replace(/^(?:my|the) /, ''), words = want.split(' ').filter((w) => w.length > 1 && !general.test(w) && !/^(?:device|one|it|that|this)$/.test(w));
+  const state = (e: ScreenElement) => { const s = texts.find((x) => x !== e && Math.abs(x.rect[0] - e.rect[0]) < 12 && x.rect[1] > e.rect[1] && x.rect[1] - e.rect[1] < 34 && /^(?:not connected|connected|connecting)/i.test(said(x))); return s ? said(s) : ''; };
+  const rows = texts.map((e) => ({ name: e, status: state(e) })).filter((r) => r.status && !/^(?:not connected|connected\b|connecting)/i.test(said(r.name)));
+  const first = (list: Row[]) => [...list].sort((a, b) => Number(/^connected/i.test(b.status)) - Number(/^connected/i.test(a.status)))[0] ?? null;
+  // A name heard by ear is rarely exact: "Venkat size magic mouse" is "Venkat sai's Magic Mouse". Most of its words must be there, and one that is no owner's name.
+  if (words.length) {
+    const score = (r: Row) => { const n = low(said(r.name)).split(/[^a-z0-9]+/); return words.filter((w) => n.some((x) => x === w || x.length > 3 && w.length > 3 && (x.startsWith(w) || w.startsWith(x)))).length; };
+    const best = rows.map((r) => ({ r, n: score(r) })).filter((x) => x.n > 0 && x.n >= Math.ceil(words.length / 2)).sort((a, b) => b.n - a.n || Number(/^connected/i.test(b.r.status)) - Number(/^connected/i.test(a.r.status)));
+    if (best[0] && (!best[1] || best[1].n < best[0].n || low(said(best[0].r.name)) === low(said(best[1].r.name)))) return best[0].r;
+    if (best[0]) { const exact = best.filter((x) => x.n === best[0]!.n); const kind = exact.filter((x) => sounding.test(want) && sounding.test(said(x.r.name))); return kind.length === 1 ? kind[0]!.r : null; }
+  }
+  // "My earphones", with no name: the first thing for the ears. Connected ones come first.
+  if (general.test(want) || sounding.test(want) && !words.length) return first(rows.filter((r) => /head|ear|pod|bud|beats/i.test(said(r.name))));
+  return null;
+}
+/** The names on the page, to ask which one was meant. */
+export function deviceNames(elements: ScreenElement[]): string[] {
+  const texts = elements.filter((e) => e.role === 'text' && said(e));
+  return texts.filter((e) => texts.some((x) => x !== e && Math.abs(x.rect[0] - e.rect[0]) < 12 && x.rect[1] > e.rect[1] && x.rect[1] - e.rect[1] < 34 && /^(?:not connected|connected|connecting)/i.test(said(x)))).map(said).filter((n) => !/^(?:not connected|connected\b)/i.test(n));
+}
+/** A network on the Wi-Fi page, by its name. */
+export function networkRow(elements: ScreenElement[], name: string): ScreenElement | null {
+  const want = low(name).split(' ').filter((w) => w.length > 1), texts = elements.filter((e) => e.role === 'text' && said(e) && said(e).length < 40);
+  const hit = texts.map((e) => ({ e, n: want.filter((w) => low(said(e)).includes(w)).length })).filter((x) => x.n === want.length && want.length > 0).sort((a, b) => said(a.e).length - said(b.e).length);
+  return hit[0]?.e ?? null;
 }
 export const connected = (r: Row) => /^connected/i.test(r.status);
 /** The button that shows on a device's line when the pointer is over it. */
-export function lineButton(elements: ScreenElement[], row: Row, what: 'connect' | 'disconnect'): ScreenElement | undefined {
+export function lineButton(elements: ScreenElement[], row: { name: ScreenElement }, what: 'connect' | 'disconnect'): ScreenElement | undefined {
   return elements.find((e) => e.role === 'button' && low(e.name) === what && Math.abs(e.rect[1] + e.rect[3] / 2 - (row.name.rect[1] + 16)) < 26);
 }
 /** Where sound can go, on the Sound page: the line with that name, or the Mac's own speakers. */

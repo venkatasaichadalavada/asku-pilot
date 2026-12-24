@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceAsk, deviceRow, isOn, mainSwitch, outputRow, connected, lineButton } from '../../src/core/devices.ts';
+import { deviceAsk, deviceNames, deviceRow, networkRow, isOn, mainSwitch, outputRow, connected, lineButton } from '../../src/core/devices.ts';
 import type { ScreenElement } from '../../src/core/types.ts';
 
 let n = 0;
@@ -20,7 +20,13 @@ test('what was asked', () => {
   assert.deepEqual(deviceAsk('play the sound through the speakers'), { do: 'output', name: 'speakers' });
   assert.deepEqual(deviceAsk('switch audio to my headphones'), { do: 'output', name: 'headphones' });
   assert.deepEqual(deviceAsk('disconnect my airpods'), { do: 'disconnect', name: 'airpods' });
-  for (const t of ['connect to the wifi', 'connect my phone', 'turn on the lights', 'open bluetooth settings', 'what is bluetooth', 'connect me with Maya', 'play some music', 'use the calculator']) assert.equal(deviceAsk(t), null, t);
+  assert.deepEqual(deviceAsk('Can you open Bluetooth settings and connect to Maya size magic mouse'), { do: 'connect', name: 'maya size magic mouse' });
+  assert.deepEqual(deviceAsk('Can you open Bluetooth and connect'), { do: 'connect', name: '' });
+  assert.deepEqual(deviceAsk('connect my magic keyboard'), { do: 'connect', name: 'magic keyboard' });
+  assert.deepEqual(deviceAsk('connect to the Home wifi'), { do: 'network', name: 'home' });
+  assert.deepEqual(deviceAsk('join the wifi network called Cafe Blue'), { do: 'network', name: 'cafe blue' });
+  assert.deepEqual(deviceAsk('switch wifi to Office 5G'), { do: 'network', name: 'office 5g' });
+  for (const t of ['connect to a different network', 'connect my phone', 'turn on the lights', 'open bluetooth settings', 'what is bluetooth', 'connect me with Maya', 'play some music', 'use the calculator']) assert.equal(deviceAsk(t), null, t);
 });
 test('the switch at the top of the page, not one in the list of pages', () => { const s = mainSwitch(blue)!; assert.equal(s.value, '1'); assert.equal(s.rect[0], 660); assert.ok(isOn(s)); assert.ok(isOn({ ...s, value: 'on' })); assert.ok(!isOn({ ...s, value: 'off' })); assert.equal(mainSwitch(blue.map((e) => (e.role === 'checkbox' ? { ...e, value: 'off' } : e)))!.value, 'off'); });
 test('the device that is meant', () => {
@@ -31,6 +37,11 @@ test('the device that is meant', () => {
   assert.match(deviceRow(blue, 'jbl speaker')!.name.value, /JBL/);
   assert.equal(deviceRow(blue, 'sony headphones'), null);
   assert.equal(deviceRow(blue, 'keyboard'), null);
+  assert.match(deviceRow(blue, 'maya size magic mouse')!.name.value, /Magic Mouse/);
+  assert.match(deviceRow(blue, 'magic mouse')!.name.value, /Magic Mouse/);
+  assert.equal(deviceRow(blue, ''), null);
+  assert.equal(deviceRow(blue, 'airpods'), null, 'two AirPods: he asks which');
+  assert.equal(deviceNames(blue).length, 5);
 });
 test('the button on a line', () => { const r = deviceRow(blue, 'airpods max')!, b = el('button', 'Connect', 620, 424); assert.equal(lineButton([...blue, b], r, 'connect'), b); assert.equal(lineButton([...blue, el('button', 'Connect', 620, 300)], r, 'connect'), undefined); });
 test('where the sound goes', () => {
@@ -39,3 +50,4 @@ test('where the sound goes', () => {
   assert.match(outputRow(sound, 'the mac')!.value, /MacBook Pro Speakers/);
   assert.equal(outputRow(sound, 'sony headphones'), null);
 });
+test('a network by its name', () => { const wifi = [el('text', 'Home 5G', 300, 200), el('text', 'Cafe Blue Guest', 300, 240), el('text', 'Other Networks', 300, 170)]; assert.equal(networkRow(wifi, 'cafe blue')!.value, 'Cafe Blue Guest'); assert.equal(networkRow(wifi, 'office'), null); });

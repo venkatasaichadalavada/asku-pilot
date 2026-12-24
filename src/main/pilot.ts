@@ -8,7 +8,8 @@ import { Agent, type Computer, type Outcome, type Person, type Rules } from '../
 import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/write.ts';
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
-import { connected, deviceAsk, deviceRow, isOn, lineButton, mainSwitch, outputRow, pane, type DeviceAsk } from '../core/devices.ts';
+import { promptAsk } from '../core/prompts.ts';
+import { connected, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, type DeviceAsk } from '../core/devices.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, cartOpen, checkoutButton, emptyCart, inBag, inCart, known, offers, onBadge, onPage, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
@@ -810,11 +811,26 @@ export class Pilot {
         if (!row) return null; await press(row, true); did.push(`Chose “${said(row)}” for the sound`); return said(row);
       };
       if (a.do === 'output') { const to = await sound(a.name); return to ? end(`**The sound now plays through “${to}”.**`) : end(`**I don’t see “${a.name}” among the places sound can go.** The Sound page is open. If it is a Bluetooth device, say “connect my ${a.name}”.`, false); }
+      if (a.do === 'network') {
+        let s = await open(pane.wifi, /wi.?fi|network/i); if (!s) return false; did.push('Opened Wi-Fi in Settings');
+        const sw = mainSwitch(s.elements); if (sw && !isOn(sw)) { this.set({ status: 'Turning Wi-Fi on' }); await press(sw); did.push('Turned Wi-Fi on'); await sleep(3500); s = await look(); }
+        let row = networkRow(s.elements, a.name); for (const until = Date.now() + 5000; !row && Date.now() < until && !stopped(); await sleep(400)) row = networkRow((s = await look()).elements, a.name);
+        for (let i = 0; !row && i < 3 && !stopped(); i++) { const mid = s.elements.find((e) => e.role === 'text' && e.rect[0] > Math.min(...s!.elements.map((x) => x.rect[0])) + 200); if (!mid) break; await h.call('scroll', { x: Math.round(mid.rect[0] + 80), y: Math.round(mid.rect[1] + 200), dx: 0, dy: 12 }); await sleep(500); row = networkRow((s = await look()).elements, a.name); }
+        if (!row) return end(`**I don’t see a network called “${a.name}”.** The Wi-Fi page is open with the ones in reach.`, false);
+        const name = said(row); this.set({ status: `Joining ${name.slice(0, 40)}` });
+        let button = lineButton(s.elements, { name: row }, 'connect');
+        if (!button) { await h.call('hover', { x: Math.round(row.rect[0] + 60), y: Math.round(row.rect[1] + row.rect[3] / 2) }); for (const until = Date.now() + 2500; !button && Date.now() < until; await sleep(200)) { s = await look(); button = lineButton(s.elements, { name: networkRow(s.elements, a.name) ?? row }, 'connect'); } }
+        if (!button) return end(`**“${name}” is on the page, but no Connect button showed.** It may be the network you are on already.`);
+        await press(button); did.push(`Pressed Connect for “${name}”`); await sleep(2500); const after = await look();
+        if (after.elements.some((e) => /secure|password/i.test(`${e.role} ${e.name}`) && /field|text/i.test(e.role))) return end(`**“${name}” asks for its password.** That part is yours: type it and press Join.`);
+        return end(`**I pressed Connect for “${name}”.** It shows at the top of the Wi-Fi page once it has joined.`);
+      }
       let s = await open(pane.bluetooth, /bluetooth/i); if (!s) return false; did.push('Opened Bluetooth in Settings');
       const sw = mainSwitch(s.elements); if (sw && !isOn(sw)) { if (a.do === 'disconnect') return end('**Bluetooth is off, so nothing is connected.**'); this.set({ status: 'Turning Bluetooth on' }); await press(sw); did.push('Turned Bluetooth on'); await sleep(2500); s = await look(); }
       let row = deviceRow(s.elements, a.name, { status: true }); for (const until = Date.now() + 3500; !row && Date.now() < until && !stopped(); await sleep(300)) row = deviceRow((s = await look()).elements, a.name, { status: true });
       // A long list: the device may be further down.
       for (let i = 0; !row && i < 3 && !stopped(); i++) { const mid = s.elements.find((e) => e.role === 'text' && /^(?:not connected|connected)/i.test(said(e))); if (!mid) break; await h.call('scroll', { x: Math.round(mid.rect[0] + 80), y: Math.round(mid.rect[1]), dx: 0, dy: 12 }); await sleep(450); row = deviceRow((s = await look()).elements, a.name, { status: true }); }
+      if (!row) { const all = deviceNames(s.elements); if (all.length && (!a.name || all.filter((n) => a.name.split(' ').some((w) => w.length > 2 && n.toLowerCase().includes(w))).length > 1 || !a.name.trim())) return end(`**Which one?** I see ${all.slice(0, 8).map((n) => `“${n}”`).join(', ')}. Say “connect” and its name.`); }
       if (!row) return end(`**I don’t see “${a.name}” among your Bluetooth devices.** The Bluetooth page is open. If they are new, put them in pairing mode and they show up under Nearby Devices.`, false);
       const name = said(row.name), want = a.do === 'connect';
       if (connected(row) !== want) {
@@ -1374,6 +1390,18 @@ export class Pilot {
   }
   private async start(words: string, note = ''): Promise<void> {
     const aloud = this.aloud = this.byVoice; this.byVoice = false; this.hushed = false; this.drawn = null; this.place = 0;
+    // "Write this prompt in Claude: …": into its app when there is one, else its website in the browser, with the words in it.
+    const prompt = findRoute(this.store.settings.routes, words) ? null : promptAsk(words);
+    if (prompt) {
+      const app = this.installed.names.find((n) => prompt.apps.includes(n.toLowerCase()));
+      if (app) words = `ask ${app} ${prompt.text}`;
+      else if (!against(this.store.settings.instructions, prompt.name)) {
+        const started = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Opening ${prompt.name}` });
+        try { await this.openPage(prompt.url); } catch { /* the model may still do it */ }
+        const reply = `**Opened ${prompt.name} with your words in it.** There is no ${prompt.name} app here, so I used the browser. If it waits, press Enter there.`, ms = Date.now() - started;
+        this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Opened ${prompt.name} in the browser`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply);
+      }
+    }
     // Words for someone else come first: what they say may sound like a task for Asku.
     const post = findRoute(this.store.settings.routes, words) ? null : message(words, this.installed.names);
     if (post) {
