@@ -7,6 +7,8 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### New
 
+- **Auto mode**, a switch in Settings, Safety. With it on Asku does not stop to ask. What he sends is shown for 2 seconds
+  first, so Esc or a word still stops it. Paying and deleting always ask, and so do your own instructions.
 - A Route button among Asku's buttons: press it, it turns green and he watches what you do. Press it again, name it, and it is a
   route. "Do the route" runs it. "Do the same route for Ravi, with 0400999888" puts the new name and number where the old
   ones were typed. "Root" is heard as "route".

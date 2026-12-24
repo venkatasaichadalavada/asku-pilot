@@ -308,7 +308,7 @@ export class Pilot {
    * app in front make it a no, and so does anything that keeps them from seeing it. The caller checks `simpleMessage` first.
    */
   private async soon(m: { text: string; where: string }, signal: AbortSignal): Promise<boolean> {
-    if (signal.aborted || this.settleSoon || !this.store.settings.autoSend) return false;
+    if (signal.aborted || this.settleSoon || !(this.store.settings.autoSend || this.store.settings.auto)) return false;
     if (!this.bar.isVisible()) this.bar.showInactive();
     const answer = new Promise<boolean>((done) => {
       const settle = (go: boolean) => { if (this.settleSoon !== settle) return; clearTimeout(timer); signal.removeEventListener('abort', stop); this.settleSoon = null; this.set({ mode: 'work', sending: null, status: go ? 'Sending it' : 'Leaving it' }); done(go); };
@@ -614,7 +614,7 @@ export class Pilot {
 
   /** The only way to a yes for a message: by itself after a moment when they chose that and it is a simple one, otherwise by asking. */
   private async maySend(text: string, where: string, task: string, place: Place, signal: AbortSignal): Promise<boolean> {
-    if (this.store.settings.autoSend && !wantsAsking(this.store.settings.instructions) && simpleMessage(text, task, place)) return this.soon({ text, where }, signal);
+    if ((this.store.settings.autoSend || this.store.settings.auto) && !wantsAsking(this.store.settings.instructions) && (this.store.settings.auto || simpleMessage(text, task, place))) return this.soon({ text, where }, signal);
     const mine = this.person().approve({ guard: 'send', title: guardNames.send, detail: `To ${where}`, preview: text }, signal), settle = this.settleApproval;
     const { yes } = await mine; if (this.settleApproval === settle) this.settleApproval = null;
     return yes && !signal.aborted;
@@ -2007,7 +2007,7 @@ export class Pilot {
     return this.provider.it;
   }
   private brief(who: Who): string { const s = this.store.settings; return (who.provider === 'local' ? smallPrompt : systemPrompt)({ platform: isMac ? 'mac' : 'win', instructions: s.instructions, memory: [...s.memory, ...(s.learn ? habits(this.store.log) : []), ...(s.words.length ? [`Names and addresses they use, spelled right: ${knownNames(s.words).join(', ')}`] : [])], poster: this.apps.includes('Photoshop') }); }
-  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.askFor, autoSend: s.autoSend, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
+  private rules(who: Who): Rules { const s = this.store.settings, small = who.provider === 'local'; return { askFor: s.auto ? { ...s.askFor, send: true, delete: true, pay: true, system: false, install: false } : s.askFor, autoSend: s.autoSend || s.auto, autoAll: s.auto, blockedApps: s.blockedApps, instructions: s.instructions, heard: this.aloud, pauseAfter: small ? 25 : 60, small, extra: [...(this.apps.includes('Photoshop') ? [posterTool] : []), ...(small ? [] : [scheduleTool, cameraTool, drawTool]), ...(isMac ? [videoTool] : []), ...(isMac ? [codeTool] : []), ...(!small && this.apps.length ? [scriptTool(this.apps)] : [])] }; }
   /** The bar opened or the microphone is on: a model on this computer can already load and read the screen. */
   prepare(): void {
     void this.helper.call('wake').catch(() => {});

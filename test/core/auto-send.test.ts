@@ -71,3 +71,13 @@ test('an assistant in a terminal waits as well, and a shell is left as it was', 
   x = await go([{ do: 'type', text: 'Fix the login page and rewrite all the tests' }, enter], { task, app: 'Terminal', window }); assert.equal(x.shown.length, 0); assert.equal(x.asked.length, 1);
   x = await go([fix, enter], { task, app: 'Terminal', window: 'app — -zsh — 80×24' }); assert.equal(x.shown.length, 0);
 });
+test('auto mode: what is not simple goes after two seconds as well, and deleting still asks', async () => {
+  const auto = { rules: { autoAll: true } };
+  let x = await go([{ do: 'type', text: 'Hi Maya, hope you are well' }, enter], auto); assert.equal(x.shown.length, 1); assert.equal(x.asked.length, 0); assert.equal(x.did.length, 2);
+  x = await go([write, press], { ...auto, app: 'Mail', window: 'New Message' }); assert.equal(x.shown.length, 1); assert.equal(x.asked.length, 0);
+  x = await go([write, { do: 'click', id: 5 }], auto); assert.equal(x.shown.length, 1, 'a post goes the same way'); assert.equal(x.asked.length, 0);
+  x = await go([{ do: 'click', id: 2 }, write, { do: 'click', id: 4 }], auto); assert.equal(x.asked.length, 1, 'deleting never goes by itself');
+  x = await go([write, enter], { ...auto, go: false }); assert.deepEqual(x.did, ['type Hello there']); assert.match(x.r.reply, /didn’t send it/);
+  x = await go([write, enter], { rules: { autoAll: true, instructions: 'Always ask before you send a message.' } }); assert.equal(x.shown.length, 0); assert.equal(x.asked.length, 1);
+  assert.equal(defaults.auto, false); assert.equal(readSettings({ auto: true }).auto, true); assert.equal(readSettings({ auto: 'yes' }).auto, false);
+});

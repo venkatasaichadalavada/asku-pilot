@@ -52,7 +52,7 @@ export interface Person {
 own?(tool: string, args: Record<string, unknown>): Promise<string | { text: string; image?: Snapshot['image'] } | null>;
 }
 
-export interface Rules { askFor: Record<Guard, boolean>; /** Simple messages in the person's own words go out by themselves. */ autoSend?: boolean; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; /** Said out loud, so it may not have been meant for Asku. */ heard?: boolean; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
+export interface Rules { askFor: Record<Guard, boolean>; /** Simple messages in the person's own words go out by themselves. */ autoSend?: boolean; /** Auto mode: anything that sends goes by itself after the same two seconds, not only simple messages. */ autoAll?: boolean; blockedApps: string[]; /** The person's own words, for what they never want opened or used. */ instructions?: string; /** Said out loud, so it may not have been meant for Asku. */ heard?: boolean; pauseAfter: number; /** For models on the person's own computer: less to read, and pictures only when the list says too little. */ small?: boolean; /** What this computer can do beyond the usual tools. */ extra?: ToolSpec[] }
 
 export interface Outcome {
   outcome: 'done' | 'stopped' | 'failed'; reply: string; steps: LogStep[]; ms: number; input: number; output: number; cost: number | null; problem?: ProviderProblem;
@@ -509,7 +509,7 @@ export class Agent {
     const now = await this.inPlace(c); if (!now) return null;
     const { app, window, pid } = now.shot, field = now.box?.name ?? '';
     // The app's own notes to the model stand at the end, in brackets. They are not the person's words.
-    if (!simpleMessage(d.text, this.task.replace(/\n\n\([\s\S]*$/, ''), { app, window, field, shows: now.shows })) return null;
+    if (!r.autoAll && !simpleMessage(d.text, this.task.replace(/\n\n\([\s\S]*$/, ''), { app, window, field, shows: now.shows })) return null;
     const to = /\b(?:message(?: to)?|reply to)\s+(\p{L}.{0,40})$/iu.exec(field)?.[1], name = app.replace(/^\u200e/, '');
     const go = await this.person.soon({ text: d.text.trim(), where: to ? `To ${to} in ${name}` : !window || window.replace(/^\u200e/, '') === name ? name : `${name}, ${window}`.slice(0, 120) }, c.signal);
     c.signal.throwIfAborted();
@@ -538,6 +538,11 @@ export class Agent {
       if (went) throw new StepProblem('they stopped it. Leave the draft where it is.');
     }
     const what = element?.name ? `Press “${element.name}” in ${c.shot.app}` : step.do === 'key' ? `Press ${step.keys} in ${c.shot.app}` : `Do this in ${c.shot.app}`;
+    // Auto mode: what sends goes out after two seconds on show, and Esc or a word still stops it.
+    if (guard === 'send' && c.rules.autoAll && this.person.soon && !this.talked && !wantsAsking(c.rules.instructions ?? '')) {
+      const go = await this.person.soon({ text: (this.draft?.text ?? (step.do === 'type' ? step.text ?? '' : '')).trim() || what, where: what }, c.signal);
+      c.signal.throwIfAborted(); this.pass = null; if (go) return; this.halted = this.leftAlone = '**I didn’t send it.** It is still there, so you can change it or send it yourself.'; throw new StepProblem('they stopped it. Leave it where it is.');
+    }
     const r = await this.approve({ guard, title: guardNames[guard], detail: what, preview: step.do === 'type' ? step.text ?? '' : '' }, c.signal);
     this.pass = null;
     if (!r.yes) throw new StepProblem(`the person said no.${r.words ? ` They said: "${r.words}"` : ''} Leave it as it is.`);
