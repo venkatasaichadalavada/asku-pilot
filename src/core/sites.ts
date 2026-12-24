@@ -4,18 +4,21 @@ import { distance, sound } from './words.ts';
 /** The website someone is looking at. A search belongs there, not on the web, and one more look at it needs no new tab. */
 export type Site = 'youtube' | 'amazon' | 'amazon.in' | 'flipkart' | 'ebay' | 'walmart' | 'bestbuy' | 'wikipedia' | 'reddit' | 'linkedin' | 'netflix' | 'web' | 'new tab';
 
-export const browsers = /^(safari|google chrome|brave browser|brave|firefox|mozilla firefox|microsoft edge|edge|chrome|arc|opera|vivaldi|chromium|duckduckgo)$/i;
+// Windows shows a browser by the description of its program, which for Opera is "Opera Internet Browser".
+export const browsers = /^(safari|google chrome|brave browser|brave|firefox|mozilla firefox|microsoft edge|edge|chrome|arc|opera(?: gx)?(?: internet browser)?|vivaldi|chromium|duckduckgo)$/i;
 // Browsers put their own name, and sometimes a profile, after the page's title.
 const ends = '(?=\\s*$|\\s+[-–—|]\\s)';
 const titles: [Site, RegExp][] = [
   ['youtube', new RegExp(`^(?:\\(\\d+\\+?\\) )?(?:.* - )?YouTube${ends}`)], ['amazon.in', /^(?:.*\s)?Amazon\.in\b/], ['amazon', /^(?:.*\s)?Amazon\.com\b/],
   ['flipkart', /\bFlipkart(?:\.com)?\b/], ['ebay', new RegExp(`(?:^|\\| )eBay${ends}`)], ['bestbuy', /(?:^|[-–|] )Best Buy(?: |$)/], ['walmart', new RegExp(`(?:^|[-|] )Walmart\\.com${ends}`)], ['wikipedia', new RegExp(`(?:^| [-–—] )Wikipedia${ends}`)],
   ['reddit', /^Reddit - | : r\/\w+/], ['linkedin', new RegExp(`(?:^|\\| )LinkedIn${ends}`)], ['netflix', new RegExp(`(?:^|- )Netflix${ends}`)],
-  ['web', new RegExp(`- (?:Google (?:Search|Shopping)|Brave Search)${ends}`)], ['new tab', new RegExp(`^(?:New Tab|Start Page|Google)${ends}`)],
+  ['web', new RegExp(`- (?:Google (?:Search|Shopping)|Brave Search)${ends}`)], ['new tab', new RegExp(`^(?:New [Tt]ab|Start Page|Google)${ends}`)],
 ];
+/** Edge on Windows counts the other tabs in the title of its window: "YouTube and 3 more pages - Personal - Microsoft Edge". The title without that. */
+export const oneTab = (window: string): string => window.replace(/ and \d+ more pages?(?= [-–—] (?:[^-–—]{1,40} [-–—] )?Microsoft.? ?Edge\s*$)/i, '');
 const hosts: Record<string, Site> = { 'youtube.com': 'youtube', 'amazon.com': 'amazon', 'amazon.in': 'amazon.in', 'flipkart.com': 'flipkart', 'ebay.com': 'ebay', 'walmart.com': 'walmart', 'bestbuy.com': 'bestbuy', 'en.wikipedia.org': 'wikipedia', 'reddit.com': 'reddit', 'linkedin.com': 'linkedin', 'netflix.com': 'netflix' };
 export function siteInFront(shot: Pick<Snapshot, 'app' | 'window'>): Site | null {
-  if (!browsers.test(shot.app.trim())) return null; const w = shot.window.trim();
+  if (!browsers.test(shot.app.trim())) return null; const w = oneTab(shot.window.trim());
   // While a page loads, the browser shows its address in place of a title.
   const host = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})\//i.exec(w)?.[1]?.toLowerCase(); if (host && Object.hasOwn(hosts, host)) return hosts[host]!;
   return titles.find(([, t]) => t.test(w))?.[0] ?? null;

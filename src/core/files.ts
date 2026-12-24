@@ -24,7 +24,7 @@ const name = (said: string, ends: string[]): FileWish | null => (/\b(?:and|then|
 const parts = (t: string): string[] => t.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').match(/\p{L}+|\p{N}+/gu) ?? [];
 /** The one file that is meant, the few it could be, or nothing. "Resume (1).pdf" beside "resume.pdf" is a question, not a guess. */
 export function chooseFile(wish: FileWish, files: Seen[]): { open: Seen } | { say: string } | null {
-  const fit = files.filter((f) => !/^[.~]|\.(?:crdownload|part|partial|download|tmp)$/i.test(f.name) && (!wish.ends.length || wish.ends.includes(ending(f.name)))).sort((a, b) => b.at - a.at);
+  const fit = files.filter((f) => !/^[.~]|^(?:desktop\.ini|thumbs\.db)$|\.(?:crdownload|part|partial|download|tmp)$/i.test(f.name) && (!wish.ends.length || wish.ends.includes(ending(f.name)))).sort((a, b) => b.at - a.at);
   if (wish.kind === 'download') {
     const it = fit[0]; if (!it) return { say: wish.ends.length ? 'I see no file like that in your Downloads.' : 'Your Downloads folder has no files in it.' };
     return canOpen(it.name) ? { open: it } : { say: `**Your newest download is “${it.name}”.** I don’t open programs, archives or files of that kind by myself. It is in your Downloads folder.` };

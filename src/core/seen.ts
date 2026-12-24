@@ -1,5 +1,5 @@
 import type { ScreenElement } from './types.ts';
-import { results, titleOf } from './sites.ts';
+import { oneTab, results, titleOf } from './sites.ts';
 import { offers, price } from './shops.ts';
 import { distance } from './words.ts';
 
@@ -85,7 +85,7 @@ const browser = / [-–—] (?:Google Chrome|Chromium|Brave|Mozilla Firefox|(?:\
 const productPage = /\/(?:dp|gp\/product|itm|ip|products?|p|pd|prd|shop\/product|buy)\/[^/?#]{2,}|\/[^/?#]+\/p\/|[-/.](?:p|prd)[-/]?\d{4,}|\.p\?/i;
 /** What the open page sells, by its title. Null when it is not the page of one product. */
 export function productIn(window: string, address: string): string | null {
-  const w = window.replace(browser, '').trim(); if (/\bGoogle Search\b/.test(w)) return null;
+  const w = oneTab(window).replace(browser, '').trim(); if (/\bGoogle Search\b/.test(w)) return null;
   // A search on Amazon has a space before the colon, a product has none.
   const amazon = /^Amazon\.[a-z.]+ ?: (.+)$/.exec(w); if (!productPage.test(address) && !(amazon && !/^Amazon\.[a-z.]+ :/.test(w))) return null;
   const t = (amazon?.[1] ?? w).replace(/^(?:buy|shop) /i, '').replace(/ (?:price in india|online at|: buy|- buy).*$/i, '').split(/ [|–—:] | - |\s*[,(\[]/)[0]!.trim().split(/\s+/).slice(0, 9).join(' ');
@@ -94,7 +94,7 @@ export function productIn(window: string, address: string): string | null {
 /** Who sells on the open page: its address, or the end of its title. */
 export function sellerIn(window: string, address: string): string {
   const host = /^(?:https?:\/\/)?(?:www\.)?([\w-]+(?:\.[\w-]+)+)/i.exec(address)?.[1]?.toLowerCase(); if (host) return host;
-  const end = window.replace(browser, '').split(/ [|–—-] /); return end.length > 1 && end.at(-1)!.length < 30 ? end.at(-1)!.trim() : '';
+  const end = oneTab(window).replace(browser, '').split(/ [|–—-] /); return end.length > 1 && end.at(-1)!.length < 30 ? end.at(-1)!.trim() : '';
 }
 
 /** Google's shopping results, or its plain ones, whose links say where they go. */

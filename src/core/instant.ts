@@ -26,6 +26,7 @@ const sites: Record<string, string> = {
 };
 const folders = new Set(['downloads', 'documents', 'desktop', 'pictures', 'music', 'videos', 'movies']);
 const nicknames: Record<string, string> = { 'claude code': 'claude', chrome: 'google chrome', brave: 'brave browser', edge: 'microsoft edge', word: 'microsoft word', excel: 'microsoft excel', powerpoint: 'microsoft powerpoint', outlook: 'microsoft outlook', teams: 'microsoft teams', 'vs code': 'visual studio code', vscode: 'visual studio code', settings: 'system settings', 'system preferences': 'system settings', 'file explorer': 'file explorer', premiere: 'adobe premiere pro', 'after effects': 'adobe after effects', photoshop: 'adobe photoshop', illustrator: 'adobe illustrator' };
+const makers = /^(?:adobe|microsoft|google|apple|mozilla) /;
 const plain = (s: string) => s.toLowerCase().replace(/[“”"'’]/g, '').replace(/\.app$/, '').replace(/ (19|20)\d\d$/, '').replace(/\s+/g, ' ').trim();
 
 /** The one app these words name. Two that fit equally well is a question for the model, not a guess. */
@@ -34,6 +35,8 @@ function appNamed(words: string, apps: string[]): string | null {
   if (!want) return null;
   const exact = apps.filter((a) => plain(a) === want || plain(a) === full);
   if (exact.length) return exact[0]!;
+  // Office on Windows is listed as "Word" and "Excel", and people still say "Microsoft Word".
+  if (/^microsoft \S/.test(want)) { const short = apps.filter((a) => plain(a) === want.slice(10)); if (short.length === 1) return short[0]!; }
   const cut = want.length > 2 ? Object.keys({ ...nicknames, safari: '', whatsapp: '', firefox: '' }) .filter((n) => n !== want && (n.startsWith(want) && n.length - want.length < 3 || want.length > 4 && distance(n, want) < 2)) : [];
   if (cut.length === 1) { const name = nicknames[cut[0]!] || cut[0]!, it = apps.find((a) => plain(a) === name || plain(a).startsWith(`${name} `)); if (it) return it; }
   if (want.length < 4 || want === 'google') return null;
@@ -41,9 +44,17 @@ function appNamed(words: string, apps: string[]): string | null {
   return near.length === 1 ? near[0]! : null;
 }
 
+/**
+ * Whether the app in front is the one that was asked for. Windows shows a running app by the description of its program
+ * and lists it under the name of its shortcut, so Word is "Word" on one list and "Microsoft Word" on the other.
+ */
+export function sameApp(shown: string, asked: string): boolean {
+  const a = plain(shown).replace(makers, ''), b = plain(asked).replace(makers, ''); if (!a || !b) return false;
+  const within = (whole: string, part: string) => ` ${whole} `.includes(` ${part} `);
+  return a === b || within(a, b) || within(b, a);
+}
 /** Site names the way dictation writes them. */
 const heardSite: Record<string, string> = { 'chat gpt': 'chatgpt', 'chat gbt': 'chatgpt', 'chat gpd': 'chatgpt', 'git hub': 'github', 'linked in': 'linkedin', 'insta gram': 'instagram', 'face book': 'facebook', 'net flix': 'netflix', 'you tube': 'youtube', 'flip kart': 'flipkart', stackoverflow: 'stack overflow', 'disney +': 'disney plus', 'amazon prime video': 'prime video' };
-const makers = /^(?:adobe|microsoft|google|apple|mozilla) /;
 /** What the recognizer writes for a few names it does not know well. */
 const misheard: Record<string, string> = { brav: 'brave', breve: 'brave', rave: 'brave', braves: 'brave', 'brave brother': 'brave', crome: 'chrome', krome: 'chrome', 'whats up': 'whatsapp', 'what sup': 'whatsapp', 'whats app': 'whatsapp', 'photo shop': 'photoshop', 'spot if i': 'spotify', spotifi: 'spotify', 'note ion': 'notion', 'fig ma': 'figma', 'tell a gram': 'telegram', 'vs coat': 'vs code' };
 // Things people open that are not apps, so "open bar" never becomes Bartender.
@@ -176,7 +187,7 @@ function one(raw: string, k: Known): Quick[] | null {
     const whole = s.slice(s.indexOf(m[1]!)), heardAs = misheard[whole] ?? heardSite[whole] ?? heardSite[m[1]!] ?? m[1]!;
     const what = heardAs.replace(/ dot (com|org|net|in|co|io|uk|edu|gov|ai|co dot uk|co dot in)$/, (x) => x.replace(/ dot /g, '.')).replace(/ in (?:a |the )?new tab$/, ''), folder = what.replace(/ folder$/, '');
     if (folders.has(folder)) return [{ do: 'folder', name: folder }];
-    if (!k.mac && /^(?:the )?(?:computer |windows |pc )?settings$/.test(what) && !appNamed('settings', k.apps)) return [{ do: 'url', url: 'settings:home', name: 'Settings' }];
+    if (!k.mac && /^(?:the )?(?:computer |windows |pc |system )?(?:settings|preferences)$/.test(what) && !appNamed('settings', k.apps)) return [{ do: 'url', url: 'settings:home', name: 'Settings' }];
     const app = appNamed(what, k.apps) ?? (/ browser$/.test(what) ? appNamed(what.replace(/ browser$/, ''), k.apps) : null); if (app) return [{ do: 'app', name: app }];
     if (/^(?:file manager|file explorer|files|explorer|my files)$/.test(what)) return [{ do: 'folder', name: 'documents' }];
     if (pages[what]) return [{ do: 'url', url: pages[what], name: what }];
@@ -216,7 +227,7 @@ function one(raw: string, k: Known): Quick[] | null {
     'new tab': [`${c}+t`, 'New tab'], 'open a new tab': [`${c}+t`, 'New tab'], 'close tab': [`${c}+w`, 'Closed the tab'], 'close the tab': [`${c}+w`, 'Closed the tab'], 'close this tab': [`${c}+w`, 'Closed the tab'], 'new window': [`${c}+n`, 'New window'],
     undo: [`${c}+z`, 'Undone'], 'undo that': [`${c}+z`, 'Undone'], redo: [k.mac ? 'cmd+shift+z' : 'ctrl+y', 'Redone'], copy: [`${c}+c`, 'Copied'], 'copy that': [`${c}+c`, 'Copied'], paste: [`${c}+v`, 'Pasted'], 'paste it': [`${c}+v`, 'Pasted'], 'select all': [`${c}+a`, 'Selected everything'],
     save: [`${c}+s`, 'Saved'], 'save it': [`${c}+s`, 'Saved'], 'save this': [`${c}+s`, 'Saved'], refresh: [`${c}+r`, 'Refreshed'], reload: [`${c}+r`, 'Refreshed'], 'reload the page': [`${c}+r`, 'Refreshed'], 'refresh the page': [`${c}+r`, 'Refreshed'], 'go back': [k.mac ? 'cmd+[' : 'alt+left', 'Went back'], 'go forward': [k.mac ? 'cmd+]' : 'alt+right', 'Went forward'], 'zoom in': [`${c}+=`, 'Zoomed in'], 'zoom out': [`${c}+-`, 'Zoomed out'],
-    'press enter': ['enter', 'Pressed Return'], 'press return': ['enter', 'Pressed Return'], 'press escape': ['esc', 'Pressed Escape'], 'next tab': ['ctrl+tab', 'Next tab'], 'previous tab': ['ctrl+shift+tab', 'Previous tab'], 'last tab': ['ctrl+shift+tab', 'Previous tab'], 'reopen closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the last tab': [`${c}+shift+t`, 'Opened it again'],
+    'press enter': ['enter', k.mac ? 'Pressed Return' : 'Pressed Enter'], 'press return': ['enter', k.mac ? 'Pressed Return' : 'Pressed Enter'], 'press escape': ['esc', 'Pressed Escape'], 'next tab': ['ctrl+tab', 'Next tab'], 'previous tab': ['ctrl+shift+tab', 'Previous tab'], 'last tab': ['ctrl+shift+tab', 'Previous tab'], 'reopen closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the closed tab': [`${c}+shift+t`, 'Opened it again'], 'reopen the last tab': [`${c}+shift+t`, 'Opened it again'],
     'take a screenshot': [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'], 'take screenshot': [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'], screenshot: [k.mac ? 'cmd+shift+3' : 'win+printscreen', k.mac ? 'The screenshot is on your desktop' : 'The screenshot is in Pictures, Screenshots'],
     'save this file': [`${c}+s`, 'Saved'], 'save the file': [`${c}+s`, 'Saved'], 'print this': [`${c}+p`, 'Ready to print'], print: [`${c}+p`, 'Ready to print'],
     ...Object.fromEntries(['mute', 'unmute', 'mute it', 'mute the sound', 'mute the volume', 'turn off the sound'].map((w) => [w, [w === 'unmute' ? 'volumeup' : 'mute', w === 'unmute' ? 'Sound on' : 'Muted']])),
