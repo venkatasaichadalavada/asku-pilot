@@ -6,18 +6,29 @@ import type { Route } from './types.ts';
  * and only where a route is meant: "square root of 16" and "the root folder" stay as they are.
  */
 
-const verbs = 'record|recording|start|begin|make|create|add|save|keep|store|end|stop|finish|do|run|play|replay|repeat|launch|fly|show|list|delete|remove|rename';
+const verbs = 'record|recording|start|begin|make|create|add|save|keep|store|remember|turn|end|stop|finish|do|redo|run|rerun|play|replay|repeat|launch|fly|use|try|show|list|delete|remove|rename|edit';
+/** Doing one. What it is done to or with may follow: "run the root on this sheet". */
+const doing = 'do|redo|run|rerun|play|replay|repeat|launch|fly|use|try';
 /** What may follow the word when a route is meant. A noun never does: "root folder", "root of 16", "root canal". */
 const then = '(?=\\s*(?:$|[.,!?;:]|(?:for|but|with|again|now|please|okay|ok|called|named|using|this time|once more|one more time|thanks|thank you)\\b))';
+/** After doing one, more may follow: where, for whom, and what comes next. */
+const thenMore = then.replace('for|', 'for|on|in|at|to|and|then|here|instead|only|except|today|tomorrow|twice|');
+const some = '(?:a|an|the|my|that|this|same|new|last|another|all|saved|any)';
 const meant = [
   // "save this as a root", "do the roots", "run my root", "record a new root"
-  new RegExp(`(\\b(?:${verbs})\\s+(?:(?:me|this|that|it|what i (?:do|did))\\s+)?(?:(?:as|into|in)\\s+)?(?:(?:a|an|the|my|that|this|same|new|last|another)\\s+)+)(roots?)${then}`, 'gi'),
+  new RegExp(`(\\b(?:${verbs})\\s+(?:(?:me|this|that|it|what i (?:do|did))\\s+)?(?:(?:as|into|in)\\s+)?(?:${some}\\s+)+)(roots?|routs?)${then}`, 'gi'),
+  // "run the root on this sheet", "do the root and then close it"
+  new RegExp(`(\\b(?:${doing})\\s+(?:me\\s+)?(?:${some}\\s+)+)(roots?|routs?)${thenMore}`, 'gi'),
+  // Said short: "record root", "new root", "my roots"
+  new RegExp(`(^(?:(?:ok|okay|yeah|yes|and|so|hey|hi|asku|please)[, ]+)*(?:record|run|do|start|new|a new|my|list|show)\\s+)(roots?|routs?)${then}`, 'gi'),
   // "same root for Ravi", "that root again"
-  new RegExp(`(^(?:(?:ok|okay|yeah|yes|and|so|hey|hi|asku|please)[, ]+)*(?:the\\s+)?(?:same|that|last)\\s+)(roots?)${then}`, 'gi'),
+  new RegExp(`(^(?:(?:ok|okay|yeah|yes|and|so|hey|hi|asku|please)[, ]+)*(?:the\\s+)?(?:same|that|last)\\s+)(roots?|routs?)${then}`, 'gi'),
   // "what roots do I have", "which roots are there"
-  /(^(?:(?:ok|okay|so|hey|hi|asku)[, ]+)*(?:what|which)\s+(?:are\s+)?(?:my\s+)?)(roots?)(?=\s+(?:do i have|have i (?:got|saved|made)|are there|did i save|can you (?:do|run))\b|\s*[?.!]*$)/gi,
+  /(^(?:(?:ok|okay|so|hey|hi|asku)[, ]+)*(?:what|which|how many)\s+(?:are\s+)?(?:my\s+)?)(roots?)(?=\s+(?:do i have|have i (?:got|saved|made)|are there|did i save|can you (?:do|run))\b|\s*[?.!]*$)/gi,
+  // "do I have any roots"
+  /(^(?:(?:ok|okay|so|hey|hi|asku)[, ]+)*(?:do i have|have i got|are there) (?:any|some) (?:saved )?)(roots?)(?=(?: saved)?\s*[?.!]*$)/gi,
 ];
-const right = (w: string) => w.replace(/oot(s?)$/i, (m, s: string) => (m[0] === 'O' ? `OUTE${s.toUpperCase()}` : `oute${s}`));
+const right = (w: string) => w.replace(/(?:oot|out)(s?)$/i, (m, s: string) => (m[0] === 'O' ? `OUTE${s.toUpperCase()}` : `oute${s}`));
 const rx = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** "Root" heard for "route", put right only in words that are about a route. `names` are the routes there are, for "weekly report root". */
@@ -25,7 +36,7 @@ export function hearRoute(words: string, names: string[] = []): string {
   let t = words; for (const m of meant) t = t.replace(m, (_all, before: string, w: string) => before + right(w));
   for (const n of names) {
     const name = n.trim().split(/\s+/).filter(Boolean).map(rx).join('\\s+'); if (!name) continue;
-    t = t.replace(new RegExp(`((?<![\\p{L}\\p{N}])${name}\\s+)(roots?)${then}`, 'giu'), (_all, before: string, w: string) => before + right(w));
+    t = t.replace(new RegExp(`((?<![\\p{L}\\p{N}])${name}\\s+)(roots?|routs?)${then}`, 'giu'), (_all, before: string, w: string) => before + right(w));
   }
   return t;
 }
@@ -61,7 +72,7 @@ export function routeSaid(routes: Route[], words: string, last: LastRoute | null
   if (/^(?:(?:start|begin) recording|record)(?: (?:this|that|me|what i do|what i am doing|what i'm doing))?(?: as (?:a|my)(?: new)? route)?$/i.test(t)) return { do: 'record', name: '', kept: false };
   if (/^(?:save|keep|remember|store|make|turn) (?:this|that|it|what i (?:do|did))(?: as| into| in)? (?:a|my|the)(?: new)? routes?$/i.test(t)) return { do: 'record', name: '', kept: true };
   // The ones there are
-  if (/^(?:(?:show|list|tell)(?: me)? (?:my|the|all my|all the) routes|(?:what|which) (?:are )?(?:my )?routes(?: (?:do i have|have i (?:got|saved|made)|are there|did i save|can you (?:do|run)))?|my routes)$/i.test(t)) return routes.length ? { do: 'list', names } : { do: 'none' };
+  if (/^(?:(?:show|list|tell)(?: me)? (?:my|the|all my|all the) routes|(?:what|which|how many) (?:are )?(?:my )?routes(?: (?:do i have|have i (?:got|saved|made)|are there|did i save|can you (?:do|run)))?|(?:do i have|have i got|are there) (?:any|some) (?:saved )?routes(?: saved)?|(?:list|show) routes|my routes)$/i.test(t)) return routes.length ? { do: 'list', names } : { do: 'none' };
   // Doing one without saying its name
   let how: 'any' | 'same' | 'it' | null = null, rest = '';
   if ((m = new RegExp(`^${runs}(?: me)?(?: (the|my|a|that|this))?( same| last| saved| new)? routes?( again| once more| one more time)?(?:[\\s,:;]+(.*))?$`, 'i').exec(t))) { how = m[2] || m[3] || /^(?:that|this)$/i.test(m[1] ?? '') ? 'same' : 'any'; rest = m[4] ?? ''; }

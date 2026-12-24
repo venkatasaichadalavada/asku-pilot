@@ -17,20 +17,29 @@ export const watchingSays = 'Watching you. Say “done” when you’re finished
 const hello = /^(?:(?:hey|hi|ok|okay)[, ]+)?(?:asku[, ]+)?(?:(?:can|could|will|would) you[, ]+)?(?:please[, ]+)?/i;
 const tidyName = (t: string) => { const n = t.replace(/^[\s"“”'‘’]+|[\s"“”'‘’.!?]+$/g, '').replace(/\s+/g, ' ').slice(0, 60).trim(); return n ? n[0]!.toUpperCase() + n.slice(1) : ''; };
 
+/** Words before the asking that carry nothing: "okay so just watch me". */
+const lead = /^(?:(?:just|now|so|and|then|alright|all right|yeah|yes|right)[, ]+)*/i;
+/** Words around a name that are not part of it: "watch me carefully, okay". */
+const empty = /^(?:(?:please|okay|ok|carefully|closely|now|once|first|here|then|and learn|and remember|thanks|thank you)[, ]*)+$/i;
 /** "Watch me", "let me show you how", "I'll teach you how to post the weekly report". The name is empty when none was said. */
 export function teachAsk(words: string): { name: string } | null {
-  const t = words.trim().replace(/[\u2018\u2019]/g, "'").replace(hello, '').replace(/[.!]+$/, '');
-  const bare = /^(?:watch (?:this|what i do|how i do (?:it|this|that))|learn (?:this|from me|how i do (?:it|this|that)))(?: once| now| first)?$/i;
+  const t = words.trim().replace(/[\u2018\u2019]/g, "'").replace(lead, '').replace(hello, '').replace(lead, '').replace(/[.!?]+$/, '').replace(/(?:[, ]+(?:okay|ok|please|asku))+$/i, '');
+  const bare = /^(?:watch (?:this|what i do|how i do (?:it|this|that)|and learn|closely|carefully)|learn (?:this|from me|how i do (?:it|this|that)))(?: once| now| first| carefully| closely)?$/i;
   if (bare.test(t)) return { name: '' };
-  const m = /^(?:watch me|let me (?:show|teach) you|i(?:'ll| will| want to|'m going to| am going to| can) (?:show|teach) you|learn how (?=to\b|i\b))(?:[,:]? +(.+))?$/i.exec(t);
+  const m = /^(?:(watch me|learn how(?= (?:to|i)\b))|let me (?:show|teach) you|i(?:'ll| will| want to|'m going to| am going to| can) (?:show|teach) you)(?:[,:]? +(.+))?$/i.exec(t);
   if (!m) return null;
-  const rest = (m[1] ?? '').replace(/^(?:and |then )?(?:save|record|keep|remember|make|store|turn) (?:this|that|it|what i do)?(?: ?(?:as|into|in))? ?(?:a|my|the)(?: new)? route\b.*$/i, '').replace(/(?:[, ]+(?:okay|ok|please))+$/i, '').replace(/^(?:how (?:to|i)|to|while i|as i|do|doing)\b */i, '').replace(/\b(?:once|first|now|and (?:learn|remember|save)(?: (?:it|this|that))?)$/i, '').trim().replace(/^(?:it|this|that|how|something|a task|once)$/i, '');
-  return { name: tidyName(rest) };
+  let rest = (m[2] ?? '').replace(/^(?:and |then )?(?:save|record|keep|remember|make|store|turn) (?:this|that|it|what i do)?(?: ?(?:as|into|in))? ?(?:a|my|the)(?: new)? route\b.*$/i, '').replace(/(?:[, ]+(?:okay|ok|please))+$/i, '').trim();
+  // "Watch me on YouTube" and "let me show you the photos" are said to a person, or ask for something else.
+  if (m[1] ? /^(?:on|in|at|from|live)\b/i.test(rest) : rest && !/^(?:how|what (?:to do|i do)|the (?:steps|way i)|this|that|it|something$|once|first|now|and\b|please|okay|ok)/i.test(rest)) return null;
+  for (let i = 0; i < 2; i++) rest = rest.replace(/^(?:how (?:to|i)|to|i|while i|as i|do|doing)\b */i, '');
+  rest = rest.replace(/\b(?:once|first|now|and (?:learn|remember|save)(?: (?:it|this|that))?)$/i, '').trim().replace(/^(?:it|this|that|how|something|a task|once|how (?:it|this|that)(?:'s| is) done)$/i, '');
+  return { name: empty.test(rest) ? '' : tidyName(rest) };
 }
+const heard = (words: string) => words.trim().replace(/[\u2018\u2019]/g, "'");
 /** "Done", "that's it", "stop watching", "stop recording", "save the route". */
-export const teachEnd = (words: string) => /^(?:(?:ok|okay|all right|alright|and|yeah|yes|yep|yup|right|so)[, ]+)*(?:(?:i(?:'m| am) )?(?:done|finished)(?: recording| with (?:it|that|this|the route))?|that(?:'s| is) (?:it|all|the route)|(?:you can )?stop(?: watching| recording)?|end|(?:stop|end|finish|save|keep|store) (?:the |this |that |my )?(?:route|recording|lesson)|save (?:it|that|this)(?: as (?:a|my|the)(?: new)? route)?)(?:[, ]+(?:now|asku|thanks|thank you|please|okay|ok))*[.! ]*$/i.test(words.trim().replace(/[\u2018\u2019]/g, "'"));
+export const teachEnd = (words: string) => /^(?:(?:ok|okay|all right|alright|and|yeah|yes|yep|yup|right|so|hey|asku)[, ]+)*(?:(?:all )?(?:done|finished)(?: done)?|(?:(?:i(?:'m| am)|we(?:'re| are)|it(?:'s| is)|its) )(?:all )?(?:done|finished)(?: now)?(?: recording| with (?:it|that|this|the route))?|(?:done|finished) (?:recording|with (?:it|that|this|the route))|i(?:'ve| have)? finished|that(?:'s| is|s) (?:it|all|everything|the route)|(?:you can )?stop(?: watching| recording| the recording)?|end(?: it)?|finish|save|completed?|(?:stop|end|finish|save|keep|store) (?:the |this |that |my )?(?:route|recording|lesson)|save (?:it|that|this)(?: as (?:a|my|the)(?: new)? route)?)(?:[, ]+(?:now|asku|thanks|thank you|please|okay|ok|for now))*[.! ]*$/i.test(heard(words));
 /** "Never mind": what was seen is thrown away. */
-export const teachDrop = (words: string) => /^(?:cancel|never ?mind|forget (?:it|that|this)|don'?t save(?: (?:it|that|this))?|throw (?:it|that) away|discard(?: (?:it|that))?)[.! ]*$/i.test(words.trim().replace(/[\u2018\u2019]/g, "'"));
+export const teachDrop = (words: string) => /^(?:(?:ok|okay|oh|no|actually|please|hey|asku)[, ]+)*(?:cancel(?: (?:it|that|this|(?:the |this )?(?:recording|route|lesson)))?|abort|never ?mind|forget (?:it|that|this|about it)|(?:don'?t|do not) (?:save|keep)(?: (?:it|that|this))?|throw (?:it|that|this) away|(?:discard|scrap|delete)(?: (?:it|that|this|(?:the |this )?recording))?)(?:[, ]+(?:now|asku|please|okay|ok|thanks|thank you))*[.! ]*$/i.test(heard(words)) && !/^delete[.! ]*$/i.test(heard(words));
 /** What they answer when asked for a name. */
 export const nameSaid = (words: string) => tidyName(words.trim().replace(hello, '').replace(/^(?:no|yes|ok|okay)[, ]+/i, '').replace(/^(?:call (?:it|this|that)|name (?:it|this|that)|it(?:'s| is)(?: called)?|save (?:it|this|that) as)\b[,: ]*/i, ''));
 
