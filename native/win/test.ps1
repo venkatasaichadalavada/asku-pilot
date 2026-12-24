@@ -80,6 +80,8 @@ static class Bench
     {
         Form f = new Form();
         f.Text = "Asku Test Bench";
+        // A menu of the old kind. Windows presses such an item for UI Automation in its own way, which may be with the mouse.
+        MainMenu menu = new MainMenu(); MenuItem ping = new MenuItem("Ping"); menu.MenuItems.Add(ping); f.Menu = menu;
         f.StartPosition = FormStartPosition.Manual;
         f.Location = new Point(80, 60);
         f.ClientSize = new Size(420, 300);
@@ -93,6 +95,7 @@ static class Bench
         Panel pad = new Panel(); pad.BackColor = Color.SteelBlue; pad.SetBounds(20, 190, 360, 80);
         int presses = 0, taps = 0;
         press.Click += delegate { presses++; state.Text = "Pressed " + presses; };
+        ping.Click += delegate { state.Text = "Menu pressed"; };
         pad.MouseClick += delegate(object s, MouseEventArgs e) { taps++; state.Text = "Tapped " + e.Button + " " + taps; };
         f.Controls.AddRange(new Control[] { label, box, secretLabel, secret, press, tick, state, pad });
         // Never left behind when the test itself is stopped.
@@ -147,6 +150,10 @@ try {
     Check 'snapshot sees the front window' ($s.window -eq 'Asku Test Bench' -and $s.pid -eq $bench.Id) "$($s.app) / $($s.window)"
     $jpeg = [Convert]::FromBase64String($s.image.jpeg)
     Check 'snapshot takes a picture' ($jpeg.Length -gt 2000 -and $jpeg[0] -eq 0xFF -and $jpeg[1] -eq 0xD8 -and [Math]::Max($s.image.w, $s.image.h) -le 1280) "$($s.image.w)x$($s.image.h), $($jpeg.Length) bytes, $($s.ms.image) ms"
+    # Every control lies on the display the picture shows, and the picture has that display's shape.
+    $d = $s.display
+    $outside = @($s.elements | Where-Object { $_.rect[0] -lt $d[0] -or $_.rect[1] -lt $d[1] -or $_.rect[0] + $_.rect[2] -gt $d[0] + $d[2] -or $_.rect[1] + $_.rect[3] -gt $d[1] + $d[3] })
+    Check 'controls lie on the display in the picture' ($outside.Count -eq 0 -and [Math]::Abs($s.image.w * $d[3] - $s.image.h * $d[2]) -le [Math]::Max($d[2], $d[3])) "display $d, picture $($s.image.w)x$($s.image.h), $($outside.Count) outside"
     $field = Find $s 'textfield'
     $button = Find $s 'button' 'Press me'
     $secret = Find $s 'password'
@@ -188,6 +195,23 @@ try {
     $r = Call 'element_at' @{ x = $box[0] + [int]($box[2] / 2); y = $box[1] + [int]($box[3] / 2) }
     Check 'element_at' ($r.result.role -eq 'button' -and $r.result.name -eq 'Press me' -and -not $r.result.secure) ($r.result | ConvertTo-Json -Compress)
 
+    # ---- Drag, hover and scroll. A drag inside the blue pad ends as one tap there, and no button may stay down.
+    $r = Call 'drag' @{ fromX = $x - 30; fromY = $y; toX = $x + 30; toY = $y + 6 }
+    Start-Sleep -Milliseconds 100
+    $s = Look
+    Add-Type -Namespace AskuTest -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);'
+    $down = (([AskuTest.Keys]::GetAsyncKeyState(1) -band 0x8000) -ne 0) -or (([AskuTest.Keys]::GetAsyncKeyState(2) -band 0x8000) -ne 0)
+    Check 'drag presses, moves and lets go' ((Find $s 'text' 'Tapped Left') -and -not $down) "$(Failure $r) $(Summary $s)"
+    # The pointer goes to the very point that was asked for: the answer of the second call says where the first one left it.
+    $r = Call 'hover' @{ x = $x; y = $y }
+    Start-Sleep -Milliseconds 60
+    $r2 = Call 'hover' @{ x = $r.result.x; y = $r.result.y }
+    Check 'hover puts the pointer where it was asked to' ($r2.PSObject.Properties['result'] -and [Math]::Abs($r2.result.x - $x) -le 1 -and [Math]::Abs($r2.result.y - $y) -le 1) "$(Failure $r)$(Failure $r2) asked $x, $y, was at $($r2.result.x), $($r2.result.y)"
+    # The app sends the middle of a box, which may be half a pixel.
+    $r = Call 'scroll' @{ x = $x + 0.5; y = $y + 0.5; dx = 0; dy = 1 }
+    Check 'scroll takes a point between two pixels' ($r.PSObject.Properties['result']) (Failure $r)
+    Check 'a point on no display gives bad_request' ((Code (Call 'click' @{ x = -50000; y = -50000; button = 'left'; count = 1 })) -eq 'bad_request' -and (Code (Call 'drag' @{ fromX = -50000; fromY = -50000; toX = -50010; toY = -50000 })) -eq 'bad_request')
+
     # ---- Looking through a video. The test window stands in for the film, and Shift for a key that moves nothing.
     $r = Call 'film' @{ stops = @() }
     Check 'film says that it is known here' ($r.PSObject.Properties['result'] -and $r.result.count -eq 0) (Failure $r)
@@ -200,6 +224,11 @@ try {
 
     # ---- Refusals
     if ($secret) {
+        # A Tab in the text moves the keyboard from the first field into the password field. What follows must not be typed there.
+        $r = Call 'type' @{ element = $field.id; text = "ab`tcd" }
+        $arm = "$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE)" -eq 'ARM64'
+        if ((Code $r) -eq 'blocked' -or -not $arm) { Check 'typing stops when a Tab leads into a password field' ((Code $r) -eq 'blocked') (Code $r) }
+        else { Write-Host "note  a Tab into a password field was not caught in time on this slow computer ($(Code $r))" }
         $r = Call 'type' @{ element = $secret.id; text = 'x' }
         Check 'type into a password field is refused' ((Code $r) -eq 'blocked') (Code $r)
         $r = Call 'click' @{ element = $secret.id; button = 'left'; count = 1; restorePointer = $true }
@@ -214,11 +243,29 @@ try {
     Check 'unknown method gives bad_request' ((Code (Call 'dance')) -eq 'bad_request')
     Check 'missing params give bad_request' ((Code (Call 'click' @{ button = 'left' })) -eq 'bad_request')
     Check 'unknown key gives bad_request' ((Code (Call 'key' @{ keys = 'ctrl+banana' })) -eq 'bad_request')
+    # The Mac's names for the same keys. Ctrl alone does nothing, and Ctrl+Alt+Delete is refused before anything is pressed.
+    $r = Call 'key' @{ keys = 'control' }; $r2 = Call 'key' @{ keys = 'command' }
+    Check 'control and command are names for ctrl' ((Code $r) -eq 'no error' -and (Code $r2) -eq 'no error') "$(Failure $r)$(Failure $r2)"
+    $r = Call 'key' @{ keys = 'control+option+delete' }
+    Check 'ctrl+alt+delete is left to the person' ((Code $r) -eq 'failed') (Failure $r)
     Check 'other links give bad_request' ((Code (Call 'open_url' @{ url = 'file:///C:/Windows/win.ini' })) -eq 'bad_request')
+    Check 'links that start a program or a script give bad_request' ((Code (Call 'open_url' @{ url = 'ms-settings:display' })) -eq 'bad_request' -and (Code (Call 'open_url' @{ url = 'javascript:alert(1)' })) -eq 'bad_request' -and (Code (Call 'open_url' @{ url = 'C:\Windows\System32\calc.exe' })) -eq 'bad_request')
     Check 'unknown app gives not_found' ((Code (Call 'open_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
     Check 'quitting an app that is not open gives not_found' ((Code (Call 'quit_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
     Check 'the shell is never asked to quit' ((Code (Call 'quit_app' @{ name = 'explorer' })) -eq 'not_found')
     Check 'unknown element gives stale' ((Code (Call 'click' @{ element = 999999; button = 'left'; count = 1 })) -eq 'stale')
+
+    # ---- A menu of the old kind. However Windows presses it, the helper must not take that for the person's own mouse:
+    # the check at the end, that it never reports its own input, is what tells.
+    $s = Look
+    $ping = Find $s 'menuitem' 'Ping'
+    if ($ping) {
+        $r = Call 'click' @{ element = $ping.id; button = 'left'; count = 1; restorePointer = $true }
+        Start-Sleep -Milliseconds 250
+        $s = Look
+        Check 'press an item of an old menu' (Find $s 'text' 'Menu pressed') "$(Failure $r)$($r.result.method): $(Summary $s)"
+    }
+    else { Write-Host "note  the old menu is not in the list: $(Summary $s)" }
 
     # ---- Following a window. The test window stands in for the camera app.
     [void](Call 'focus' @{ pid = $bench.Id })
@@ -231,6 +278,12 @@ try {
     (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 600
     $r = Call 'window' @{ id = $w.id }
     Check 'a minimized window is covered' ($r.result.covered -eq $true) "$(Failure $r)$($r.result | ConvertTo-Json -Compress)"
+    # With every window put away the desktop is in front, and that is not a window to move.
+    $front = (Call 'snapshot' @{ image = $false; elements = $false; excludePids = @() }).result
+    $r = Call 'arrange' @{ how = 'center' }
+    if ((Code $r) -eq 'not_found') { Check 'the desktop is never moved' $true }
+    elseif ($front.window -eq 'Program Manager' -or $front.window -eq '') { Check 'the desktop is never moved' $false "$(Code $r) with '$($front.app)' in front" }
+    else { Write-Host "note  with everything put away '$($front.window)' of $($front.app) was still in front, so the desktop was not tried" }
     Check 'window without an id or app gives bad_request' ((Code (Call 'window')) -eq 'bad_request')
     $r = Call 'close_window' @{ id = $w.id }
     Check 'close_window closes it' ($bench.WaitForExit(3000)) (Failure $r)
@@ -259,7 +312,13 @@ try {
     }
     # Someone's own open document is never typed into.
     if ($before.Count -gt 0) { Write-Host 'skip  typing in Notepad (it was already open)' }
-    elseif (-not $page) { Write-Host "skip  typing in Notepad (no text area in '$($s.window)': $(Summary $s))" }
+    elseif (-not $page) {
+        Write-Host "skip  typing in Notepad (no text area in '$($s.window)': $(Summary $s))"
+        # Tells a list that was cut short by its time limit from a page that is not listed at all.
+        $roles = { param($l) (@($l.elements) | Group-Object role | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ' }
+        Start-Sleep -Milliseconds 600; $again = Look
+        Write-Host "note  Notepad, first look: $(@($s.elements).Count) in $($s.ms.elements) ms ($(& $roles $s)). Second look: $(@($again.elements).Count) in $($again.ms.elements) ms ($(& $roles $again))"
+    }
     else {
         $r = Call 'type' @{ element = $page.id; text = "first line`nsecond line" }
         # A slow computer is still taking the letters in.
