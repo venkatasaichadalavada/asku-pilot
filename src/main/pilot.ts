@@ -22,6 +22,7 @@ import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
 import { Voice, abandoned, asks, chatter, dictated, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { checkShowing, handOver, stillThere, waitForPerson } from '../core/human.ts';
 import { asAsku, hintsWith, readNaming, type Naming } from '../core/name.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
 import { costOf, bestLocal, localModels, pointScale, type ProviderId } from '../core/models.ts';
@@ -985,6 +986,8 @@ export class Pilot {
         if (!now) {
           // A shop that has never seen this browser may send it to its front page first. The second time the search opens.
           if (last || twice) continue; const at = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] });
+          // The shop asks whether a person is there, in place of its results. That is theirs, and then the search goes on.
+          if (browsers.test(at.app.trim()) && !isBlockedApp(at.app, s.blockedApps) && checkShowing(at)) { if (!await this.theirCheck(at, stopped)) return !stopped(); this.set({ status: `Searching ${name}` }); until = Date.now() + 9000; continue; }
           // Some shops keep a browser they don't know waiting on an empty page for most of a minute.
           if (atStore(w.shop, w.store, at) && blankPage(at) && Date.now() - opened < 75_000) { until = Math.max(until, Date.now() + 3000); if (Date.now() - opened > 6000) this.set({ status: `Waiting for ${name}` }); front = 0; continue; }
           if (!atStore(w.shop, w.store, at) || !/^(?:https?:\/\/)?[^/]+\/?$/.test(addressOf(at.elements)) || at.elements.length < 60) { front = 0; continue; }
@@ -1067,19 +1070,30 @@ export class Pilot {
       return true;
     } catch { return false; }
   }
+  /**
+   * A check that a person is there came up in something he does by himself. He says that it is theirs and waits, touching
+   * nothing (src/core/human.ts). Gives the page once it is gone. Null when they stopped him, or when it is still there
+   * after three minutes, which he then says.
+   */
+  private async theirCheck(first: Snapshot, stopped: () => boolean): Promise<Snapshot | null> {
+    this.set({ mode: 'work', status: handOver });
+    const r = await waitForPerson(first, { stopped, look: () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }).catch(() => null) });
+    if (r.how === 'still') this.tell(stillThere);
+    return r.how === 'done' ? r.shot as Snapshot : null;
+  }
   /** A shop whose own search isn't known: a web search for that shop alone, and its first page that really is the thing. */
   private async viaWeb(words: string, w: Wanted, started: number): Promise<boolean> {
-    const hand = this.looking, stopped = () => !!this.starting?.stopped || !!hand?.hands, name = w.store.name, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), human = (l: Snapshot) => browsers.test(l.app.trim()) && (checksHuman.test(l.window) || l.elements.some((e) => checksHuman.test(e.name)));
+    const hand = this.looking, stopped = () => !!this.starting?.stopped || !!hand?.hands, name = w.store.name, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }), human = (l: Snapshot) => browsers.test(l.app.trim()) && (checksHuman.test(l.window) || !!checkShowing(l));
     this.set({ status: `Finding ${w.what.slice(0, 40)} at ${name}` }); await this.openPage(webFor(w.store, w.what)); let shot: Snapshot | null = null, it: Snapshot['elements'][number] | undefined;
-    for (const until = Date.now() + 6000; !it && Date.now() < until && !stopped(); it || await sleep(80)) {
-      shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false; if (human(shot)) { this.tell('**Google wants to know whether a person is there.** That part is yours. Ask me again after it.'); return true; }
+    for (let until = Date.now() + 6000; !it && Date.now() < until && !stopped(); it || await sleep(80)) {
+      shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false; if (human(shot)) { if (!await this.theirCheck(shot, stopped)) return !stopped(); until = Date.now() + 6000; continue; }
       if (siteInFront(shot) === 'web') it = webHit(w, shot.elements);
     }
     if (stopped() || !shot) return false; if (!it) { if (!w.buy) return false; this.tell(`**I don’t see “${w.what}” at ${name}.** The search is open. It may be called something else there.`); return true; } const from = shot.window; this.set({ status: `Opening ${name}` });
     await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
     let there = false; for (const until = Date.now() + 8000; !there && Date.now() < until && !stopped(); await sleep(200)) { shot = await look(); there = shot.window !== from && atStore(w.shop, w.store, shot); }
     if (stopped()) return false; if (!there) return false;
-    if (human(shot)) { this.tell(`**${name} wants to know whether a person is there.** That part is yours. Ask me again after it.`); return true; }
+    if (human(shot)) { const now = await this.theirCheck(shot, stopped); if (!now) return !stopped(); shot = now; }
     // The first price on a page can be anything's, so none is named.
     const title = pageTitle(shot.window, name) || w.what, offer: Offer = { it, title, price: null, currency: '', rating: null, reviews: null, shown: '' };
     const reply = w.buy ? await this.toCart(w, offer) : `**Opened “${title.slice(0, 80)}” on ${name}.**`; if (stopped()) return false; const ms = Date.now() - started;

@@ -12,6 +12,7 @@ import { sheetHelp, smallTools } from './small.ts';
 import { wantsDoing } from './everyday.ts';
 import { asks, heardNote, noRequest } from './speech.ts';
 import { guards, readSteps, tools } from './tools.ts';
+import { checkDone, checkShowing, handOver, isCheck, stillThere, touchesCheck, waitForPerson } from './human.ts';
 import type { Approval, Guard, LogStep, Mark, Provider, Rect, ScreenElement, Snapshot, Step, ToolCall, ToolSpec, Turn } from './types.ts';
 
 /** What the agent needs from the computer. The app gives it the native helper; tests give it a pretend one. */
@@ -192,6 +193,12 @@ export class Agent {
       const close = (said: string) => { this.last = { task, reply: said }; return end('done', said); };
       for (let round = 1; ; round++) {
         await this.gate(signal);
+        // A page that only checks for a person came up by itself. He waits for them before a model sees it.
+        if (checkShowing(shot)?.kind === 'page' && !isBlockedApp(shot.app, rules.blockedApps)) {
+          const now = await this.personDoes(shot, rules, signal); if (!now) { this.last = { task, reply: stillThere }; return end('done', stillThere); }
+          shot = now; space = new Space(shot, scale); const last = this.turns.at(-1), note = `\n\n[A check that a person is there was on this page. The person has done it themselves, and it is gone. Go on with the task from here.]\n[The screen now]\n${describe(shot, space, rules.small ? 80 : undefined, !rules.small)}`;
+          if (last?.role === 'user') last.text += note; else if (last?.role === 'results' && last.results.length) last.results.at(-1)!.text += note;
+        }
         if (round > 1 && (round - 1) % rules.pauseAfter === 0 && !(await this.person.keepGoing(steps.length, signal))) return end('stopped', '');
         if (doubt && ++extra > 2) { const v = doubt.from && this.acted ? judge(task, { ...this.acted, start, now: await this.peek(rules) }) : null; return close(v && (v.state === 'proven' || v.state === 'plausible') ? v.reply : doubt.reply); }
         this.keepLastPictures(rules.small ? 1 : 2);
@@ -541,10 +548,25 @@ export class Agent {
     return 'stop';
   }
 
+  /** How often he looks while a person does a check that they are human, and for how long (src/core/human.ts). */
+  checkWait = { every: 2000, limit: 180_000 };
+  /** Says that the check is theirs and waits, touching nothing. The fresh screen once it is gone, null when it is still there. */
+  private async personDoes(shot: Snapshot, rules: Rules, signal: AbortSignal): Promise<Snapshot | null> {
+    this.person.status(handOver);
+    const r = await waitForPerson(shot, { ...this.checkWait, look: () => this.peek(rules), sleep: (ms) => sleep(ms, signal), stopped: () => signal.aborted });
+    signal.throwIfAborted(); if (r.how !== 'done') return null;
+    this.person.status('Carrying on'); return this.sight(rules);
+  }
+  /** The step in hand would touch such a check. It is never done: the person does the check, and the model hears how that went. */
+  private async forPerson(c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<never> {
+    const now = await this.personDoes(c.shot, c.rules, c.signal);
+    if (now) throw new StepProblem(checkDone);
+    this.halted = this.leftAlone = stillThere; throw new StepProblem('the check that a person is there is still on the page. Stop here.');
+  }
   /** Stops a risky step until there is a yes for that kind of thing. One yes covers one press. */
   private async check(step: Step, element: Pick<ScreenElement, 'role' | 'name'> | undefined, c: { shot: Snapshot; rules: Rules; signal: AbortSignal }): Promise<void> {
     // A check that a person is there is for the person. He does not tick it or solve it.
-    if ((step.do === 'click' || step.do === 'double_click') && /\b(?:i(?:'|’)?m not a robot|i am not a robot|verify (?:that )?you(?:'|’)?(?: a)?re (?:a )?human|i(?:'|’)?m (?:a )?human|human verification|captcha|press (?:and|&) hold)\b/i.test(element?.name ?? '')) { this.leftAlone = '**This site wants to check that a person is there.** Please do that check yourself, then ask me again.'; throw new StepProblem('That is a check for a person. It is theirs to do. Stop and tell them so.'); }
+    if (step.do !== 'wait' && step.do !== 'wait_for' && step.do !== 'scroll' && isCheck(element)) await this.forPerson(c);
     if (this.refused && step.do !== 'wait') throw new StepProblem('They said no a moment ago. Do nothing more on the computer. Say in one sentence that you left it as it is.');
     const auto = !!c.rules.autoSend && c.rules.askFor.send;
     // Return in an assistant's box sends as well. With the setting on, it goes the same way as in a chat.
@@ -586,6 +608,8 @@ export class Agent {
     if (ruled) throw new StepProblem(`their instructions say "${ruled}". Do it another way, or tell them that.`);
     if (!this.hands && step.do !== 'wait' && step.do !== 'wait_for') { await pc.free?.(); await this.gate(c.signal); this.hands = true; }
     if (step.do !== 'open_app' && step.do !== 'open_url' && step.do !== 'wait' && isBlockedApp(c.shot.app, c.rules.blockedApps)) throw new StepProblem(`${c.shot.app} is off limits. The person must do that part.`);
+    // A check that a person is there is never touched, by any model and in any mode.
+    if (touchesCheck(step, c.shot, step.id === undefined && !step.name && step.x !== undefined && step.y !== undefined && step.do !== 'key' ? (await pc.at(...c.space.toScreen(step.x, step.y))).name : '')) await this.forPerson(c);
     switch (step.do) {
       case 'click': case 'double_click': case 'right_click': case 'type': {
         let target = await this.target(step, c);
