@@ -102,6 +102,7 @@ function start(): void {
   on('bar:open', (stay?: boolean) => showBar(true, stay === true));
   on('bar:close', () => { pilot.set({ mode: 'rest', reply: '' }); });
   on('bar:hide', hideBar);
+  on('bar:fold', () => { if (pilot.state.mode === 'type') pilot.set({ mode: pilot.state.reply ? 'reply' : 'rest' }); });
   on('bar:mic', () => void toggleMic());
   on('bar:route', () => pilot.record());
   on('bar:again', () => pilot.again());

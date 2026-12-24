@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 /** The only door between the app's windows and its main process. Every message name is listed here. */
 const calls = ['home:info', 'settings:set', 'key:set', 'key:check', 'models:list', 'local:state', 'local:get', 'local:add', 'local:stop', 'local:remove', 'permissions', 'speed:check', 'log:clear', 'usage:clear', 'route:save', 'route:delete', 'route:start', 'route:again', 'link', 'icon', 'auto:add', 'auto:set', 'auto:delete', 'auto:start', 'watch:stop'] as const;
-const sends = ['bar:ready', 'bar:submit', 'bar:open', 'bar:close', 'bar:hide', 'bar:mic', 'bar:route', 'bar:stop', 'bar:again', 'bar:resume', 'bar:approve', 'bar:soon', 'bar:answer', 'bar:more', 'bar:over', 'bar:typing', 'bar:drag', 'bar:settings', 'overlay:ready', 'overlay:over', 'overlay:clear', 'home:done', 'home:close', 'camera:ready', 'camera:blind', 'camera:playing', 'camera:seen', 'bar:glass', 'home:glass'] as const;
+const sends = ['bar:ready', 'bar:submit', 'bar:open', 'bar:close', 'bar:hide', 'bar:fold', 'bar:mic', 'bar:route', 'bar:stop', 'bar:again', 'bar:resume', 'bar:approve', 'bar:soon', 'bar:answer', 'bar:more', 'bar:over', 'bar:typing', 'bar:drag', 'bar:settings', 'overlay:ready', 'overlay:over', 'overlay:clear', 'home:done', 'home:close', 'camera:ready', 'camera:blind', 'camera:playing', 'camera:seen', 'bar:glass', 'home:glass'] as const;
 const hears = ['bar:state', 'bar:level', 'bar:type', 'look', 'overlay:cursor', 'overlay:marks', 'home:page', 'home:changed', 'local:progress', 'camera:do', 'camera:look'] as const;
 
 contextBridge.exposeInMainWorld('pilot', {

@@ -11,7 +11,7 @@ const uses: [RegExp, string][] = [
   [/\byou ?tube\b/i, 'YouTube'], [/\bg ?mail\b/i, 'Gmail'], [/\bwhats ?app\b/i, 'WhatsApp'], [/\bspotify\b/i, 'Spotify'], [/\binstagram\b/i, 'Instagram'], [/\blinked ?in\b/i, 'LinkedIn'],
   [/\bphotoshop\b/i, 'Photoshop'], [/\bfigma\b/i, 'Figma'], [/\bcanva\b/i, 'Canva'], [/\bnotion\b/i, 'Notion'], [/\bslack\b/i, 'Slack'], [/\bexcel\b/i, 'Excel'], [/\bcalendar\b/i, 'Calendar'],
   [/\bamazon\b/i, 'Amazon'], [/\bbest ?buy\b/i, 'Best Buy'], [/\bnotes\b/i, 'Notes'], [/\bmessages\b|\bimessage\b/i, 'Messages'], [/\bchat ?gpt\b/i, 'ChatGPT'], [/\bclaude\b/i, 'Claude'], [/\bmaps\b/i, 'Maps'],
-  [/\bbrave\b/i, 'Brave'], [/\bchrome\b/i, 'Chrome'], [/\bsafari\b/i, 'Safari'], [/\bfirefox\b/i, 'Firefox'], [/\bedge\b/i, 'Edge'], [/\bnumbers\b/i, 'Numbers'], [/\bword\b/i, 'Word'], [/\bpowerpoint\b|\bkeynote\b/i, 'Slides'],
+  [/\bbrave\b/i, 'Brave'], [/\bchrome\b/i, 'Chrome'], [/\bsafari\b/i, 'Safari'], [/\bfirefox\b/i, 'Firefox'], [/\bedge\b/i, 'Edge'], [/\b(?:in|open|use) numbers\b/i, 'Numbers'], [/\b(?:microsoft|ms|in|open|use) word\b/i, 'Word'], [/\bpowerpoint\b|\bkeynote\b/i, 'Slides'],
   [/\bx\.com\b|\btwitter\b/i, 'X'], [/\bfacebook\b/i, 'Facebook'], [/\bnetflix\b/i, 'Netflix'], [/\bgithub\b/i, 'GitHub'], [/\bterminal\b/i, 'Terminal'], [/\bfinder\b|\bfile explorer\b/i, 'Files'],
 ];
 const does: [RegExp, string][] = [

@@ -37,6 +37,7 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
+- The typing field folds back into the circle when nothing is typed for four seconds.
 - "Asku, what's the time in Hyderabad": when the microphone writes his name as "ask you", it is still his name, and he answers
   instead of asking the question back.
 - Talk to someone else is left alone: "you can call me directly", "I'll fix that", "was it restarted", a lone "yeah". In a call

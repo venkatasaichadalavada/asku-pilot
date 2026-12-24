@@ -169,3 +169,12 @@ document.addEventListener('mouseup', () => { if (drag !== null && dragged) pilot
 
 pilot.send('bar:ready');
 draw();
+
+/** An empty field that nobody types in folds back into the circle after four seconds. Words in it, or the mouse on it, keep it open. */
+let touched = Date.now(), wasTyping = false;
+for (const happening of ['input', 'keydown', 'pointerdown', 'pointermove']) document.addEventListener(happening, () => { touched = Date.now(); }, true);
+setInterval(() => {
+  const typing = s.mode === 'type' || open; if (typing !== wasTyping) { wasTyping = typing; touched = Date.now(); }
+  if (!typing || draft || naming || over || Date.now() - touched < 4000) return;
+  touched = Date.now(); open = false; if (s.mode === 'type') pilot.send('bar:fold'); else draw();
+}, 500);
