@@ -28,7 +28,7 @@ using WRect = System.Windows.Rect;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 [assembly: AssemblyTitle("Asku Pilot helper")]
 [assembly: AssemblyProduct("Asku Pilot")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 namespace AskuPilot
 {
@@ -418,7 +418,7 @@ namespace AskuPilot
     {
         class Request { public object Id; public string Method; public Params P; }
 
-        const string Version = "1.0.0";
+        const string Version = "1.0.1";
         static readonly BlockingCollection<Request> queue = new BlockingCollection<Request>();
         static int exiting;
 

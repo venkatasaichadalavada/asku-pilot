@@ -1,9 +1,9 @@
 # Changelog
 
-Asku Pilot is at version 1.0.0. Until the next number, each update of 1.0.0 is listed here by its date, newest first, with what is
-new and what was fixed. The downloads on GitHub are always the newest update.
+What is new and what was fixed in each version of Asku Pilot, newest first. The downloads on GitHub are always the newest
+version.
 
-## 1.0.0, update of December 24, 2026
+## 1.0.1, December 24, 2026
 
 ### New
 
@@ -16,6 +16,30 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 - **Auto mode**, a switch in Settings, Safety. With it on Asku does not stop to ask. What he sends is shown for 2 seconds
   first, so Esc or a word still stops it. Paying and deleting always ask, and so do updating, restarting or erasing the
   computer, and your own instructions.
+
+### Fixed
+
+- When a site asks to check that a person is there, he stops and tells you, and does not tick it himself.
+- He no longer types your own spoken request into a search box when a small model loses its way.
+- After a no to something he asked about, he touches nothing more until you speak again. "Update Now", "Install Now" and
+  "Erase" buttons now always ask first.
+- Far more everyday phrasings are done at once without a model: "forward a little bit, like 10 seconds", "go home and
+  scroll", "keep scrolling", "bluetooth off", "play through the laptop speakers", "Hyderabad time", sums in words, and more.
+- Requests he ignored after a pause ("next song", "volume up", "it's too loud", "I can't find my resume") are heard again,
+  and small talk in the room ("good morning", "got it", "see you later") is left alone.
+- Ideas and translations asked by voice are answered in words. A step that fails no longer leaves the bar working forever.
+- Dictating into another app while his microphone is on: words that land in that app’s text box are not taken as a
+  request for him. Say his name and he listens as before.
+- The typing field folds back into the circle when nothing is typed for four seconds.
+- "Asku, what's the time in Hyderabad": when the microphone writes his name as "ask you", it is still his name, and he answers
+  instead of asking the question back.
+- Talk to someone else is left alone: "you can call me directly", "I'll fix that", "was it restarted", a lone "yeah". In a call
+  (FaceTime, Zoom, Teams, Meet) only what is said with his name, "Asku", reaches him.
+
+## 1.0.0, update of December 24, 2026
+
+### New
+
 - A Route button among Asku's buttons: press it, it turns green and he watches what you do. Press it again, name it, and it is a
   route. "Do the route" runs it. "Do the same route for Ravi, with 0400999888" puts the new name and number where the old
   ones were typed. "Root" is heard as "route".
@@ -38,22 +62,6 @@ new and what was fixed. The downloads on GitHub are always the newest update.
 
 ### Fixed
 
-- When a site asks to check that a person is there, he stops and tells you, and does not tick it himself.
-- He no longer types your own spoken request into a search box when a small model loses its way.
-- After a no to something he asked about, he touches nothing more until you speak again. "Update Now", "Install Now" and
-  "Erase" buttons now always ask first.
-- Far more everyday phrasings are done at once without a model: "forward a little bit, like 10 seconds", "go home and
-  scroll", "keep scrolling", "bluetooth off", "play through the laptop speakers", "Hyderabad time", sums in words, and more.
-- Requests he ignored after a pause ("next song", "volume up", "it's too loud", "I can't find my resume") are heard again,
-  and small talk in the room ("good morning", "got it", "see you later") is left alone.
-- Ideas and translations asked by voice are answered in words. A step that fails no longer leaves the bar working forever.
-- Dictating into another app while his microphone is on: words that land in that app’s text box are not taken as a
-  request for him. Say his name and he listens as before.
-- The typing field folds back into the circle when nothing is typed for four seconds.
-- "Asku, what's the time in Hyderabad": when the microphone writes his name as "ask you", it is still his name, and he answers
-  instead of asking the question back.
-- Talk to someone else is left alone: "you can call me directly", "I'll fix that", "was it restarted", a lone "yeah". In a call
-  (FaceTime, Zoom, Teams, Meet) only what is said with his name, "Asku", reaches him.
 - "Can you watch me" starts Watch me, like "watch me" does.
 - The offline model no longer answers "I can't connect your earphones": such requests are done in System Settings without a model.
 - Windows: the README says why Windows warns about the download and how to get past it. See `docs/code-signing.md`.
