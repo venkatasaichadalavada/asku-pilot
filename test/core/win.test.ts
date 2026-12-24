@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseFile } from '../../src/core/files.ts';
 import { instant, sameApp, settingsPage, type Known } from '../../src/core/instant.ts';
+import { winKeys } from '../../src/core/keys.ts';
 import { productIn, sellerIn } from '../../src/core/seen.ts';
 import { browsers, oneTab, siteInFront } from '../../src/core/sites.ts';
 import { startApps, unlisted } from '../../src/main/apps.ts';
@@ -112,4 +113,10 @@ test('win: a product and its shop are read from the title without Edge’s count
 test('win: the app in front is the one that was opened, under either of its two names', () => {
   for (const [shown, asked] of [['Microsoft Word', 'Word'], ['Microsoft Excel', 'Excel'], ['Brave Browser', 'Brave'], ['Google Chrome', 'Google Chrome'], ['Windows Wordpad Application', 'WordPad'], ['Notepad', 'notepad'], ['Adobe Photoshop 2026', 'Adobe Photoshop 2026'], ['Zoom Workplace', 'Zoom']] as const) assert.ok(sameApp(shown, asked), `${shown} / ${asked}`);
   for (const [shown, asked] of [['Microsoft Word', 'Excel'], ['Notepad', 'Notepad++'], ['File Explorer', 'Internet Explorer'], ['', 'Word'], ['Microsoft Edge', 'Microsoft Word'], ['WordPad', 'Word']] as const) assert.ok(!sameApp(shown, asked), `${shown} / ${asked}`);
+});
+test('win: a shortcut written for a Mac is pressed the way Windows has it', () => {
+  for (const [mac, win] of [['cmd+tab', 'alt+tab'], ['cmd+q', 'alt+f4'], ['cmd+[', 'alt+left'], ['cmd+]', 'alt+right'], ['cmd+up', 'ctrl+home'], ['cmd+down', 'ctrl+end'], ['cmd+left', 'home'], ['cmd+shift+right', 'shift+end'], ['shift+cmd+z', 'ctrl+y'], ['Cmd+Shift+3', 'win+printscreen'],
+    ['cmd+shift+4', 'win+shift+s'], ['ctrl+cmd+q', 'lock'], ['ctrl+cmd+f', 'f11'], ['ctrl+cmd+space', 'win+.'], ['command+space', 'win+s'], ['Command+Tab', 'alt+tab']] as const) assert.equal(winKeys(mac), win, mac);
+  // The same key on both, where the helper's Ctrl for cmd is right, and everything that was written for Windows already.
+  for (const same of ['cmd+c', 'cmd+v', 'cmd+a', 'cmd+s', 'cmd+t', 'cmd+w', 'cmd+l', 'cmd+f', 'cmd+n', 'cmd+shift+t', 'cmd+enter', 'ctrl+tab', 'alt+tab', 'ctrl+c', 'enter', 'esc', 'f11', 'win+d', 'lock', 'volumeup', 'ctrl++', 'cmd++', '+', 'S', 'shift+.']) assert.equal(winKeys(same), same, same);
 });

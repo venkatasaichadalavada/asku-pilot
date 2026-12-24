@@ -30,3 +30,21 @@ export function shortcutOf(e: Pressed): string {
   if (!key || (!/^F\d/.test(key) && !(e.ctrlKey || e.altKey || e.metaKey))) return 'no';
   return [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Command', key].filter(Boolean).join('+');
 }
+
+/** Keys that mean one thing on a Mac and are pressed another way on Windows, with the modifiers in one order. */
+const onWindows: Record<string, string> = {
+  'cmd+tab': 'alt+tab', 'cmd+shift+tab': 'alt+shift+tab', 'cmd+q': 'alt+f4', 'cmd+[': 'alt+left', 'cmd+]': 'alt+right',
+  'cmd+left': 'home', 'cmd+right': 'end', 'cmd+up': 'ctrl+home', 'cmd+down': 'ctrl+end', 'cmd+shift+left': 'shift+home', 'cmd+shift+right': 'shift+end', 'cmd+shift+up': 'ctrl+shift+home', 'cmd+shift+down': 'ctrl+shift+end',
+  'cmd+shift+z': 'ctrl+y', 'cmd+shift+3': 'win+printscreen', 'cmd+shift+4': 'win+shift+s', 'cmd+shift+5': 'win+shift+s', 'cmd+ctrl+q': 'lock', 'cmd+ctrl+f': 'f11', 'cmd+ctrl+space': 'win+.', 'cmd+space': 'win+s',
+};
+/**
+ * A shortcut written for a Mac, as Windows takes it. A model that knows Macs best may still say "cmd+tab"; the helper on
+ * Windows reads every "cmd" as Ctrl, which is right for cmd+c and wrong for these. Anything without "cmd" stays as it is.
+ */
+export function winKeys(keys: string): string {
+  const parts = keys.trim().toLowerCase().split('+').map((k) => k.trim()).map((k) => (k === 'command' || k === 'meta' ? 'cmd' : k === 'control' ? 'ctrl' : k === 'option' || k === 'opt' ? 'alt' : k));
+  if (!parts.includes('cmd') || parts.some((k) => !k)) return keys;
+  const order = ['cmd', 'ctrl', 'alt', 'shift'], held = order.filter((m) => parts.includes(m)), main = parts.filter((k) => !order.includes(k));
+  if (main.length !== 1) return keys;
+  return onWindows[[...held, main[0]].join('+')] ?? keys;
+}

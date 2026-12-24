@@ -50,6 +50,7 @@ import { Watcher } from './watcher.ts';
 import { findFile } from './files.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
+import { winKeys } from '../core/keys.ts';
 
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -2173,7 +2174,7 @@ export class Pilot {
       drag: async (a, b) => { this.cursor(b, 300); await h.call('drag', { fromX: a[0], fromY: a[1], toX: b[0], toY: b[1] }); },
       scroll: async (x, y, dx, dy) => { await h.call('scroll', { x, y, dx, dy }); },
       type: async (text, element) => { await this.releaseKeyboard(); try { await h.call('type', { text, element, ...this.there() }, 60_000); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } },
-      key: async (keys) => { await this.releaseKeyboard(); try { await h.call('key', { keys, ...this.there() }); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } if (leaves.test(keys)) this.place = 0; },
+      key: async (keys) => { await this.releaseKeyboard(); try { await h.call('key', { keys: isMac ? keys : winKeys(keys), ...this.there() }); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } if (leaves.test(keys)) this.place = 0; },
       openApp: async (name) => {
         this.place = 0;
         const folder = ({ downloads: 'downloads', documents: 'documents', desktop: 'desktop', pictures: 'pictures', music: 'music', videos: 'videos', movies: 'videos' } as const)[name.toLowerCase().replace(/^my | folder$/g, '')];
