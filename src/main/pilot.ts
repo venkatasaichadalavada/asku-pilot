@@ -53,6 +53,8 @@ import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
 import { Study } from './study.ts';
 import { findFile } from './files.ts';
+import { alsoInSystem, heardOffer, newPlanState, offerAfter, plans, type PlanHost } from './plans.ts';
+import { reminderAsk } from '../core/reminders.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
 import { winKeys } from '../core/keys.ts';
@@ -244,9 +246,10 @@ export class Pilot {
       const fact = mine.also ? readFact(text) : null, s = this.store.settings; this.store.set({ details: { ...s.details, ...mine.set }, ...(fact ? { memory: keepFact(s.memory, fact.fact) } : {}) }); this.onDone(); return this.tell(fact?.reply ?? mine.reply);
     }
     const again = findRoute(this.store.settings.routes, text) ? null : this.watcher.read(text); if (again) return void this.keepWatch(again);
-    const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date());
+    const kept = heardOffer(text, this.planHost(), this.plansState); if (kept) { this.onDone(); return this.tell(kept); }
+    const later = findRoute(this.store.settings.routes, text) ? null : readRequest(text, new Date()) ?? reminderAsk(text, new Date());
     if (later === 'time?') return this.tell('What time? Say it like “every day at 9 AM, open my email”.');
-    if (later) return this.tell(this.plan(later, later.task));
+    if (later) return void this.planToo(later);
     const spelled = /\b(?:spelled|spelt|spelling is|spell it)\b/i.test(text) ? readCorrection(text, '')[0] : undefined;
     if (spelled) return this.tell(`Got it. I’ll write **${spelled.means}**.`);
     const fact = readFact(text);
@@ -267,6 +270,24 @@ export class Pilot {
     if (list.length >= 50) return 'There are 50 automations already. Delete one in Settings first.';
     this.store.set({ automations: [...list, { ...when, id: randomUUID(), task, on: true, last: Date.now() }] }); this.onDone();
     return `${describeWhen(when)}: ${task[0]!.toLowerCase()}${task.slice(1)}. Asku Pilot has to be open then.`;
+  }
+  /** A reminder kept here, and put into the system's own list as well (plans.ts). The answer says where it went. */
+  private async planToo(when: When & { task: string }): Promise<void> {
+    const before = this.store.settings.automations.length, said = this.plan(when, when.task); this.tell(said);
+    const more = this.store.settings.automations.length > before ? await alsoInSystem(when, when.task, this.planHost()) : '';
+    if (more && this.state.mode === 'reply' && this.state.reply === said) this.tell(`${said} ${more}`);
+  }
+  /** Calendar, displays, home commands and files for a device (plans.ts): what they need of the bar and the person. */
+  private readonly plansState = newPlanState();
+  private planHost(): PlanHost {
+    const quit = () => { const q = new AbortController(); if (this.starting) this.starting.quit = q; return q.signal; };
+    return {
+      helper: this.helper, settings: () => this.store.settings, save: (c) => { this.store.set(c); this.onDone(); },
+      status: (status) => this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status }), stopped: () => !!this.starting?.stopped,
+      end: (words, reply, did, ok, started) => { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: ok ? 'done' : 'failed', reply, steps: did.map((text) => ({ text, ms: 0 })), ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); },
+      approve: (approval) => new Promise<boolean>((done) => { const signal = quit(); if (!this.bar.isVisible()) this.bar.showInactive(); this.settleApproval = (r) => { this.settleApproval = null; done(r.yes); }; signal.addEventListener('abort', () => { this.settleApproval = null; done(false); }, { once: true }); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'approve', approval }); }),
+      maySend: (text, where) => this.soon({ text, where }, quit()), wonder: (question, choices) => this.wonder(question, choices), submit: (words) => this.submit(words), lastTask: () => this.lastTask(),
+    };
   }
   /** Pages and tasks he goes back to until something is so (watcher.ts). */
   readonly watcher: Watcher;
@@ -314,7 +335,8 @@ export class Pilot {
       if (!task || !validTime(time)) return 'Not saved: it needs a task and a time such as 09:00.';
       const once = /^\d{4}-\d\d-\d\d$/.test(String(a.date ?? '')) ? String(a.date) : undefined, now = new Date();
       if (once && new Date(`${once}T${time}`) <= now) return `Not saved: that time has passed. It is ${dateOf(now)} ${now.toTimeString().slice(0, 5)}.`;
-      return `Saved. ${this.plan({ time, days: days.length || once ? days : [0, 1, 2, 3, 4, 5, 6], ...(once ? { once } : {}) }, task)}`;
+      const when = { time, days: days.length || once ? days : [0, 1, 2, 3, 4, 5, 6], ...(once ? { once } : {}) }, before = this.store.settings.automations.length, said = this.plan(when, task), more = this.store.settings.automations.length > before ? await alsoInSystem(when, task, this.planHost()) : '';
+      return `Saved. ${said}${more ? ` ${more}` : ''}`;
     }
     if (tool === 'video') { this.set({ status: a.find !== undefined && !a.clips ? 'Finding the video' : 'Editing the video' }); return editVideo(a, this.helper).catch((e: Error) => `Not made: ${e.message}`); }
     if (tool === 'illustration') {
@@ -1607,6 +1629,10 @@ export class Pilot {
         this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Opened ${prompt.name} in the browser`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply);
       }
     }
+    // The calendar, displays, the home and a file for the phone (plans.ts): plain code, with a model only where nothing is saved.
+    const plan = findRoute(this.store.settings.routes, words) ? null : plans(words, this.planHost(), this.plansState), planned = plan ? await plan() : false;
+    if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    if (planned === true) return; if (planned) note += planned.note;
     // Words for someone else come first: what they say may sound like a task for Asku.
     const post = findRoute(this.store.settings.routes, words) ? null : message(words, this.installed.names);
     if (post) {
@@ -1751,7 +1777,7 @@ export class Pilot {
     if (off) this.set({ ...common, mode: 'problem', problem: { title: off === 'Accessibility' ? 'I can’t click and type yet' : 'I can’t see your screen yet', text: `Turn on Asku Pilot in System Settings, under ${off === 'Accessibility' ? 'Accessibility' : 'Screen Recording'}. Press the button, then Allow.`, page: `allow:${off === 'Accessibility' ? 'control' : 'screen'}` } });
     else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
-    else this.set({ ...common, mode: 'reply', reply: result.reply, canSave: !route && result.steps.length > 1 });
+    else this.set({ ...common, mode: 'reply', reply: result.reply + offerAfter(this.plansState, words, result.steps.length > 0), canSave: !route && result.steps.length > 1 });
   }
   // Watch me once (src/core/teach.ts)
 
