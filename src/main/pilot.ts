@@ -887,7 +887,9 @@ export class Pilot {
       if (!line) { await press(cog); line = await until((s) => qualityLine(s.elements), 1800); }
       if (!line) { await h.call('key', { keys: 'escape' }).catch(() => {}); return end('**I opened the video’s settings, but I don’t see Quality there.** This video may have only one quality.', false); }
       const now = current(line); this.set({ status: 'Choosing the quality' }); await press(line); did.push('Opened Quality');
-      const list = await until((s) => { const r = pickQuality(s.elements, want, now); return 'problem' in r && r.problem === 'none' ? null : { r }; }, 2500);
+      // The Quality line itself names a size, so one size is not the list yet: wait for the list, then take what there is.
+      const list = await until((s) => { const r = pickQuality(s.elements, want, now), n = new Set(s.elements.map((e) => /^\s*(\d{3,4})p/i.exec(e.name)?.[1]).filter(Boolean)).size; return n < 2 || 'problem' in r && r.problem === 'none' ? null : { r }; }, 2500)
+        ?? await until((s) => { const r = pickQuality(s.elements, want, now); return 'problem' in r && r.problem === 'none' ? null : { r }; }, 600);
       if (!list) { await h.call('key', { keys: 'escape' }).catch(() => {}); return end('**I opened Quality, but I can’t read its list.** Please pick one there.', false); }
       const r = list.r;
       if ('problem' in r) {
