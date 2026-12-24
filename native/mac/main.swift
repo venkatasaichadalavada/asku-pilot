@@ -10,7 +10,7 @@ import Carbon.HIToolbox
 import ScreenCaptureKit
 import Speech
 
-let helperVersion = "1.0.1"
+let helperVersion = "1.0.2"
 /// Stamped on every event this helper sends, so its own clicks and keys are never taken for the person's.
 let ownMark: Int64 = 0x41534B55
 

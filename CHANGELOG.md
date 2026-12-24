@@ -3,6 +3,32 @@
 What is new and what was fixed in each version of Asku Pilot, newest first. The downloads on GitHub are always the newest
 version.
 
+## 1.0.2, in progress
+
+### New
+
+- **Your own name for him.** "From now on I'll call you Jarvis", and he answers to Jarvis as well as Asku. You can also set it
+  in Settings, General.
+- **A spoken shopping list into a cart.** "Open Instacart and add these from Costco: one pound of grapes, air chilled chicken,
+  bananas." He understands amounts and details, adds each item, and tells you what went in and what he could not find. He
+  stops at the cart and never checks out.
+- **Video summaries.** "Summarise this video": one paragraph, the key points with their times, and "go to the part about X".
+- **Teaching with drawings.** "Teach me binary search", "explain a hash map like I'm a kid": a clean whiteboard that writes the
+  explanation in step by step. Eight lessons are built in, others are written for you. "Save it" makes a GIF, "put it in my
+  notes" makes a note.
+- **Notes of a call** (Mac). "Take notes of this call": he writes down what is said, and gives a summary, decisions and action
+  items at the end, with the transcript saved as a file. The words are turned into text on your Mac.
+- **Sound triggers** (Mac). "When I clap twice, pause the music." A trigger never counts as a yes.
+- **Reminders and calendar in the system.** A reminder also goes into Apple Reminders or Windows. "What's on my calendar today",
+  "add lunch with Ravi tomorrow at 1", "move my 3 o'clock to 4".
+- **Displays.** "Extend my display", "mirror my screen", "make the external monitor the main display", "turn on night shift".
+- **Smart home commands.** "Turn off my lights" runs your Apple Shortcut, a saved web address, or a route you recorded.
+- **A file to your phone** (Mac). "AirDrop this to my iPhone."
+
+### Fixed
+
+- When a site asks to check that a person is there, he says so, waits while you do it, and then carries on with the task.
+
 ## 1.0.1, December 24, 2026
 
 ### New
