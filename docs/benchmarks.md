@@ -34,6 +34,12 @@ task that uses the model**, and nothing for the ones that don't.
 These are rough: half the tasks counted as needing the model, at the measured price for Haiku, and twenty times that for
 Sonnet, which is the difference in their list prices. A long task that looks at the screen many times costs more.
 
+## A key and a model together
+
+A fourth run used the Claude Haiku key with "Short tasks" set to "This computer". **28 of 30 right, for $0.006**: half
+the cost of the key alone, and the best score of the four runs. Nine of the model tasks stayed on the computer; the long
+letter, the translation and the summary went to the key. The short tasks took 3 to 8 s there, against 1 to 2 s with the key.
+
 **To spend less:** with a key and a downloaded model, set Settings, Model, "Short tasks" to "This computer". Short tasks
 then run on your computer for free and only long or creative ones use the key.
 

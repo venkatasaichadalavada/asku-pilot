@@ -111,7 +111,7 @@ The same 30 real tasks on a MacBook Pro (M1 Pro, 16 GB), once with each model:
 | Cost of all 30 | $0.013 | about $0.25 | $0 |
 
 16 of the 30 needed no model and took about a second. With a key, a task that uses the model costs about a tenth of a
-cent on Haiku, so 100 tasks a day is roughly $1.50 a month. With a downloaded model it is free and nothing leaves the
+cent on Haiku, so 100 tasks a day is roughly $1.50 a month. With both, and "Short tasks" set to "This computer", the same 30 cost half as much and 28 were right. With a downloaded model it is free and nothing leaves the
 computer. Every task, time and mistake is in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Safety and privacy
