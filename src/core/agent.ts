@@ -167,6 +167,12 @@ export class Agent {
       this.person.status('Looking at the screen');
       if (rules.small) { this.turns = []; this.numbers.clear(); }
       let shot = await this.sight(rules), space = new Space(shot, scale);
+      // A page opened a moment ago may still be loading, and a small model then answers from nothing. A question about the page waits until it stands still.
+      if (rules.small && isQuestion(task) && pointsAtPage(task) && /brave|chrome|safari|firefox|edge|arc|opera|browser/i.test(shot.app)) for (let i = 0; i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 700)); signal.throwIfAborted();
+        const next = await this.sight(rules), still = next.window === shot.window && Math.abs(next.elements.length - shot.elements.length) <= Math.max(4, shot.elements.length * 0.1);
+        shot = next; space = new Space(shot, scale); if (still && shot.elements.length > 40) break;
+      }
       const start = shot;
       if (rules.small && /^(?:now |just |please |ok(?:ay)? )*(?:send|post|submit) (?:it|this|that)(?: now| please)?\W*$/i.test(task) && !this.drafting && shot.elements.length && !shot.elements.some((e) => /\b(send|post|submit|share|reply|publish|tweet)\b/i.test(e.name))) return end('done', '**I don’t see anything ready to send.** Tell me what to write and who it’s for.');
       // Who goes in which row needs no model, and a small one mixes it up.

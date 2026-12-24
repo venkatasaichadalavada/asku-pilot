@@ -97,9 +97,16 @@ export function pageFor(task: string, l: Look, max = 6000): string {
   const keys = [...new Set((task.match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !dull.test(w)).map(stem))].filter((w) => w.length > 2);
   if (!keys.length) return pageText(l, max);
   const hit = (t: string) => { const low = t.toLowerCase(); return keys.some((k) => low.includes(k)); }, first = l.elements.filter((e) => hit(`${e.name} ${e.value ?? ''}`));
-  return pageText({ ...l, elements: [...first, ...l.elements.filter((e) => !first.includes(e))] }, max);
+  const page = pageOnly(l.elements), mine = first.filter((e) => page.includes(e));
+  return pageText({ ...l, elements: [...mine, ...page.filter((e) => !mine.includes(e))] }, max);
 }
-export function pageText(l: Look, max = 6000): string { const out: string[] = []; let n = 0; for (const e of l.elements) { const t = [e.name, e.role.startsWith('text') || e.role === 'cell' ? e.value : ''].filter(Boolean).join(': ').trim(); if (!t || out.includes(t)) continue; if ((n += t.length + 1) > max) break; out.push(t); } return `${l.app}${l.window ? `, “${l.window}”` : ''}\n${out.join('\n')}`; }
+/** The page without the browser around it: menus, tabs with their memory use, and the row of buttons up to the address field say nothing about the page. */
+export function pageOnly(elements: Look['elements']): Look['elements'] {
+  const bar = elements.findIndex((e) => e.role === 'textfield' && /^address\b|search or (?:enter|type)|\burl\b/i.test(e.name)); if (bar < 0) return elements.filter((e) => e.role !== 'menu');
+  let from = bar + 1; while (from < elements.length && /^(?:button|popup)$/.test(elements[from]!.role)) from++;
+  const rest = elements.slice(from).filter((e) => e.role !== 'menu' && e.role !== 'tab'); return rest.length > 3 ? rest : elements;
+}
+export function pageText(l: Look, max = 6000): string { const out: string[] = []; let n = 0; for (const e of pageOnly(l.elements)) { const t = [e.name, e.role.startsWith('text') || e.role === 'cell' ? e.value : ''].filter(Boolean).join(': ').trim(); if (!t || out.includes(t)) continue; if ((n += t.length + 1) > max) break; out.push(t); } return `${l.app}${l.window ? `, “${l.window}”` : ''}\n${out.join('\n')}`; }
 
 /**
  * A step at a control that has nothing to do with the request, on a page full of controls. Gives the control that fits

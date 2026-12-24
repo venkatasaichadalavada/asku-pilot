@@ -19,6 +19,8 @@ version.
 
 ### Fixed
 
+- With a model on this computer, a question about a page that is still loading waits for the page, and a summary reads the
+  page itself and not the browser’s tabs and buttons.
 - When a site asks to check that a person is there, he stops and tells you, and does not tick it himself.
 - He no longer types your own spoken request into a search box when a small model loses its way.
 - After a no to something he asked about, he touches nothing more until you speak again. "Update Now", "Install Now" and
