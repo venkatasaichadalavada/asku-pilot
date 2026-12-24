@@ -5,6 +5,8 @@
 The first version: tasks by voice or text on macOS and Windows, your own API key or a local model, approvals, drawing on
 the screen, routes, instructions and memory, a logbook, and Asku in any color.
 
+- "Connect my earphones", "turn off Wi-Fi", "play the sound through the speakers" (macOS): Asku opens the page in System
+  Settings and presses the switch, the Connect button or the output himself. No model is needed.
 - "Order a pizza for me": with no shop named, Asku opens the places that deliver it nearby at once and asks which one.
 - "Watch me": do a task once yourself and say "done". Asku shows what he saw in plain words and keeps it as a route. He does it
   again by finding each button and box by its name, asks before anything that sends or deletes, never pays, and leaves passwords,

@@ -14,7 +14,7 @@ export const watchingSays = 'Watching you. Say “done” when you’re finished
 
 // What the person says
 
-const hello = /^(?:(?:hey|hi|ok|okay)[, ]+)?(?:asku[, ]+)?(?:please[, ]+)?/i;
+const hello = /^(?:(?:hey|hi|ok|okay)[, ]+)?(?:asku[, ]+)?(?:(?:can|could|will|would) you[, ]+)?(?:please[, ]+)?/i;
 const tidyName = (t: string) => { const n = t.replace(/^[\s"“”'‘’]+|[\s"“”'‘’.!?]+$/g, '').replace(/\s+/g, ' ').slice(0, 60).trim(); return n ? n[0]!.toUpperCase() + n.slice(1) : ''; };
 
 /** "Watch me", "let me show you how", "I'll teach you how to post the weekly report". The name is empty when none was said. */

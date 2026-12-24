@@ -8,6 +8,7 @@ import { Agent, type Computer, type Outcome, type Person, type Rules } from '../
 import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/write.ts';
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, settingsPage, type Quick } from '../core/instant.ts';
+import { connected, deviceAsk, deviceRow, isOn, lineButton, mainSwitch, outputRow, pane, type DeviceAsk } from '../core/devices.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, cartOpen, checkoutButton, emptyCart, inBag, inCart, known, offers, onBadge, onPage, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
@@ -784,6 +785,53 @@ export class Pilot {
       return true;
     } catch { return false; }
   }
+  /** "Connect my earphones", "turn off Wi-Fi", "sound through the speakers": the page in System Settings, and what a person would press there. */
+  private async devices(words: string, a: DeviceAsk): Promise<boolean> {
+    const started = Date.now(), did: string[] = [], stopped = () => !!this.starting?.stopped, h = this.helper;
+    const look = () => h.call<Snapshot>('snapshot', { image: false, elements: true, limit: 400, excludePids: [process.pid] });
+    const said = (e: { name: string; value: string }) => (e.value || e.name).trim();
+    const open = async (url: string, title: RegExp): Promise<Snapshot | null> => { await shell.openExternal(url); for (const until = Date.now() + 7000; Date.now() < until && !stopped(); await sleep(160)) { const s = await look(); if (/settings/i.test(s.app) && title.test(s.window) && s.elements.length > 20) { await sleep(250); return look(); } } return null; };
+    const press = (e: Snapshot['elements'][number], point = false) => (point ? h.call('click', { x: Math.round(e.rect[0] + Math.min(e.rect[2], 120) / 2), y: Math.round(e.rect[1] + e.rect[3] / 2), button: 'left', count: 1, restorePointer: true }) : h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }));
+    const end = (reply: string, ok = true) => { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: ok ? 'done' : 'failed', reply, steps: did.map((text) => ({ text, ms: 0 })), ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); return true; };
+    this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Opening Settings' });
+    try {
+      if (a.do === 'switch') {
+        const name = a.what === 'wifi' ? 'Wi-Fi' : 'Bluetooth', s = await open(pane[a.what], a.what === 'wifi' ? /wi.?fi|network/i : /bluetooth/i); if (!s) return false; did.push(`Opened ${name} in Settings`);
+        const sw = mainSwitch(s.elements); if (!sw) return end(`**The ${name} page is open, but I don’t see its switch.** Please press it there.`, false);
+        if (isOn(sw) === a.on) return end(`**${name} is already ${a.on ? 'on' : 'off'}.**`);
+        this.set({ status: `Turning ${name} ${a.on ? 'on' : 'off'}` }); await press(sw); did.push(`Pressed the ${name} switch`);
+        let now = sw; for (const until = Date.now() + 4000; Date.now() < until && isOn(now) !== a.on; await sleep(200)) now = mainSwitch((await look()).elements) ?? now;
+        return isOn(now) === a.on ? end(`**${name} is ${a.on ? 'on' : 'off'}.**`) : end(`**I pressed the ${name} switch, but it didn’t change.** The page is open, so please look.`, false);
+      }
+      const sound = async (name: string): Promise<string | null> => {
+        const s = await open(pane.sound, /sound/i); if (!s) return null; did.push('Opened Sound in Settings'); let now = s;
+        const tab = now.elements.find((e) => e.role === 'tab' && /^output$/i.test(e.name) && !/^(?:1|on)$/i.test(e.value)); if (tab) { await press(tab); await sleep(350); now = await look(); }
+        let row = outputRow(now.elements, name); for (const until = Date.now() + 3000; !row && Date.now() < until; await sleep(250)) row = outputRow((now = await look()).elements, name);
+        if (!row) return null; await press(row, true); did.push(`Chose “${said(row)}” for the sound`); return said(row);
+      };
+      if (a.do === 'output') { const to = await sound(a.name); return to ? end(`**The sound now plays through “${to}”.**`) : end(`**I don’t see “${a.name}” among the places sound can go.** The Sound page is open. If it is a Bluetooth device, say “connect my ${a.name}”.`, false); }
+      let s = await open(pane.bluetooth, /bluetooth/i); if (!s) return false; did.push('Opened Bluetooth in Settings');
+      const sw = mainSwitch(s.elements); if (sw && !isOn(sw)) { if (a.do === 'disconnect') return end('**Bluetooth is off, so nothing is connected.**'); this.set({ status: 'Turning Bluetooth on' }); await press(sw); did.push('Turned Bluetooth on'); await sleep(2500); s = await look(); }
+      let row = deviceRow(s.elements, a.name, { status: true }); for (const until = Date.now() + 3500; !row && Date.now() < until && !stopped(); await sleep(300)) row = deviceRow((s = await look()).elements, a.name, { status: true });
+      // A long list: the device may be further down.
+      for (let i = 0; !row && i < 3 && !stopped(); i++) { const mid = s.elements.find((e) => e.role === 'text' && /^(?:not connected|connected)/i.test(said(e))); if (!mid) break; await h.call('scroll', { x: Math.round(mid.rect[0] + 80), y: Math.round(mid.rect[1]), dx: 0, dy: 12 }); await sleep(450); row = deviceRow((s = await look()).elements, a.name, { status: true }); }
+      if (!row) return end(`**I don’t see “${a.name}” among your Bluetooth devices.** The Bluetooth page is open. If they are new, put them in pairing mode and they show up under Nearby Devices.`, false);
+      const name = said(row.name), want = a.do === 'connect';
+      if (connected(row) !== want) {
+        this.set({ status: `${want ? 'Connecting' : 'Disconnecting'} ${name.slice(0, 40)}` });
+        // The button only shows while the pointer is on the line, the way it does for a person.
+        let button = lineButton(s.elements, row, a.do);
+        if (!button) { await h.call('hover', { x: Math.round(row.name.rect[0] + 60), y: Math.round(row.name.rect[1] + 14) }); for (const until = Date.now() + 2500; !button && Date.now() < until; await sleep(200)) { s = await look(); const r = deviceRow(s.elements, name, { status: true }) ?? row; button = lineButton(s.elements, r, a.do); } }
+        if (!button) return end(`**I found “${name}”, but its ${want ? 'Connect' : 'Disconnect'} button didn’t show.** The Bluetooth page is open, so please press it there.`, false);
+        await press(button); did.push(`Pressed ${want ? 'Connect' : 'Disconnect'} for “${name}”`);
+        let now = row; for (const until = Date.now() + 12000; Date.now() < until && connected(now) !== want && !stopped(); await sleep(400)) now = deviceRow((await look()).elements, name, { status: true }) ?? now;
+        if (connected(now) !== want) return end(`**I pressed ${want ? 'Connect' : 'Disconnect'} for “${name}”, but it ${want ? 'isn’t connected yet' : 'is still connected'}.** ${want ? 'Check that they are on and near the Mac.' : 'The Bluetooth page is open.'}`, false);
+      } else did.push(`“${name}” was ${want ? 'connected already' : 'not connected'}`);
+      if (!want) return end(`**“${name}” is disconnected.**`);
+      const to = await sound(name);
+      return end(to ? `**“${name}” is connected, and the sound plays through it.**` : `**“${name}” is connected.** I couldn’t choose it for the sound, so the Sound page is open.`);
+    } catch { return false; }
+  }
   /** A request to a shop, from the search to the cart. Their own mouse and keys end it like Stop, and what was pressed before that is told. */
   private async shopping(words: string, w: Wanted): Promise<boolean> {
     const started = Date.now(), now: NonNullable<Pilot['looking']> = this.looking = { since: started, hands: false, quit: new AbortController() };
@@ -1353,6 +1401,8 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       if (own) note += `\n\n(${own.goal === 'account' ? 'They want an account on this site. Find where one signs up and open that form' : 'They want this form filled in with their own details'}. You don’t have their details: tell them to say “${own.goal === 'account' ? 'sign me up here' : 'fill this in with my details'}” once the form is in front. Never make any up, never type a password, and leave the boxes with terms to them.)`;
     }
+    const device = seen || !isMac || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
+    if (device && await this.devices(words, device)) return;
     let quick = seen ? null : this.quick(words), site: Site | null = null;
     if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'window' && q.app ? against(mine, q.app) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
