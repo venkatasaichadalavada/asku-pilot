@@ -10,6 +10,15 @@
 
 **New**
 
+- **Wi-Fi, Bluetooth, earphones and sound on Windows.** "Turn off Wi-Fi", "turn on Bluetooth", "connect my earphones",
+  "disconnect my mouse", "switch the sound to my headphones" and "connect to the Home wifi" now work on Windows 10 and 11
+  as they do on a Mac. Asku opens the page in Settings and presses what you would press. A password stays yours, and when
+  he can't read a page he says what he opened and what is left for you.
+- **"Clear all my notifications" on Windows.** He opens the notification center, presses Clear all and closes it again.
+- **"Quit Notepad", "close Spotify" on Windows**, at once and without a model. The app is asked to close the usual way, so
+  unsaved work still gets its question. Windows itself is never closed.
+- **Scenes in a video are found faster on Windows.** "Go to where Thor is fighting" now looks through the video in one go,
+  as on a Mac.
 - **Usage**, a new page in Settings: roughly what your API key has cost today, in the last 7 days and this month, by model,
   with charts of cost and tasks for the last 14 days coloured by model, what was done for free on your computer, what the same
   work would cost on other models, and a task by task list with date, time, model and cost. They are estimates from list
@@ -22,6 +31,14 @@
 
 **Fixed**
 
+- Windows: Asku now opens with Ctrl + Shift + Space and closes completely with Alt + Shift + Space, so Excel, code editors,
+  input methods and other launchers keep their own keys. You can change the keys in Settings.
+- Windows: apps from the Microsoft Store (Calculator, Photos, WhatsApp, Spotify) are found by name, "open Chrome" brings the
+  open window forward instead of starting a second one, "open Microsoft Word" finds Word, and "open Word and write a letter"
+  no longer waits several seconds before it goes on.
+- Windows: in Edge with several tabs the site in front is recognised again, so YouTube keys and searches on the site work.
+- Windows: Mac shortcuts a model sends by mistake are turned into their Windows keys, and messages no longer point at Mac
+  settings.
 - With a model on this computer, a question about a page that is still loading waits for the page, and a summary reads the
   page itself and not the browser’s tabs and buttons.
 - When a site asks to check that a person is there, he stops and tells you, and does not tick it himself.
