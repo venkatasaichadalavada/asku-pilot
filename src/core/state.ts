@@ -103,7 +103,7 @@ export interface BarState {
   /** He waves: a goodbye. */ wave?: boolean;
 }
 export const restingBar: BarState = {
-  mode: 'rest', listening: false, recording: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', sending: null, reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null, notes: 0,
+  mode: 'rest', listening: false, recording: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', sending: null, reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null, notes: 0, wave: false,
 };
 
 export interface HomeInfo {

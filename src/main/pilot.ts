@@ -618,6 +618,7 @@ export class Pilot {
   private async beside(pid: number): Promise<void> {
     if (!this.sided || Date.now() - this.sided.at > 600_000 || !pid) return;
     const free = besides(await this.desk(), pid); if (!free) return;
+    this.sided = null;   // one window beside it, not every app from now on
     await this.helper.call('arrange', { how: free, excludePids: [process.pid], pid, own: process.pid }, 6000).catch(() => {});
   }
   private async inFront(): Promise<{ app: string; window: string; pid?: number }> {

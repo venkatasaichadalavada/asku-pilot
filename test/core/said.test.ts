@@ -86,3 +86,8 @@ test('through the model too: "Looks good. Send it." sends once the card is up, a
     assert.equal(cards.length, 1, words); assert.equal(cards[0]!.guard, 'send'); assert.deepEqual(did, sends ? ['card', 'click 1'] : ['card'], words);
   }
 });
+test('the wave ends with the goodbye, and only one window goes beside the one that was put on a side', () => {
+  assert.match(read('src', 'core', 'state.ts'), /notes: 0, wave: false,\n\};/);
+  const beside = pilot.slice(pilot.indexOf('  private async beside('), pilot.indexOf('  private async inFront('));
+  assert.match(beside, /if \(!free\) return;\n\s+this\.sided = null;/); assert.match(beside, /Date\.now\(\) - this\.sided\.at > 600_000/);
+});
