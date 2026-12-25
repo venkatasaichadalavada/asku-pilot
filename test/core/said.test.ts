@@ -38,3 +38,9 @@ test('a video in a named browser opens in that browser and in no other', () => {
   assert.match(play, /if \(via\) \{\s*this\.set\(\{ status: `Opening \$\{via\}`\.slice\(0, 48\) \}\); if \(!await this\.openIn\(via, url\)\) return false;/);
   assert.match(play, /sameApp\(shot\.app, via\) && showsSearch\(shot\.window, what\)/);
 });
+test('a kind of music is played without asking where, and only read once a browser sentence is not meant', () => {
+  const start = pilot.slice(pilot.indexOf('  private async start(words: string'), pilot.indexOf('  // Watch me once'));
+  assert.match(start, /const tune = seen \|\| tube \|\| findRoute\(this\.store\.settings\.routes, words\) \? null : tuneAsk\(words\);/);
+  const play = pilot.slice(pilot.indexOf('  private async playTune('), pilot.indexOf('  private async findMoment('));
+  assert.doesNotMatch(play, /wonder\(|approve\(/); assert.match(play, /osa\(playlistScript\(t\.lists\)/); assert.match(play, /isBlockedApp\('Music', s\.blockedApps\)/);
+});

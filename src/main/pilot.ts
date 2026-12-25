@@ -35,6 +35,7 @@ import { apartness, cut, differs, empty, sheet, type Cell } from './frames.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { asOnScreen, namesOn } from '../core/nearby.ts';
+import { playlistPlays, playlistScript, tuneAsk, tuneNote, tunePlaces, type Tune } from '../core/tunes.ts';
 import { besides, freeSide, windowSays, type Desk, type How } from '../core/windows.ts';
 import type { Approval, LogEntry, LogStep, Picture, Provider, Rect, Route, ShownStep, Snapshot } from '../core/types.ts';
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, cardAnswer, plainYes, sendWait, sendYes, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
@@ -53,7 +54,7 @@ import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
 import { Study } from './study.ts';
 import { findFile } from './files.ts';
-import { alsoInSystem, heardOffer, newPlanState, offerAfter, plans, type PlanHost } from './plans.ts';
+import { alsoInSystem, osa, heardOffer, newPlanState, offerAfter, plans, type PlanHost } from './plans.ts';
 import { reminderAsk } from '../core/reminders.ts';
 import type { Watch } from '../core/watch.ts';
 import { isMac, toDip } from './windows.ts';
@@ -1767,6 +1768,13 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += `\n\n(They want this in ${via}, not in another browser: open that app first. Then search YouTube for “${tube.clip.what}” there and click the title of ${tube.clip.any ? 'a result that really is one, not an ad' : 'the one that fits'}.)`;
     }
+    // "Play some relaxing music": a kind of music and no song, played where their music is, without asking where.
+    const tune = seen || tube || findRoute(this.store.settings.routes, words) ? null : tuneAsk(words);
+    if (tune) {
+      const sent = await this.playTune(words, tune); if (sent === true) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      note += sent;
+    }
     let quick = seen ? null : this.quick(words), site: Site | null = null;
     if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'window' && q.app ? against(mine, q.app) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
@@ -2146,6 +2154,25 @@ export class Pilot {
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);
       return true;
     } catch { return false; }
+  }
+  /** True when it plays. Otherwise what a model should know to go on: the place where their music is. */
+  private async playTune(words: string, t: Tune): Promise<true | string> {
+    const s = this.store.settings, mine = s.instructions, started = Date.now();
+    for (const place of tunePlaces(t, `${mine} ${s.memory.join(' ')}`, this.installed.names, isMac)) {
+      if (this.starting?.stopped) return '';
+      if (place.at === 'theirs') return against(mine, place.name) || isBlockedApp(place.name, s.blockedApps) ? '' : tuneNote(t, place.name);
+      if (place.at === 'music') {
+        if (against(mine, 'Music') || isBlockedApp('Music', s.blockedApps)) continue;
+        this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Looking through your playlists' });
+        const r = await osa(playlistScript(t.lists), [], 14_000), plays = r.ok ? playlistPlays(r.out) : null; if (!plays) continue;
+        const ms = Date.now() - started, reply = `Playing “${plays.song}”${plays.list ? ` from your playlist “${plays.list}”` : ''} in Music.`;
+        this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played the playlist “${plays.list}” in Music`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+        this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false }); return true;
+      }
+      if (against(mine, 'youtube') || touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }])) return '';
+      return await this.playNamed(words, { what: t.what, sure: true, any: true }) ? true : `\n\n(They did not say where. Search YouTube for “${t.what}” and play a result that fits. Don’t ask which one.)`;
+    }
+    return '';
   }
   /**
    * "Go to where Thor is fighting": goes through the video in front, shows the pictures to a model on numbered sheets, looks

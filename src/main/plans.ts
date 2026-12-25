@@ -45,7 +45,7 @@ const run = (file: string, args: string[], timeout = 20_000): Promise<Ran> => ne
   try { execFile(file, args, { timeout, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (e, out, err) => done({ ok: !e, out: String(out ?? ''), err: String(err ?? '') + (e ? ` ${e.message}` : ''), slow: !!e && (e as { killed?: boolean }).killed === true })); } catch (e) { done({ ok: false, out: '', err: String(e), slow: false }); }
 });
 /** A script for another app on the Mac. What the person said goes in as arguments, never into the script. */
-const osa = (script: string, args: string[] = [], timeout = 25_000) => run('/usr/bin/osascript', ['-e', script, ...args], timeout);
+export const osa = (script: string, args: string[] = [], timeout = 25_000) => run('/usr/bin/osascript', ['-e', script, ...args], timeout);
 const failed = (appName: string, r: Ran) => scriptSays(appName, scriptProblem(r.err, r.slow));
 /** An app the person told him to stay out of, in Settings under Safety. */
 const barred = (host: PlanHost, ...apps: string[]) => apps.find((a) => isBlockedApp(a, host.settings().blockedApps));
