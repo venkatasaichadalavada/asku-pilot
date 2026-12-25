@@ -600,6 +600,21 @@ enum Windows {
         if let id = p["id"] as? Int, let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id)) as? [JSON])?.first, let r = frame(w) { return ["id": id, "rect": rect(r), "covered": true] }
         return [:]
     }
+
+    /// The windows a person sees on the display they work on, front to back, and the room there is for them. Titles are not read.
+    static func seen(_ p: JSON) -> JSON {
+        let own = Set((p["excludePids"] as? [Int] ?? []).map { pid_t($0) })
+        guard let main = NSScreen.screens.first else { return ["windows": [], "area": []] }
+        let all: [(pid_t, String, CGRect)] = list().compactMap { w in
+            guard w[kCGWindowLayer as String] as? Int == 0, w[kCGWindowAlpha as String] as? Double ?? 1 > 0.1, let pid = w[kCGWindowOwnerPID as String] as? pid_t, !own.contains(pid), let r = frame(w), r.width > 60, r.height > 60 else { return nil }
+            return (pid, w[kCGWindowOwnerName as String] as? String ?? "", r)
+        }
+        let areas = NSScreen.screens.map { s -> CGRect in let v = s.visibleFrame; return CGRect(x: v.minX, y: main.frame.maxY - v.maxY, width: v.width, height: v.height) }
+        let front = (try? Front.shared.current())?.processIdentifier, base = all.first { $0.0 == front }?.2 ?? all.first?.2
+        let shared = { (a: CGRect, b: CGRect) -> CGFloat in let i = a.intersection(b); return i.isNull ? 0 : i.width * i.height }
+        let area = base.flatMap { b in areas.max { shared($0, b) < shared($1, b) } } ?? areas[0]
+        return ["windows": all.filter { shared($0.2, area) > 0 }.map { ["pid": Int($0.0), "app": $0.1, "rect": rect($0.2)] as JSON }, "area": rect(area)]
+    }
 }
 
 /// Moves the window in front: away, bigger, onto one half, or full screen.
@@ -1360,6 +1375,7 @@ final class Server {
             DispatchQueue.main.async { self.watch.start() }   // the person may have just allowed it
             return Allowed.all()
         case "window": return Windows.find(p)
+        case "windows": return Windows.seen(p)
         case "arrange": try Allowed.needControl(); return try Arrange.window(p["how"] as? String ?? "", pid: p["pid"] as? Int)
         case "close_window":
             // Only ever used for the camera app that Asku opened, which has nothing to save.

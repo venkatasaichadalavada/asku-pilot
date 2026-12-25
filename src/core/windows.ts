@@ -1,10 +1,11 @@
+import type { Rect } from './types.ts';
 import { repaired } from './words.ts';
 
 /**
  * Moving windows about: smaller, bigger, full screen, one half. The words are the ones people really say, also when
  * the recognizer writes "can I" for "can you". Anything about something else returns null and goes to the model.
  */
-export type How = 'minimize' | 'full' | 'leave' | 'maximize' | 'left' | 'right' | 'top' | 'bottom' | 'center' | 'restore';
+export type How = 'minimize' | 'full' | 'leave' | 'maximize' | 'left' | 'right' | 'top' | 'bottom' | 'center' | 'restore' | /** One half, whichever is free: freeSide says which. */ 'side';
 export interface Wish { how: How; app: string | null; video: boolean }
 
 const lead = /^(?:(?:hey|hi|ok|okay|so|and|then|now|also|please|kindly|just|asku|can|could|will|would|you|u|i|want|need|ask|asked|told|am asking|to|like|quickly|simply|do|one thing) )+/, moved = '(?:put|move|snap|send|keep|place|shift|take|push|shove|stick|pop|drag|slide|throw|bring|make)';
@@ -33,6 +34,10 @@ export function windowWish(words: string, app: (name: string) => string | null):
   if (half) return one(side[half[1] ?? half[2] ?? half[3] ?? 'left']!);
   let m = new RegExp(`^${moved} (.+?) (?:on|to|at) (?:the |my )?(left|right)(?: hand)?(?: half)?(?: side)?(?: of)?(?: the| my)?(?: screen| display)?$`).exec(s);
   if (m) { if (only(m[1]!, window) || only(m[1]!, film)) return one(side[m[2]!]!); const a = app(m[1]!); return a ? one(side[m[2]!]!, a) : null; }
+  // "Keep that on one side": they don't mind which.
+  const any = '(?:(?:on|to|at|in|off to) (?:the|one|a|either|any) side|aside|sideways)(?: of (?:the |my )?(?:screen|display|desktop|monitor))?';
+  if (only(s, `${moved} (?:${window}|${film}) ${any}`)) return one('side');
+  m = new RegExp(`^${moved} (.+?) ${any}$`).exec(s); if (m) { const a = app(m[1]!); return a ? one('side', a) : null; }
   if (only(s, `(?:put|move|bring|keep|place|send)${thing} (?:to|in|at|on) (?:the )?(?:cent(?:er|re)|middle)(?: of)?(?: the| my)?(?: screen)?|cent(?:er|re)(?: the| this)? window|${window} (?:in|to|at) the (?:cent(?:er|re)|middle)(?: of the screen)?`)) return one('center');
   if (only(s, `(?:${small})(?:${thing})(?: down)?|(?:make|get|put|keep|turn)${thing} (?:${small})|(?:hide|put away|send away) (?:the |this )?(?:window|app)|(?:make|put|send|bring|take)${thing} (?:to |in |into )?(?:the )?(?:dock|taskbar)`)) return one('minimize');
   if (only(s, `(?:${full})(?: mode)?${thing}|(?:make|put|keep|turn|set|get|bring|open|show|play|watch|view|use|take|see|go|go to|switch to|enter|change|turn on|do|give me|want|display|increase|maximi[sz]e|expand)${thing}(?: (?:on|in|to|into|as|at|is|the))* (?:${full})(?: mode)?|(?:make|put|play|show|open)${thing} full|full|${film} (?:in |on |to )?(?:${full})`)) return s === 'full' && !/\bask|\b(?:make|go|you)\b/.test(words.toLowerCase()) ? null : one('full');
@@ -46,4 +51,17 @@ export function windowWish(words: string, app: (name: string) => string | null):
   return null;
 }
 
-export const windowSays: Record<How, string> = { minimize: 'Minimized', full: 'Full screen', leave: 'Out of full screen', maximize: 'Made it bigger', left: 'On the left half', right: 'On the right half', top: 'On the top half', bottom: 'On the bottom half', center: 'In the middle', restore: 'Back as it was' };
+export const windowSays: Record<How, string> = { minimize: 'Minimized', full: 'Full screen', leave: 'Out of full screen', maximize: 'Made it bigger', left: 'On the left half', right: 'On the right half', top: 'On the top half', bottom: 'On the bottom half', center: 'In the middle', restore: 'Back as it was', side: 'On one side' };
+
+/** The windows to be seen on this display, front to back, and the room there is for them. */
+export interface Desk { windows: { pid: number; app: string; rect: Rect }[]; area: Rect }
+/** Which halves another window stands on, so that a person sees it there. A window that fills the screen behind it all takes neither. */
+export function halves(desk: Desk, moving: number): { left: boolean; right: boolean } {
+  const [ax, ay, aw, ah] = desk.area, own = desk.windows.findIndex((w) => w.pid === moving), others = desk.windows.filter((_, i) => i !== own), shared = (a: Rect, b: Rect) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+  const on = (half: Rect) => others.some(({ rect: r }, i) => r[2] > aw * 0.3 && r[2] < aw * 0.7 && r[3] > ah * 0.6 && shared(r, half) > r[2] * r[3] * 0.8 && !others.slice(0, i).some((o) => shared(o.rect, r) > r[2] * r[3] * 0.5));
+  return aw && ah ? { left: on([ax, ay, aw / 2, ah]), right: on([ax + aw / 2, ay, aw / 2, ah]) } : { left: false, right: false };
+}
+/** "On one side" is the left, or the right when the left is taken. */
+export const freeSide = (desk: Desk, moving: number): 'left' | 'right' => { const h = halves(desk, moving); return h.left && !h.right ? 'right' : 'left'; };
+/** The half that is still free beside a window that has the other one, or null when the screen is not shared that way. */
+export const besides = (desk: Desk, moving: number): 'left' | 'right' | null => { const h = halves(desk, moving); return h.left === h.right ? null : h.left ? 'right' : 'left'; };

@@ -592,6 +592,7 @@ namespace AskuPilot
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
                 case "window": return Apps.WindowInfo(p);
+                case "windows": return Apps.Seen(p);
                 case "arrange": Hands.Stay(p); Arrange.Window(p); return nothing;
                 case "close_window": Apps.Close(p.Handle("id")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
@@ -1409,6 +1410,28 @@ namespace AskuPilot
             Native.RECT frame;
             if (Native.DwmGetWindowAttribute(h, 9, out frame, Marshal.SizeOf(typeof(Native.RECT))) == 0 && frame.Width > 0 && frame.Height > 0) r = frame;
             return Wire.Obj("id", h.ToInt64(), "rect", new int[] { r.Left, r.Top, r.Width, r.Height }, "covered", IsCovered(h, excluded));
+        }
+
+        // The windows a person sees on the display they work on, front to back, and the room there is for them.
+        public static object Seen(Params p)
+        {
+            HashSet<uint> excluded = p.Pids("excludePids");
+            List<object> list = new List<object>();
+            IntPtr front = FrontWindow(excluded);
+            Native.MONITORINFO info = new Native.MONITORINFO();
+            info.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO));
+            IntPtr monitor = front == IntPtr.Zero ? IntPtr.Zero : Native.MonitorFromWindow(front, 2u);
+            if (monitor == IntPtr.Zero || !Native.GetMonitorInfo(monitor, ref info)) return Wire.Obj("windows", list, "area", new int[0]);
+            foreach (IntPtr h in AppWindows())
+            {
+                Native.RECT r, frame;
+                if (Native.IsIconic(h) || Excluded(h, excluded) || Native.MonitorFromWindow(h, 2u) != monitor || !Native.GetWindowRect(h, out r)) continue;
+                if (Native.DwmGetWindowAttribute(h, 9, out frame, Marshal.SizeOf(typeof(Native.RECT))) == 0 && frame.Width > 0 && frame.Height > 0) r = frame;
+                uint pid = RealPid(h);
+                list.Add(Wire.Obj("pid", (int)pid, "app", NameOf(pid, h), "rect", new int[] { r.Left, r.Top, r.Width, r.Height }));
+            }
+            Native.RECT a = info.rcWork;
+            return Wire.Obj("windows", list, "area", new int[] { a.Left, a.Top, a.Width, a.Height });
         }
 
         static bool IsCovered(IntPtr h, HashSet<uint> excluded)

@@ -35,9 +35,9 @@ import { apartness, cut, differs, empty, sheet, type Cell } from './frames.ts';
 import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { asOnScreen, namesOn } from '../core/nearby.ts';
-import { windowSays, type How } from '../core/windows.ts';
+import { besides, freeSide, windowSays, type Desk, type How } from '../core/windows.ts';
 import type { Approval, LogEntry, LogStep, Picture, Provider, Rect, Route, ShownStep, Snapshot } from '../core/types.ts';
-import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, plainYes, sendWait, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
+import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, cardAnswer, plainYes, sendWait, sendYes, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
 import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { adapt, goesOnPlaying, keep, listed as shownList, mostMs, mostSteps, nameSaid, playedSays, readSeen, replay, routeFrom, said, shownNote, taughtAsk, teachAsk, teachDrop, teachEnd, tidy, watchingSays, type Adapted, type Played, type Player as Replayer, type Timed } from '../core/teach.ts';
 import { hearRoute, listedNames, routeSaid, runsRoute, type LastRoute } from '../core/routes.ts';
@@ -189,9 +189,10 @@ export class Pilot {
     // A lesson is on the board: "next", "go back" and "close" are for it.
     if (!this.teach && !this.settleApproval && !this.settleSoon && !this.settleQuestion && this.study.heard(text)) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
-    if (this.settleApproval) return this.answerApproval(plainYes(text), text);
+    // "Looks good. Send it." is a yes for a card that sends. "Looks good" alone sends nothing and leaves the card where it is.
+    if (this.settleApproval) { const yes = cardAnswer(text, this.state.approval); return yes === null ? undefined : this.answerApproval(yes, text); }
     if (this.settleSoon) {
-      const go = plainYes(text) || /^send (?:it |that )?now[.!]*$/i.test(text); this.answerSoon(go);
+      const go = plainYes(text) || sendYes(text) || /^send (?:it |that )?now[.!]*$/i.test(text); this.answerSoon(go);
       // "Make it shorter" stops it and goes on to the model.
       if (!go && !no.test(text) && this.agent.running) this.agent.add(text);
       return;
@@ -581,7 +582,19 @@ export class Pilot {
       if (q.video) return false;   // no player on this page yet, so finding the video is the first step
     }
     if (!isMac && (q.how === 'full' || q.how === 'leave') && browsers.test(shot.app)) { await this.helper.call('key', { keys: 'f11', ...at }); return true; }
-    await this.helper.call('arrange', { how: q.how, excludePids: [process.pid], ...at }, 6000); return true;
+    // "On one side": the half that is free, and he says which. The next window he opens takes the other one.
+    const how = q.how === 'side' ? freeSide(await this.desk(), shot.pid) : q.how; if (q.how === 'side') this.sided = { side: how as 'left' | 'right', at: Date.now() };
+    await this.helper.call('arrange', { how, excludePids: [process.pid], ...at }, 6000); return true;
+  }
+  /** Where "on one side" put a window, for what he says and for the window that comes next. */
+  private sided: { side: 'left' | 'right'; at: number } | null = null;
+  /** The windows on the display in front. A helper that can't say gives an empty desk, on which the left half is free. */
+  private desk(): Promise<Desk> { return this.helper.call<Desk>('windows', { excludePids: [process.pid] }, 3000).then((d) => (Array.isArray(d?.windows) && d.area?.length === 4 ? d : { windows: [], area: [0, 0, 0, 0] as [number, number, number, number] }), () => ({ windows: [], area: [0, 0, 0, 0] as [number, number, number, number] })); }
+  /** An app he just opened goes on the half that is free, when a window was put on one side a little while ago and still stands there. */
+  private async beside(pid: number): Promise<void> {
+    if (!this.sided || Date.now() - this.sided.at > 600_000 || !pid) return;
+    const free = besides(await this.desk(), pid); if (!free) return;
+    await this.helper.call('arrange', { how: free, excludePids: [process.pid], pid, own: process.pid }, 6000).catch(() => {});
   }
   private async inFront(): Promise<{ app: string; window: string; pid?: number }> {
     const it = await this.helper.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => ({ app: '', window: '' }));
@@ -644,9 +657,11 @@ export class Pilot {
           this.place = 0;
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
+      // "Keep that on one side", then "open Word": the new window takes the half that is free.
+      if (steps.length === 1 && last.do === 'app' && this.sided) for (const until = Date.now() + 2500; Date.now() < until && !this.starting?.stopped; await sleep(150)) { const now = await this.inFront(); if (now.pid && sameApp(now.app, last.name)) { await this.beside(now.pid); break; } }
     } catch { return false; }
     const find = steps.findLast((q) => q.do === 'url' && /youtube\.com\/results\?/.test(q.url)); if (find?.do === 'url') this.sought = { what: searched(find.url), at: Date.now() };
-    const ms = Date.now() - started, reply = last.do === 'file' ? told : last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? windowSays[last.how] : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
+    const ms = Date.now() - started, reply = last.do === 'file' ? told : last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? (last.how === 'side' && this.sided ? windowSays[this.sided.side] : windowSays[last.how]) : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.answeredAt = Date.now();
     this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
@@ -768,6 +783,7 @@ export class Pilot {
       } catch { return false; }
     }
     if (!shot || isBlockedApp(shot.app, s.blockedApps)) return false;
+    if (inApp) await this.beside(shot.pid);
     this.place = shot.pid;
     const pc = this.computer(), done = (reply: string, step: string, who: Who | null, input: number, output: number) => {
       const ms = Date.now() - started, cost = who && input ? costOf(who.model, input, output) : 0;

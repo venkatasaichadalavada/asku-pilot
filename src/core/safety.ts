@@ -1,4 +1,4 @@
-import type { Guard, ScreenElement, Step } from './types.ts';
+import type { Approval, Guard, ScreenElement, Step } from './types.ts';
 
 /**
  * The checks here do not depend on the model. Whatever it decides, a step that sends, deletes, pays, installs or
@@ -52,6 +52,24 @@ export function guardFor(step: Step, at: Situation): Guard | null {
 export function plainYes(words: string): boolean {
   const y = "(?:yes|yeah|yep|yup|ok|okay|sure|do it|go|go ahead|send|send it|send that|approve|approve it|confirm|confirm it|please do|correct|that's right)";
   return new RegExp(`^${y}(?:[,.! ]+(?:${y}|please|thanks|thank you|asku))*[.! ]*$`, 'i').test(words.trim().replace(/\u2019/g, "'"));
+}
+
+const praise = "(?:(?:yes|yeah|yep|ok|okay|alright|all right|asku)|(?:(?:that|it|this|everything|all)(?:'s| is)? ?)?(?:(?:looks?|sounds?|reads?) )?(?:(?:really|very|just|all) )?(?:good|great|perfect|fine|nice|right|lovely|excellent|wonderful|awesome|correct)(?: to (?:me|go))?|i(?:'m| am) happy with (?:it|that|this)|i (?:like|love) (?:it|that|this))";
+const sendIt = "(?:(?:go ahead and|you can|you may|now|please|just) )*send (?:it|that|this|(?:the|this|that|my) (?:e-?mail|mail|message|reply|response|answer))(?: (?:now|off|please|asku|thanks|thank you))*";
+const said = (words: string) => words.trim().toLowerCase().replace(/\u2019/g, "'").replace(/[,.!;…]+/g, ' ').replace(/\s+/g, ' ').trim();
+/**
+ * "Looks good. Send it.": a yes for a card that sends, and for no other. Every word has to be praise or the plain
+ * instruction to send, so a condition, a change, another time or another person in it makes it something else.
+ */
+export const sendYes = (words: string): boolean => new RegExp(`^(?:${praise} (?:and )?)*${sendIt}$`).test(said(words));
+/** "Looks good" with nothing after it. It sends nothing, and it is no reason to put the card away. */
+export const onlyPraise = (words: string): boolean => !plainYes(words) && new RegExp(`^${praise}(?: (?:and )?${praise})*$`).test(said(words));
+/** What the words mean for the card that is showing. `null` leaves it where it is. */
+export function cardAnswer(words: string, card: Pick<Approval, 'guard' | 'title'> | null): boolean | null {
+  if (plainYes(words)) return true;
+  // A card that says it sends and speaks of money or of deleting is not answered this way.
+  if (card?.guard !== 'send' || /\b(?:pay|payment|buy|purchase|order|money|transfer|delete|remove|erase)\b/i.test(card.title)) return false;
+  return sendYes(words) ? true : onlyPraise(words) ? null : false;
 }
 
 /** Apps that never appear in a picture either, even when they only stand beside the app being used. */

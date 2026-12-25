@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { guardFor, hasCardNumber, isBlockedApp, plainYes, scriptProblem } from '../../src/core/safety.ts';
+import { cardAnswer, guardFor, hasCardNumber, isBlockedApp, plainYes, scriptProblem, sendYes } from '../../src/core/safety.ts';
 
 const press = (name: string, role = 'button', app = 'Safari') => guardFor({ do: 'click' }, { app, window: '', element: { role, name }, drafting: false });
 
@@ -42,4 +44,27 @@ test('long buttons and hidden Returns still ask', () => {
   assert.equal(guardFor({ do: 'click' }, at('Finder', { role: 'link', name: 'Delete the old report, meeting notes from May' })), null);
   assert.equal(guardFor({ do: 'type', text: 'Hello\n' }, at('WhatsApp')), 'send');
   assert.ok(scriptProblem('set s to "Sent"\ntell m to send'));
+});
+
+const sendCard = { guard: 'send' as const, title: 'Send this?' };
+test('"Looks good. Send it." is a yes for a card that sends', () => {
+  for (const t of ['Looks good. Send it.', 'looks good, send it', 'Perfect. Send it!', "That's great, you can send it now", 'Sounds good, go ahead and send the email, thanks', 'yes, looks fine. Send that.', 'It looks right to me. Send the message', 'I like it. Send it, Asku.', 'ok great send it', 'Send it now']) assert.equal(cardAnswer(t, sendCard), true, t);
+  for (const t of ['yes', 'Okay, send it', 'go ahead']) for (const g of ['send', 'pay', 'delete', 'system', 'install'] as const) assert.equal(cardAnswer(t, { guard: g, title: 'x' }), true, t);
+});
+test('a hesitant, changed or negative sentence is never a yes', () => {
+  for (const t of ['Looks good, but send it tomorrow', 'looks good. send it to John instead', 'Hmm, looks good I guess, send it?', "I'm not sure. Send it", 'not good. send it', "looks good but don't send it yet", "Don't send it", 'maybe send it', 'wait, send it', 'no, send it later', 'looks good. Send it and delete the draft', 'send it if she is in', 'looks good, make it shorter and send it', 'looks bad. send it', 'should I send it', 'send it?', 'it looks good, send it to everyone', 'never send it', 'looks good, send it after lunch', '']) assert.equal(cardAnswer(t, sendCard), false, t);
+});
+test('praise alone sends nothing and leaves the card where it is', () => {
+  for (const t of ['Looks good', 'That looks great.', 'perfect', 'I like it']) { assert.equal(cardAnswer(t, sendCard), null, t); assert.equal(sendYes(t), false, t); }
+});
+test('only a plain yes pays, deletes, installs or changes the system, also when the card says it sends', () => {
+  for (const g of ['pay', 'delete', 'system', 'install'] as const) assert.equal(cardAnswer('Looks good. Send it.', { guard: g, title: 'Send this?' }), false, g);
+  for (const title of ['Send the payment?', 'Send and delete the original?', 'Send this order?', 'Send money to Jane?']) assert.equal(cardAnswer('Looks good. Send it.', { guard: 'send', title }), false, title);
+  assert.equal(cardAnswer('Looks good. Send it.', null), false);
+});
+test('spoken and typed words reach a waiting card through cardAnswer and nothing else', () => {
+  const pilot = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'main', 'pilot.ts'), 'utf8');
+  assert.match(pilot, /if \(this\.settleApproval\) \{ const yes = cardAnswer\(text, this\.state\.approval\);/);
+  // The other callers are the card's own buttons and the end of a lesson, which pass a plain true or false.
+  assert.equal([...pilot.matchAll(/answerApproval\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => !/^(?:ok: boolean, words = ''|yes, text|false|true)$/.test(a!)).join(' | '), '');
 });
