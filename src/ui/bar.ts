@@ -22,7 +22,7 @@ const flow = glass('bar:glass', () => {
   document.querySelectorAll<HTMLElement>('.side .rb').forEach((b, i) => list.push([`b${i}`, b, clear]));
   const say = document.querySelector('.say'); if (say) list.push(['say', say, milky]); return list;
 });
-const mood = (): Mood => (s.mode === 'approve' || s.mode === 'soon' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
+const mood = (): Mood => (s.mode === 'approve' || s.mode === 'soon' || s.mode === 'ask' || s.mode === 'more' ? 'ask' : s.mode === 'paused' ? 'wait' : s.mode === 'problem' ? 'sad' : s.mode === 'reply' ? (s.wave ? 'wave' : s.reply === 'Stopped.' ? 'idle' : 'yay') : s.listening ? 'hear' : s.mode === 'work' ? 'work' : 'idle');
 const button = (act: string, label: string, icon: string, c = '') => `<button class="rb ${c}" data-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
 const mic = () => button('mic', s.listening ? 'Microphone is on. Click to turn it off' : 'Microphone is off. Click to turn it on', s.listening ? I.mic : I.micoff, s.listening ? 'live' : 'deaf');
 /** Record a route. Green while he watches, and then it stops the way “done” does. */

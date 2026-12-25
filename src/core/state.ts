@@ -100,6 +100,7 @@ export interface BarState {
   reply: string; steps: LogStep[]; ms: number; cost: number | null; canSave: boolean;
   /** When he began taking notes of a call, or 0. Shown the whole time. */ notes: number;
   problem: { title: string; text: string; page: string } | null;
+  /** He waves: a goodbye. */ wave?: boolean;
 }
 export const restingBar: BarState = {
   mode: 'rest', listening: false, recording: false, heard: '', status: '', approval: null, question: '', choices: [], soon: '', sending: null, reply: '', steps: [], ms: 0, cost: null, canSave: false, problem: null, notes: 0,

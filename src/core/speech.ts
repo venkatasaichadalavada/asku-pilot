@@ -17,6 +17,8 @@ export function pauseAfter(said: string, complete: boolean, near = false): numbe
   const text = said.trim(), words = text.split(/\s+/).length;
   // A whole answer by itself: "yes", "stop", "go on".
   if (/^(yes|no|stop|cancel|continue|go on|ok(ay)?)[.!…]*$/i.test(text)) return 600;
+  // Only his name: he answers at once, and a sentence that goes on after it is a request like any other.
+  if (called(text)) return 700;
   if (dangling.test(text)) return 6000;
   if (complete) return 450;
   // "Turn it on" is finished, "write a letter about" is not. A little longer settles it.
@@ -90,6 +92,9 @@ export function hearName(said: string): string {
   if (m && m[1]!.trim() && !/\basku\b/i.test(m[1]!) && (m[2] || !m[1]!.trim().split(/\s+/).slice(-4).some((w) => someoneAsks.test(w.replace(/’/g, "'"))))) t = `${m[1]}${m[2] || ','} Asku${m[3]}`;
   return t;
 }
+/** His name and nothing else, "Asku?": he is being called, and what they want comes next. */
+const nameAlone = new RegExp(`^(?:(?:hey|ok|okay)[, ]+)?(?:asku|${odd}|${wordy})[\\s,.!?…]*$`, 'i');
+export const called = (said: string) => nameAlone.test(said.trim());
 /** Said with his name in it, also the ways a recognizer writes it down. */
 export const named = (said: string) => /\b(?:asku|ascii pilot)\b/i.test(hearName(said.trim()));
 const filler = /^(?:(?:yeah|yes|yep|yup|ok|okay|alright|all right|hmm+|mm+|mhm|uh huh|uh+|um+|oh|ah+|ha+|(?:ha ?){2,}|wow|ugh|oops|right|sure|fine|cool|nice|great|no|nope|nah|bye|hello|hi|hey|thanks|thank you|sorry|what|really|exactly|true|correct|wait|one sec|one second|hold on|never ?mind|forget it|leave it|let it be|i see|i know|i guess|i know right|got it|makes sense|no way|of course|not really|not again|never again|maybe|maybe later|no idea|same here|same|good (?:morning|afternoon|evening|night)|see you(?: later| soon| tomorrow)?|take care|bless you|excuse me|pardon|after you|you too|you first|you take care|my bad|oh well|whatever|anyway|so anyway|by the way|guess what|you know what|long story short|to be honest|honestly|literally|basically|i swear|trust me|believe me|no problem|no worries|all good|sounds good|good idea|good job|well done|give me a (?:minute|second|sec|moment)|come here|sit down|wake up|hurry up|love you(?: too)?|miss you(?: too)?|(?:talk to|call|catch) you later|speak soon|have a (?:good|nice|great) (?:day|night|evening|one|weekend)|have fun|drive safe|sleep well|happy birthday|congratulations|congrats|all the best|best of luck|a+c+h+a+|haan|ji|theek hai|thik hai|sare|sari|avunu|ledu|kaadu)[, ]*){1,3}$/;
@@ -164,4 +169,43 @@ export function dictated(said: string, field: string): boolean {
   const mine = words(said); if (mine.length < 4) return false;
   const theirs = new Set(words(field.slice(-Math.max(600, said.length * 4))));
   return mine.filter((w) => theirs.has(w)).length / mine.length >= 0.6;
+}
+
+// What people say on the way to what they want: "Oh, one more thing, Asku. I forgot. Open your settings."
+const shortStart = "o+h|a+h|u+m+|u+h+|hm+|so|ok|okay|asku|hey asku|hi asku|ok asku|okay asku";
+const sentenceStart = `${shortStart}|well|right|alright|all right|hey|hi|hello|yeah|yes|listen|look|wait|sorry|actually|also|and|now|then|(?:(?:and |oh |just |but )?(?:one|1) (?:more|last|other|final) thing|another thing|(?:and )?(?:the )?last thing|(?:oh )?by the way|before i forget|(?:i|i've|i have)(?: just)? (?:almost |nearly |completely |totally )?(?:forgot|forgotten)(?: (?:something|one thing|to (?:say|ask|mention|tell you)(?: (?:this|something))?))?|(?:i )?(?:almost|nearly) forgot|i just remembered|that reminds me|while (?:you're|you are|we're|we are|i'm|i am) at it|(?:one |a )?quick (?:one|thing|question|favou?r)|real quick|if you don't mind|(?:thanks|thank you|great|good|nice|perfect|cool|lovely)(?: asku)?)(?: asku)?`;
+const offlineSaid = "(?:i'm|i am|we're|we are|it's|it is)(?: (?:still|now|currently|completely))? offline(?: (?:now|here|right now|again))?|(?:there's|there is|i have|i've got|we have|i got|got) no (?:internet|wi-?fi|connection|network|signal)(?: (?:here|now|right now|again))?|(?:the|my) (?:internet|wi-?fi|connection|network) (?:is|went|has gone|is still) (?:down|off|out|gone|dead)|no (?:internet|wi-?fi)(?: (?:here|now|right now))?";
+const startA = new RegExp(`^(?:${shortStart})(?:[\\s,.!;:…-]+|$)`, 'i'), startB = new RegExp(`^(?:${sentenceStart})(?:\\s*[,.!;:…-]+\\s*|$)`, 'i'), startOff = new RegExp(`^(?:${offlineSaid})(?:\\s*[,.!;:…-]+\\s*(?:(?:so|and|but)[, ]+)?|$)`, 'i');
+/**
+ * The request without the talk before it. `named` when his name was in what went, `offline` when they said there is
+ * no internet. Only whole phrases from a short list go, and only when a request is left: "I forgot my password" stays.
+ */
+export function toThePoint(said: string): { text: string; named: boolean; offline: boolean } {
+  let s = said.trim().replace(/’/g, "'"), name = false, offline = false, phrase = false;
+  for (let i = 0; i < 12; i++) {
+    const off = startOff.exec(s), m = off ?? startB.exec(s) ?? startA.exec(s); if (!m || m[0].length >= s.length) break;
+    if (off) offline = true; else if (/\basku\b/i.test(m[0])) name = true; if (off || / /.test(m[0].replace(/[\s,.!;:…-]+$/, '').replace(/\basku\b/i, '').trim())) phrase = true;
+    s = s.slice(m[0].length).trim();
+  }
+  // "Can you still turn my notes into a list?" after "I'm offline" asks for it, not whether it could be done.
+  if (offline) s = s.replace(/^(?:(?:but |so |and )?(?:can|could|will|would) you (?:still|anyway|even so|nevertheless)(?: (?:please|just|go ahead and|manage to|try to))?|(?:please )?still) /i, '');
+  if (!phrase && !offline) return { text: said.trim(), named: named(said), offline: false };
+  s = s.charAt(0).toUpperCase() + s.slice(1);
+  return { text: name ? `Asku, ${s.charAt(0).toLowerCase() === s.charAt(0) ? s : /^(?:I|I'[a-z]+)\b/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1)}` : s, named: name, offline };
+}
+
+const bye = "(?:(?:i think |i guess |i believe |ok(?:ay)? |so |and |well |alright |all right )*(?:that's|that is|that'll be|that will be|this is|we're|we are|i'm|i am)(?: about)? (?:all|it|everything|done|finished)(?: i (?:need|needed|wanted))?(?: (?:for|from) (?:today|now|tonight|the day|the moment|me))?|(?:nothing|no) (?:else|more)(?: for (?:today|now|tonight))?|(?:good ?)?bye(?: bye)?(?: for now)?|good ?night|see you(?: (?:later|soon|tomorrow|then))?|(?:talk|speak) to you (?:later|tomorrow|soon)|(?:have a (?:good|nice|great) (?:night|evening|day|one|weekend))|i'm (?:off|leaving|going)(?: (?:now|home|to bed))?)";
+const rest = "(?:(?:(?:now |so |and |then )?(?:you can|you may|you should|go and|go|please|time to|feel free to) )?(?:take a (?:rest|break|nap)|get some rest|have a rest|rest(?: now| a bit| for a while)?|relax(?: now)?|go (?:to|back to) (?:rest|sleep|bed)|stand down|sign off|call it a (?:day|night))|(?:you can|you may) (?:sleep|go|stop|stop listening)(?: now)?|(?:go to sleep|sleep well|sleep tight))(?: (?:now|for today|for now|for tonight|then))?";
+const kind = "(?:(?:thanks|thank you)(?: (?:so much|a lot|very much|for (?:today|everything|your help|the help)))?|(?:good|great|nice) (?:job|work)(?: today)?|well done|you (?:did|were) (?:great|well|good)(?: today)?)";
+/** "I think that's all for today. You can take a rest, Asku.": a friendly goodbye and nothing to do. `toHim` when it is said to him and to no one else in the room. */
+export function farewell(said: string): { toHim: boolean } | null {
+  const t = hearName(said.trim()).toLowerCase().replace(/’/g, "'"), parts = t.split(/[.!?;…]+|,(?= *(?:you|asku|thanks|thank|bye|good|see|take|go|rest|have|i'm|that))/).map((p) => p.replace(/[,]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean); if (!parts.length || parts.length > 5 || t.length > 140) return null;
+  let leave = false, you = false, name = false;
+  for (const raw of parts) {
+    const p = raw.replace(/^(?:(?:hey|ok|okay|oh|so|well|and|alright) )*asku\b ?| ?\basku$/g, '').trim(); if (p !== raw) name = true; if (!p) continue;
+    if (new RegExp(`^${rest}$`).test(p)) { leave = true; you ||= /\byou\b|^(?:take|get|have|rest|relax|go|stand|sign)\b/.test(p); }
+    else if (new RegExp(`^${bye}$`).test(p)) leave = true;
+    else if (!new RegExp(`^${kind}$`).test(p)) return null;
+  }
+  return leave ? { toHim: name || you } : null;
 }

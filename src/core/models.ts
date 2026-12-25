@@ -109,3 +109,19 @@ export function costOf(model: string, input: number, output: number): number | n
   const p = suggestions.find((s) => s.model === model)?.price ?? listed[model];
   return p ? (input * p.input + output * p.output) / 1e6 : null;
 }
+
+/** "I'm offline" with a model on this computer: that one answers at once, and nobody waits for a provider that can't. */
+export const useLocal = (saidOffline: boolean, provider: string, spare: string | null): boolean => saidOffline && provider !== 'local' && !!spare;
+/** What to do about a model that did not answer. `spare` is a model on this computer that could take over. */
+export function advice(p: { kind: string; detail?: string } | undefined, provider: string, spare = false): { text: string; page: string } {
+  switch (p?.kind) {
+    case 'key': return { text: 'Asku needs a working key, or a model on this computer, to think.', page: 'Model' };
+    case 'offline': return { text: provider === 'local' ? 'Try again. If it keeps happening, choose a smaller model.' : provider === 'custom' ? 'Check that it is running, then try again.' : `Check your internet connection, then try again.${spare ? '' : ' A model on this computer works without the internet: you can download one in Settings, under Model, while you are online.'}`, page: 'Model' };
+    case 'missing': return { text: provider === 'local' ? 'Download it in Settings, or choose another.' : 'Choose another model in Settings.', page: 'Model' };
+    case 'busy': return { text: 'Try again in a moment, or use another model.', page: 'Model' };
+    case 'credit': return { text: 'Add credit with your provider, or use a model on this computer.', page: 'Model' };
+    case 'refused': if (p?.detail === 'declined') return { text: 'Try saying it another way, or choose another model.', page: 'Model' };
+      return { text: 'This model may not work with pictures or tools. Try one of the suggested ones.', page: 'Model' };
+    default: return { text: 'Try again. The details are in the logbook.', page: 'Logbook' };
+  }
+}

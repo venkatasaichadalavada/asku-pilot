@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { advice, useLocal } from '../../src/core/models.ts';
 import { test } from 'node:test';
 import { isHeavy } from '../../src/core/state.ts';
 import { maybeApp, instant, settingsPage, sum } from '../../src/core/instant.ts';
@@ -70,4 +71,17 @@ test('small jobs in the computer\'s own apps need no model', () => {
   assert.deepEqual(instant('use the calculator to work out 48 times 27', k), [{ do: 'app', name: 'Calculator' }, { do: 'keys', keys: 'esc', say: '' }, { do: 'type', text: '48*27', enter: true }, { do: 'say', text: '48 times 27 = 1,296' }]);
   assert.deepEqual(instant('show my Downloads folder in Finder', k), [{ do: 'folder', name: 'downloads' }]); assert.deepEqual(instant('open Maps and search for coffee in Hartford', k), [{ do: 'url', url: 'maps://?q=coffee%20in%20Hartford', name: 'Maps' }]);
   assert.match((instant('open google maps and search for coffee', k)![0] as { url: string }).url, /google/); assert.equal(instant('open Calendar and go to next month', k)!.length, 4);
+});
+
+test('his own settings open at once, also with talk before it and his name inside', () => {
+  const k = { apps: ['Safari', 'System Settings'], mac: true };
+  for (const t of ['Open your settings', 'Oh, one more thing, Asku. I forgot. Open your settings.', 'Asku, show me your settings please', 'By the way, open your preferences', 'One last thing. Open Asku settings', 'hey asku, go to your settings']) assert.deepEqual(instant(t, k), [{ do: 'settings' }], t);
+  for (const t of ['open your eyes', 'what are your settings for', 'change your settings to dark', 'open your settings and turn on auto mode', 'I forgot how to open your settings']) assert.notDeepEqual(instant(t, k), [{ do: 'settings' }], t);
+});
+
+test('offline: the model on this computer at once when they say so, and honest advice when there is none', () => {
+  assert.equal(useLocal(true, 'openai', 'ministral'), true); assert.equal(useLocal(true, 'openai', null), false); assert.equal(useLocal(false, 'openai', 'ministral'), false); assert.equal(useLocal(true, 'local', 'ministral'), false);
+  assert.match(advice({ kind: 'offline' }, 'openai', false).text, /^Check your internet connection, then try again\. A model on this computer works without the internet/);
+  assert.equal(advice({ kind: 'offline' }, 'openai', true).text, 'Check your internet connection, then try again.');
+  assert.equal(advice({ kind: 'offline' }, 'local').text, 'Try again. If it keeps happening, choose a smaller model.'); assert.equal(advice(undefined, 'openai').page, 'Logbook');
 });

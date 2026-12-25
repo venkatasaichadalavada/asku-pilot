@@ -1,3 +1,4 @@
+import { toThePoint } from './speech.ts';
 import { distance, repaired, takenBack } from './words.ts';
 import { compared } from './units.ts';
 import { mailSearch, mailUrl } from './mail.ts';
@@ -128,7 +129,7 @@ export function polite(text: string): string {
 function one(raw: string, k: Known): Quick[] | null {
   const said = raw.trim().replace(/[.!…]+$/, '').replace(/^(hey |hi |ok |okay )?(asku|also|then|and)[, ]+/i, '').replace(/^(please |can you |could you |will you |would you |i want you to |i want to |just )+/i, '').replace(/[, ]+(please|now|for me|quickly|asap)+$/i, '').replace(/^search up (?!(?:to|on|in|for|the web|online)\b)(?=\S)/i, 'search for ').trim(), s = said.toLowerCase();
   let m: RegExpExecArray | null;
-  if (/^(?:(?:open|show|go to|where (?:is|are)|wheres|where's|so where is) )?(?:the |your |my )?(?:asku(?:'?s)?(?: pilot)?(?:'?s)? (?:settings|preferences)|settings (?:for|of) asku(?: pilot)?|settings icon)\??$/.exec(s)) return [{ do: 'settings' }];
+  if (/^(?:(?:open|show|go to|where (?:is|are)|wheres|where's|so where is) )?(?:the |your |my )?(?:asku(?:'?s)?(?: pilot)?(?:'?s)? (?:own )?(?:settings|preferences)|settings (?:for|of) asku(?: pilot)?|settings icon)\??$/.exec(s) || /^(?:open|show|show me|go to|bring up|pull up) your (?:own )?(?:settings|preferences)(?: page| window)?$/.test(s)) return [{ do: 'settings' }];
   const set = /^(?:open |go to |show me |show |take me to )?(?:the |my )?(.+?) settings?(?: page)?$/.exec(s) ?? /^(?:open|go to|show|show me) (?:the |my )?settings (?:for|of) (?:the |my )?(.+)$/.exec(s), pane = set && (paneNames[set[1]!] ?? set[1]!);
   if (pane && pane !== 'home' && Object.hasOwn(panes, pane)) return [{ do: 'url', url: `settings:${pane}`, name: `${panes[pane]![0]} settings` }];
   // "Open Bluetooth", "go to Wi-Fi in settings", "open settings and go to Bluetooth": the same pages.
@@ -246,7 +247,7 @@ function one(raw: string, k: Known): Quick[] | null {
 /** All of what was asked as quick steps, or null when any part of it needs thought. No part is ever left out. */
 export function instant(words: string, k: Known): Quick[] | null {
   // "Go home and scroll, I'll select the video": the end only says who does the rest.
-  let text = repaired(words).trim().replace(/[,.;]? +(?:and |then |so |so that |because )?(?:i['’]?ll|i will|i can|i would|let me|i want to) (?:select|pick|choose|find|click|tap|open|take|see|look|do|tell|handle|decide)\b[^.!?]{0,60}[.!?]*$/i, (end, at: number) => (at > 3 ? '' : end)).trim();
+  let text = repaired(toThePoint(words).text).trim().replace(/[,.;]? +(?:and |then |so |so that |because )?(?:i['’]?ll|i will|i can|i would|let me|i want to) (?:select|pick|choose|find|click|tap|open|take|see|look|do|tell|handle|decide)\b[^.!?]{0,60}[.!?]*$/i, (end, at: number) => (at > 3 ? '' : end)).trim();
   if (!text || text.length > 160 || /\n/.test(text)) return null;
   // "Avengers Endgame trailer you can search", "Best Buy on Brave": the thing first.
   const turned = /^(?!(?:how|what|which|where|who|why|when|is|are|if|that|this|it|places?|things?|sites?|apps?|ways?)\b)(.{3,80}?),? (?:you|u) can (search|search for|open|play|close)(?: (?:it|that|for it))?[.!]?$/i.exec(polite(text)); if (turned && !commands.test(turned[1]!)) return instant(`${/^search/i.test(turned[2]!) ? 'search for' : turned[2]} ${turned[1]}`, k);

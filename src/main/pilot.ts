@@ -21,13 +21,13 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, asks, chatter, dictated, hearName, inCall, named as byName, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { Voice, abandoned, asks, chatter, dictated, called, farewell, hearName, inCall, named as byName, toThePoint, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { checkShowing, handOver, stillThere, waitForPerson } from '../core/human.ts';
 import { moreItems, readBasket, report, searchFor, type Basket, type Item } from '../core/basket.ts';
 import { fill, signInWall } from '../core/basketflow.ts';
 import { asAsku, hintsWith, readNaming, type Naming } from '../core/name.ts';
 import { hintsFor, keepWords, knownNames, namesIn, readCorrection, respell, saidAgain, understand, type Word } from '../core/words.ts';
-import { costOf, bestLocal, localModels, pointScale, providers, type ProviderId } from '../core/models.ts';
+import { advice, costOf, bestLocal, localModels, pointScale, providers, useLocal, type ProviderId } from '../core/models.ts';
 import { systemPrompt } from '../core/prompt.ts';
 import { smallPrompt } from '../core/small.ts';
 import { ProviderProblem, connect, greet } from '../core/providers/index.ts';
@@ -184,8 +184,10 @@ export class Pilot {
 
   /** Words typed or spoken. What they mean depends on what Asku is waiting for. */
   submit(words: string): void {
-    const text = hearRoute(hearName(asAsku(words.trim(), this.store.settings.name)), this.store.settings.routes.map((r) => r.name));
+    let text = hearRoute(hearName(asAsku(words.trim(), this.store.settings.name)), this.store.settings.routes.map((r) => r.name));
     if (!text) return;
+    // Only his name, "Asku?": he shows that he listens. While he is busy or waits for an answer it changes nothing.
+    if (called(text)) return this.waiting() || this.agent.running || this.starting || this.teach ? undefined : this.attend();
     // A lesson is on the board: "next", "go back" and "close" are for it.
     if (!this.teach && !this.settleApproval && !this.settleSoon && !this.settleQuestion && this.study.heard(text)) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
@@ -199,6 +201,10 @@ export class Pilot {
     }
     if (this.state.soon) { if (/^(start|start now)\b/i.test(text) || plainYes(text)) this.answerQuestion('start'); else if (/^(skip|no|not now|later|stop|cancel|wait|don.?t)\b/i.test(text)) this.answerQuestion('skip'); return; }
     if (this.settleQuestion) return this.answerQuestion(text);
+    // "That's all for today, you can take a rest": a goodbye and nothing to do. Heard in a room, it has to be said to him.
+    const bye = this.agent.running || this.starting || this.teach ? null : farewell(text); if (bye && (bye.toHim || !this.byVoice)) return this.goodbye();
+    // "Oh, one more thing, Asku. I forgot. Open your settings.": what they want is at the end of it.
+    const point = toThePoint(text); if (point.offline) this.saidOffline = Date.now(); text = point.text;
     if (/^(?:hey |hi )?(?:asku[, ]+)?(?:can|do|could) you see (?:me|us)(?: now| here)?\W*$/i.test(text)) { const n = this.camera.faces, me = this.ownName(); this.set({ mode: 'reply', reply: this.camera.open ? n ? `**Yes, I see ${n === 1 ? `you${me ? `, ${me}` : ''}` : `${n} of you`}.**` : '**Not yet.** Come a little closer to the camera, with some light on your face.' : '**Not yet.** Say “open the camera” and I will.' }); return; }
     const seen = cameraWords(text, this.camera), about = readFact(text);
     if (seen) { if (about) this.store.set({ memory: keepFact(this.store.settings.memory, about.fact) }); this.withCamera(seen); if (!this.agent.running) this.set({ mode: 'rest', reply: '' }); return; }
@@ -213,6 +219,22 @@ export class Pilot {
       return;
     }
     this.other(text);
+  }
+  private waiting(): boolean { return !!(this.settleApproval || this.settleSoon || this.settleQuestion || this.settleMore || this.state.soon); }
+  /** When they last said that there is no internet, so that nobody waits for a provider that can't answer. */
+  private saidOffline = 0;
+  /** Called by his name alone. The microphone goes on when the name was typed, and the question keeps the next words his. */
+  private attend(): void {
+    if (!this.state.listening) this.mic(true);
+    const reply = '**Yes?** I’m listening.'; this.tell(reply);
+    setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 8000);
+  }
+  /** A short goodbye with a wave, and then he rests: the microphone is off and nothing else happens. */
+  private goodbye(): void {
+    this.byVoice = false; if (this.state.listening) this.mic(false);
+    const reply = '**See you later.** I’ll rest now. Click me when you need me.'; this.answeredAt = Date.now();
+    this.set({ ...structuredClone(restingBar), mode: 'reply', reply, wave: true });
+    setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ ...structuredClone(restingBar), listening: this.state.listening }); }, 3200);
   }
   /** Sends the words to the camera view, fills in the person's own name where it was left out, and speaks up when nothing shows. */
   private withCamera(list: CameraDo[]): void {
@@ -1802,6 +1824,7 @@ export class Pilot {
     const first = route || top !== null ? null : lead(words, site);
     const found = first && await this.search(first, front); if (found) task += found.note;
     let who = this.pick(this.task);
+    if (who.provider === 'local' && Date.now() - this.saidOffline < 20_000 && s.provider !== 'local') this.set({ status: 'No internet, using this computer' });
     const film = who.provider === 'local' && isMac && !route ? videoAsk(words) : null;
     if (film) { this.set({ status: 'Editing the video' }); await front; const reply = await editVideo(film, this.helper).catch((e: Error) => `Not made: ${e.message}`), ms = Date.now() - this.startedAt; this.store.record({ id: randomUUID(), at: Date.now(), task: words, outcome: 'done', reply, steps: [{ text: 'Edited the video', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.cursor(null); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false }); return; }
     const scene = who.provider === 'local' && !route ? sceneFrom(words) ?? sceneFrom(words, true) : null;
@@ -1832,7 +1855,7 @@ export class Pilot {
     const common = { approval: null, question: '', choices: [], steps: result.steps, ms: result.ms, cost: who.provider === 'local' ? 0 : result.cost };
     const off = result.outcome === 'failed' ? /^(Screen recording|Accessibility) is off/.exec(result.reply)?.[1] : null;
     if (off) this.set({ ...common, mode: 'problem', problem: { title: off === 'Accessibility' ? 'I can’t click and type yet' : 'I can’t see your screen yet', text: `Turn on Asku Pilot in System Settings, under ${off === 'Accessibility' ? 'Accessibility' : 'Screen Recording'}. Press the button, then Allow.`, page: `allow:${off === 'Accessibility' ? 'control' : 'screen'}` } });
-    else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider) } });
+    else if (result.outcome === 'failed') this.set({ ...common, mode: 'problem', problem: { title: result.reply, ...advice(result.problem, who.provider, !!spare) } });
     else if (result.outcome === 'stopped') this.set({ ...common, mode: 'reply', reply: 'Stopped.', canSave: false });
     else this.set({ ...common, mode: 'reply', reply: result.reply + offerAfter(this.plansState, words, result.steps.length > 0), canSave: !route && result.steps.length > 1 });
   }
@@ -2285,6 +2308,8 @@ export class Pilot {
   /** A key comes first. A model on this computer takes short tasks only if the person chose that. */
   private pick(task: string): Who {
     const s = this.store.settings, spare = this.spare();
+    // "I'm offline": the model on this computer, at once.
+    if (useLocal(Date.now() - this.saidOffline < 20_000, s.provider, spare)) return { provider: 'local', model: spare! };
     return s.provider !== 'local' && s.short === 'local' && spare && !isHeavy(task) ? { provider: 'local', model: spare } : { provider: s.provider, model: s.model };
   }
   private spare(): string | null { const have = this.engine.installed(), best = bestLocal(totalmem() / 2 ** 30); return have.includes(best) ? best : have.findLast((id) => !localModels.find((m) => m.id === id)?.retired) ?? have.at(-1) ?? null; }
@@ -2451,15 +2476,3 @@ export class Pilot {
   private send(w: BrowserWindow, name: string, ...args: unknown[]): void { if (!w.isDestroyed()) w.webContents.send(name, ...args); }
 }
 
-function advice(p: ProviderProblem | undefined, provider: string): { text: string; page: string } {
-  switch (p?.kind) {
-    case 'key': return { text: 'Asku needs a working key, or a model on this computer, to think.', page: 'Model' };
-    case 'offline': return { text: provider === 'local' ? 'Try again. If it keeps happening, choose a smaller model.' : provider === 'custom' ? 'Check that it is running, then try again.' : 'Check your internet connection, then try again.', page: 'Model' };
-    case 'missing': return { text: provider === 'local' ? 'Download it in Settings, or choose another.' : 'Choose another model in Settings.', page: 'Model' };
-    case 'busy': return { text: 'Try again in a moment, or use another model.', page: 'Model' };
-    case 'credit': return { text: 'Add credit with your provider, or use a model on this computer.', page: 'Model' };
-    case 'refused': if (p?.detail === 'declined') return { text: 'Try saying it another way, or choose another model.', page: 'Model' };
-      return { text: 'This model may not work with pictures or tools. Try one of the suggested ones.', page: 'Model' };
-    default: return { text: 'Try again. The details are in the logbook.', page: 'Logbook' };
-  }
-}

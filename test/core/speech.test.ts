@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Voice, abandoned, chatter, gibberish, goesOn, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../../src/core/speech.ts';
+import { called, farewell, toThePoint, Voice, abandoned, chatter, gibberish, goesOn, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../../src/core/speech.ts';
 
 test('waits as long as the words need', () => {
   for (const t of ['Can you open', 'open Safari and', 'make a poster with a', 'send a message to', 'um', 'search for']) assert.equal(pauseAfter(t, false), 6000, t);
@@ -49,4 +49,34 @@ test('an answer that only says nothing was asked', () => {
 test('telling somebody something is not asking', () => {
   for (const t of ['yeah he was there with us on Sunday and it was so hot', 'I told him it was too late', 'they had dinner already']) { assert.ok(chatter(t, 120_000), t); assert.ok(!chatter(t, 1000), t); }
   for (const t of ['I want a new poster', 'I would like some pizza', 'I have to send an email to Maya', 'you were going to open Notes', 'that was the wrong song']) assert.ok(!chatter(t, 120_000), t);
+});
+
+test('his name alone is a call, and a sentence that goes on after it is not', () => {
+  for (const t of ['Asku?', 'asku', 'Hey Asku', 'Asku!', 'hey, Asku?', 'Okay Asku...']) { assert.equal(called(t), true, t); assert.equal(pauseAfter(t, false), 700, t); }
+  for (const t of ['Asku, open Brave', 'Asku open your settings', 'Hey', 'Asku Asku play music', 'is Asku there', '']) assert.equal(called(t), false, t);
+});
+
+test('the talk before a request goes, and the request stays as it was said', () => {
+  const to = (t: string) => toThePoint(t).text;
+  assert.deepEqual(toThePoint('Oh, one more thing, Asku. I forgot. Open your settings.'), { text: 'Asku, open your settings.', named: true, offline: false });
+  assert.equal(to('By the way, play some jazz music'), 'Play some jazz music'); assert.equal(to('Before I forget, remind me to call mom at 5'), 'Remind me to call mom at 5');
+  assert.equal(to('Oh, I almost forgot. Hey Asku, open Safari'), 'Asku, open Safari'); assert.equal(to('One last thing: close Word'), 'Close Word'); assert.equal(to('That reminds me, open my calendar'), 'Open my calendar');
+  // Whatever could be the request itself is left alone.
+  for (const t of ['I forgot my password', 'I forgot to send the email to Jane, write it', 'right click the file', 'wait for five minutes', 'look up the weather', 'good morning', 'well done', 'one more thing', 'so what is 12 times 3', 'Asku, open Brave', 'Hey Asku open Brave', 'thanks. now open word', 'okay google it', 'Now email it to my manager, Jane.', 'I forgot', 'by the way']) assert.equal(to(t), t, t);
+});
+
+test('"I\'m offline. Can you still …" is the task, and says that there is no internet', () => {
+  assert.deepEqual(toThePoint("I'm offline. Can you still turn my notes into a to-do list?"), { text: 'Turn my notes into a to-do list?', named: false, offline: true });
+  assert.deepEqual(toThePoint('I’m offline. Can you still turn my notes into a to-do list?'), { text: 'Turn my notes into a to-do list?', named: false, offline: true });
+  assert.deepEqual(toThePoint('No internet here, so can you still write a packing list'), { text: 'Write a packing list', named: false, offline: true });
+  assert.deepEqual(toThePoint('The wifi is down. Summarise my notes'), { text: 'Summarise my notes', named: false, offline: true });
+  assert.deepEqual(toThePoint('We are offline right now, could you still make a list of what I have open?'), { text: 'Make a list of what I have open?', named: false, offline: true });
+  // Said alone it asks for nothing, and "offline" inside a request is part of it.
+  for (const t of ["I'm offline", 'can you still hear me', 'is the wifi down', 'make my notes available offline', 'why am I offline']) { assert.equal(toThePoint(t).offline, false, t); assert.equal(toThePoint(t).text, t, t); }
+});
+
+test('a goodbye is understood, and whether it is said to him', () => {
+  for (const t of ["I think that's all for today. You can take a rest, Asku.", 'Thanks Asku, good night', 'you can rest now', "Okay Asku, we're done for today. Thank you!", 'take a rest', "That's everything for now, Asku. Go and get some rest.", 'Asku, you can go now', 'Good job today. Take a break, Asku!', 'I’m done for today, you may rest']) assert.deepEqual(farewell(t), { toHim: true }, t);
+  for (const t of ["That's all for today", 'bye', 'see you later', "that's all I need, thanks", 'good night', 'Goodbye!']) assert.deepEqual(farewell(t), { toHim: false }, t);
+  for (const t of ['take a rest day off my calendar', "that's all for today's notes, write them up", 'put the computer to sleep', 'Thanks', 'take a break reminder every hour', 'good night moon book search', 'I am done with this draft, send it', 'stop listening', "that's all for today, now email it to Jane", 'you can rest the cursor on the button', 'Asku?', 'bye bye birdie play it', 'rest api docs', '', 'thank you Asku', 'take a rest and then open Brave']) assert.equal(farewell(t), null, t);
 });
