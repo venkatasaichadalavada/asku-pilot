@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clipAsk, closest, control, onScreen, tubeTitle, wider } from '../../src/core/sites.ts';
+import { anyOf, browserNamed, clipAsk, closest, showsSearch, tubeIn, control, onScreen, tubeTitle, wider } from '../../src/core/sites.ts';
 
 const what = (s: string, site: Parameters<typeof clipAsk>[1] = null) => clipAsk(s, site)?.what ?? null;
 const link = (id: number, name: string) => ({ id, role: 'link', name, rect: [500, id * 150, 400, 40] as [number, number, number, number] });
@@ -27,4 +27,26 @@ test('what is on the screen by that name comes first, and a loose name goes on f
   assert.equal(onScreen('Holiday video', [{ id: 1, role: 'row', name: 'Holiday video 2024.mov', rect: [0, 0, 9, 9] }]), true); assert.equal(onScreen('Holiday video', [{ id: 1, role: 'textfield', name: 'Holiday video', rect: [0, 0, 9, 9] }]), false);
   assert.equal(wider('trailer', 'Avengers Doomsday'), 'Avengers Doomsday trailer'); assert.equal(wider('Hindi trailer', 'Avengers Doomsday Telugu trailer'), 'Avengers Doomsday Hindi trailer'); assert.equal(wider('trailer', ''), 'trailer');
   assert.equal(tubeTitle('(3) Avengers Doomsday - YouTube'), 'Avengers Doomsday'); assert.equal(tubeTitle('YouTube'), '');
+});
+
+test('"Open Brave and play a movie trailer on YouTube": one sentence, the browser they named and the video', () => {
+  const t = (w: string) => { const x = tubeIn(w); return x && `${x.browser}: ${x.clip.what}${x.clip.any ? ' (any)' : ''}`; };
+  assert.equal(t('Open Brave and play a movie trailer on YouTube.'), 'brave: movie trailer (any)'); assert.equal(t('Hey Asku, open Brave and play a movie trailer on YouTube'), 'brave: movie trailer (any)');
+  assert.equal(t('open chrome and play the Orbit Nine trailer on youtube'), 'chrome: Orbit Nine trailer'); assert.equal(t('Open Safari, go to YouTube and play lofi beats'), 'safari: lofi beats');
+  assert.equal(t('play a cooking video on youtube in firefox'), 'firefox: cooking video'); assert.equal(t('Launch Brave then play a funny cat video'), 'brave: funny cat video'); assert.equal(t('in chrome play despacito on youtube'), 'chrome: despacito');
+  assert.equal(t('Open Edge and watch the keynote highlights'), 'edge: keynote highlights'); assert.equal(tubeIn('open brave and play a trailer')!.clip.sure, true);
+  // Something else, more than this, or a thing only a look at the screen can tell.
+  for (const w of ['open safari and start a new tab', 'open brave and play it', 'open brave and play my playlist on youtube', 'Open Brave and search for shoes', 'open chrome and play a trailer and then send it to mom', 'open brave and play the most viewed song on youtube', 'open brave and play music on spotify', 'open brave', 'open notes and play a song', 'Open Brave and play a game', 'play a movie trailer on YouTube', 'open brave and play', 'open brave and pay the bill']) assert.equal(tubeIn(w), null, w);
+});
+test('the browser they said is the app on this computer, or none', () => {
+  const apps = ['Brave Browser', 'Google Chrome', 'Safari', 'Microsoft Edge', 'Arc', 'Notes', 'Archive Utility'];
+  for (const [said, name] of [['brave', 'Brave Browser'], ['brave browser', 'Brave Browser'], ['chrome', 'Google Chrome'], ['google chrome', 'Google Chrome'], ['edge', 'Microsoft Edge'], ['microsoft edge', 'Microsoft Edge'], ['arc', 'Arc'], ['safari', 'Safari']] as const) assert.equal(browserNamed(said, apps), name, said);
+  assert.equal(browserNamed('firefox', apps), null); assert.equal(browserNamed('brave', []), null);
+});
+test('with no name in it, the first result that is the kind of thing they want', () => {
+  const list = [link(1, 'Top 10 trailers of the year compilation 12 minutes'), link(2, 'Trailer reaction: we watched it 8 minutes'), link(3, 'Orbit Nine | Official Trailer 2 minutes, 31 seconds'), link(4, 'Deep Water | Official Trailer 2 minutes'), link(5, 'Making of a film score')];
+  assert.equal(anyOf('movie trailer', list)!.id, 3); assert.equal(anyOf('trailers', list)!.id, 3);
+  // Only reactions are trailers of a kind: better one of them than nothing. With no kind in the words, the first that is no compilation or reaction.
+  assert.equal(anyOf('movie trailer', [list[4]!, list[1]!])!.id, 2); assert.equal(anyOf('movie', list)!.id, 3); assert.equal(anyOf('movie trailer', []), null); assert.equal(anyOf('movie trailer', [list[4]!])!.id, 5);
+  assert.equal(showsSearch('movie trailer - YouTube', 'movie trailer'), true); assert.equal(showsSearch('(3) Movie  Trailer - YouTube - Brave', 'movie trailer'), true); assert.equal(showsSearch('YouTube', 'movie trailer'), false); assert.equal(showsSearch('anything', ''), false);
 });

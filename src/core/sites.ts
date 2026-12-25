@@ -34,8 +34,8 @@ export function sameTab(site: Site | null, url: string): boolean {
   try { return new RegExp(`(^|\\.)${site}\\.(com|org)$`).test(new URL(url).hostname) && !/^studio\./.test(new URL(url).hostname); } catch { return false; }
 }
 
-const pointing = /^(?:it|this|that|these|those|them|one|any ?one|something|anything|more|another)\b|^(?:the |my |a )?(?:first|second|third|fourth|fifth|last|next|previous|other|same)\b|^(?:the |this |that |my )?(?:video|videos|song|music|channel|playlist)$/i;
-const elsewhere = / (?:on|in|from) (?:spotify|netflix|apple music|music|amazon music|prime(?: video)?|soundcloud|vlc|hotstar|jio\w*|my \w+)$/i;
+export const pointing = /^(?:it|this|that|these|those|them|one|any ?one|something|anything|more|another)\b|^(?:the |my |a )?(?:first|second|third|fourth|fifth|last|next|previous|other|same)\b|^(?:the |this |that |my )?(?:video|videos|song|music|channel|playlist)$/i;
+export const elsewhere = / (?:on|in|from) (?:spotify|netflix|apple music|music|amazon music|prime(?: video)?|soundcloud|vlc|hotstar|jio\w*|my \w+)$/i;
 const more = /\b(?:and|then) (?:then |also )?(?:like|subscribe|pause|stop|play|open|send|share|add|download|write|save|comment|tell|click|press|turn|make)\b/i;
 /** What to search for, without the words people only say around it: "latest songs right now which is trending". */
 export function query(s: string): string {
@@ -47,7 +47,7 @@ export function query(s: string): string {
 }
 /** A second request inside the words, as in "cats and send it to mom". It must never end up in a search box. */
 export const twoThings = (s: string) => /(?:[,;]| and| then|[.!?])\s+(?:(?:then|also|please|now|just|can you|could you) )*(?:open|close|go to|go back|search|google|look (?:for|up|at)|find|play|pause|stop|type|write|send|share|post|reply|add|remove|delete|clear|buy|order|book|call|message|email|text|tell|ask|remind|show me|save|download|upload|click|press|scroll|create|make|like (?:it|this|that|them)|subscribe|comment|(?:copy|paste|cut|print|read|turn|put|set|move|change|translate|summari[sz]e|explain) (?:it|this|that|them|on|off|up|down|the|a|my|me)|give me|take (?:a|me)|mute|quit|start|launch|switch to|fill|sign (?:in|up)|log ?in)\b/i.test(s);
-const tidy = (s: string) => s.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:hey|hi|ok|okay|asku|also|then|and|now|please|can you|could you|will you|would you|just|i want you to|i want to)[, ]+)+/i, '').replace(/[, ]+(?:please|now|for me)$/i, '').trim();
+export const tidy = (s: string) => s.trim().replace(/[.!?…]+$/, '').replace(/^(?:(?:hey|hi|ok|okay|asku|also|then|and|now|please|can you|could you|will you|would you|just|i want you to|i want to)[, ]+)+/i, '').replace(/[, ]+(?:please|now|for me)$/i, '').trim();
 
 /** "Search for lamps" while Amazon is in front. Null when they named another place, or when it points at something they see. */
 export function searchHere(words: string, site: Site | null): string | null {
@@ -128,7 +128,7 @@ const mostWords = "(?:top[- ]?)?(?:(?:most|highest|maximum|max|top)[- ](?:viewed
 // "With the most views", "which has got the highest views", "having maximum views", "that was watched the most", "which is most viewed".
 const mostPhrases = [`(?:with|having|(?:that|which|who|it) (?:has|have|had|got|is having)(?: got)?|whichever has|has|got) ${number}`, `(?:(?:that|which) (?:is|was|has been|are) )?(?:viewed|watched|played|seen|streamed) (?:the )?most(?= |$)`, `(?:(?:that|which) (?:is|was|are) )?(?:the )?${mostWords}`, `(?:the )?(?:most|highest|maximum) views?`].map((x) => new RegExp(`(?:^| )${x}(?= |$)`, 'i'));
 // Other players, other apps and the person's own files. Their counts are not on YouTube.
-const notYouTube = /\b(?:on|in|from|using|with|via|open|launch|start) (?:the |my )?(?:spotify|netflix|apple music|amazon(?: music)?|you ?tube music|prime(?: video)?|soundcloud|vlc|hotstar|disney(?: ?plus|\+)?|jio\w*|gaana|wynk|saavn|hulu|zee ?5|sony ?liv|itunes|pandora|tidal|deezer|audible|instagram|insta|tik ?tok|facebook|twitter|vimeo|twitch|chrome|firefox|safari|music app)\b|\b(?:on|in|from) (?:my|this|the) (?:\w+ )?(?:computer|mac|macbook|pc|laptop|phone|drive|desktop|downloads?|folder|files?|library|gallery|photos|playlists?)\b/i;
+export const notYouTube = /\b(?:on|in|from|using|with|via|open|launch|start) (?:the |my )?(?:spotify|netflix|apple music|amazon(?: music)?|you ?tube music|prime(?: video)?|soundcloud|vlc|hotstar|disney(?: ?plus|\+)?|jio\w*|gaana|wynk|saavn|hulu|zee ?5|sony ?liv|itunes|pandora|tidal|deezer|audible|instagram|insta|tik ?tok|facebook|twitter|vimeo|twitch|chrome|firefox|safari|music app)\b|\b(?:on|in|from) (?:my|this|the) (?:\w+ )?(?:computer|mac|macbook|pc|laptop|phone|drive|desktop|downloads?|folder|files?|library|gallery|photos|playlists?)\b/i;
 const clip = /\b(?:songs?|videos?|music|tracks?|trailers?|teasers?|clips?|scenes?|highlights?|interviews?|podcasts?|speech(?:es)?|dances?|bhajans?|rhymes?|tutorials?|shorts?)\b/i;
 const openYouTube = /^(?:(?:open|go to|launch|start|open up)(?: up)? (?:the )?you ?tube(?: app)?(?: and(?: then)?| then)?|on you ?tube)[, ]+/i, playIt = /(?:,? and| then|,)?(?: then)? (?:play|watch|open|start|put on)(?: playing)? (?:it|that|that one|the video|the song)(?: for me)?$/i;
 /** "Play the most viewed Ramayanam Telugu song": what to look for on YouTube, or '' for the results already in front. */
@@ -196,7 +196,31 @@ const names = (what: string) => letters(what).filter((w) => !kind.test(w));
 /** The kinds a title says it is. A song is not the trailer, however well the name fits. */
 const kinds = /^(?:trailer|teaser|interview|reaction|review)s?$/;
 /** A video asked for by its name. `loose`: it may as well be the name of an app or of something on the page. `last`: the name is in the search before it. */
-export interface Clip { what: string; loose?: boolean; last?: boolean }
+export interface Clip { what: string; loose?: boolean; last?: boolean; /** YouTube is where it is, so nothing else on the screen is meant. */ sure?: boolean; /** No name in it: any good one will do. */ any?: boolean }
+const players = '(?:google )?chrome|brave(?: browser)?|safari|(?:mozilla )?firefox|(?:microsoft )?edge|arc|opera|vivaldi|chromium|duckduckgo';
+const throughIt = new RegExp(`^(?:open|launch|start|use|go to|switch to|in|on|with|using) (?:up )?(?:the |my )?(${players})(?: browser| app)?(?:[,.]? and then|[,.]? and|[,.]? then|[,.]| to)? (?:(?:(?:go to|open|on|in|search(?: on)?) (?:the )?you ?tube)(?:[,.]? and then|[,.]? and|[,.]? then|[,.])? )?(?=(?:then |also |please )*(?:play|watch|put on|start|find and play|search for and play|show me)\\b)`, 'i'), endsInIt = new RegExp(` (?:on|in|using|with) (?:the |my )?(${players})(?: browser| app)?$`, 'i');
+export interface Tube { /** The browser as they said it. */ browser: string; clip: Clip }
+/** "Open Brave and play a movie trailer on YouTube": a video in the browser they name, whichever one this computer uses otherwise. */
+export function tubeIn(words: string): Tube | null {
+  const said = tidy(words).replace(/\s+/g, ' '), first = throughIt.exec(said), last = first ? null : endsInIt.exec(said), browser = (first ?? last)?.[1]; if (!browser) return null;
+  const s = tidy(first ? said.slice(first[0].length) : said.slice(0, last!.index)), named = /\byou ?tube\b/i.test(said);
+  const m = /^(?:play|watch|put on|start(?: playing)?|find and play|search for and play|show me)(?: me| us)? (.+)$/i.exec(s.replace(/ (?:on|in|from) (?:the )?you ?tube$/i, '')), body = m?.[1]!.trim(); if (!body) return null;
+  if (pointing.test(body) || /^my\b/i.test(body) || /\byou ?tube\b/i.test(body) || notYouTube.test(` ${body}`) || elsewhere.test(` ${body}`) || twoThings(body) || more.test(body) || /\b(?:channel|playlist|full ?screen|games?)\b/i.test(body) || mostViewed(`play ${body}`, 'youtube') !== null) return null;
+  // Without "YouTube" it has to sound like something that is there: "open Safari and start a new tab" is not.
+  if (!named && !clip.test(body)) return null;
+  const what = query(body.replace(/^(?:the|an?|some|any)(?: (?:good|nice|random|cool))? /i, '').replace(/^(?:video|song|trailer|clip) (?:of|called|named) /i, '')); if (!what) return null;
+  return { browser: browser.toLowerCase(), clip: { what, sure: true, ...(names(what).length ? {} : { any: true }) } };
+}
+/** The window shows the results of this very search: YouTube puts the words into its title. */
+export const showsSearch = (window: string, what: string): boolean => !!what.trim() && window.toLowerCase().replace(/\s+/g, ' ').includes(what.trim().toLowerCase());
+/** The app on this computer that is the browser they said: "brave" is Brave Browser, "chrome" Google Chrome. */
+export const browserNamed = (said: string, apps: string[]): string | null => { const w = said.toLowerCase().replace(/^(?:google|mozilla|microsoft) | browser$/g, ''); return apps.find((a) => browsers.test(a.trim()) && a.toLowerCase().split(/\s+/).includes(w)) ?? apps.find((a) => browsers.test(a.trim()) && a.toLowerCase().includes(w)) ?? null; };
+/** The first result that is the kind of thing they want, for "a movie trailer", where no name says which one. */
+export const anyOf = (what: string, list: Seen[]): Seen | null => {
+  const want = letters(what).filter((w) => kinds.test(w)).map((w) => w.replace(/s$/, '')), not = /\b(?:reaction|review|explained|breakdown|parody|fan ?made|concept|compilation|top \d+|all (?:new|the))\b/i;
+  const fit = list.filter((e) => want.every((w) => letters(titleOf(e.name)).some((x) => x.replace(/s$/, '') === w))); return fit.find((e) => !not.test(titleOf(e.name))) ?? fit[0] ?? list[0] ?? null;
+};
+
 /** "Put on the Avengers trailer", and with YouTube in front also "the Telugu one". Null when another app is named, or when it isn't about a video. */
 export function clipAsk(words: string, site: Site | null): Clip | null {
   const s = tidy(words).replace(/ (?:on|in|from) you ?tube$/i, ''); if (notYouTube.test(s) || elsewhere.test(s) || twoThings(s)) return null;

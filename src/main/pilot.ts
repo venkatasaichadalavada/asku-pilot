@@ -13,7 +13,7 @@ import { connected, noticesAsk, deviceAsk, deviceNames, deviceRow, isOn, lineBut
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, cartOpen, checkoutButton, emptyCart, inBag, inCart, known, offers, onBadge, onPage, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
-import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, clipAsk, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, anyOf, browserNamed, clipAsk, showsSearch, tubeIn, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
 import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
 import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, whereabouts, written, type Moment, type Player } from '../core/moments.ts';
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
@@ -1757,6 +1757,16 @@ export class Pilot {
     const device = seen || findRoute(this.store.settings.routes, words) ? null : deviceAsk(words);
     if (device && await this.devices(words, device)) return;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    // "Open Brave and play a movie trailer on YouTube": one sentence, and the browser they named.
+    const tube = seen || findRoute(this.store.settings.routes, words) ? null : tubeIn(words);
+    if (tube) {
+      const mine = this.store.settings.instructions, via = browserNamed(tube.browser, this.installed.names), rule = against(mine, 'youtube') ?? (via ? against(mine, via) : null);
+      if (rule) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${rule}”. You can change that in Settings, under Instructions.`); }
+      if (!via) { this.clear(); return this.tell(`**I can’t find ${tube.browser[0]!.toUpperCase()}${tube.browser.slice(1)} on this computer.** Say it without the browser and I’ll use the one you have.`); }
+      if (!isBlockedApp(via, this.store.settings.blockedApps) && !touches(mine, [{ do: 'app', name: via }, { do: 'url', url: 'https://www.youtube.com', name: '' }]) && await this.playNamed(words, tube.clip, via)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      note += `\n\n(They want this in ${via}, not in another browser: open that app first. Then search YouTube for “${tube.clip.what}” there and click the title of ${tube.clip.any ? 'a result that really is one, not an ad' : 'the one that fits'}.)`;
+    }
     let quick = seen ? null : this.quick(words), site: Site | null = null;
     if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'window' && q.app ? against(mine, q.app) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
@@ -2097,24 +2107,31 @@ export class Pilot {
     })().catch(() => {});
   }
   /** "Put on the Avengers trailer", "the Telugu one": the video on the page that goes best with the name, or the first good one of a search. */
-  private async playNamed(words: string, clip: Clip): Promise<boolean> {
+  private async playNamed(words: string, clip: Clip, via = ''): Promise<boolean> {
     const started = Date.now(), over = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Finding it' });
     try {
-      let shot = await look(); const tube = siteInFront(shot) === 'youtube', before = Date.now() - this.sought.at < 600_000 ? this.sought.what : tube ? tubeTitle(shot.window) : '';
+      // In a browser they named, the search opens there, whatever is in front and whichever browser this computer uses otherwise.
+      let shot = await look(); const tube = !via && siteInFront(shot) === 'youtube', before = Date.now() - this.sought.at < 600_000 ? this.sought.what : tube ? tubeTitle(shot.window) : '';
       if (clip.last && !before) return false;
       // In a player of its own, a song is meant there.
-      if (/^(?:spotify|music|tv|vlc|quicktime player|netflix|podcasts|deezer|tidal)$/i.test(shot.app.trim()) || siteInFront(shot) === 'netflix') return false;
+      if (!via && (/^(?:spotify|music|tv|vlc|quicktime player|netflix|podcasts|deezer|tidal)$/i.test(shot.app.trim()) || siteInFront(shot) === 'netflix')) return false;
       const what = clip.last ? wider(clip.what, before) : clip.what, searchedIt = (w: string) => tube && w.toLowerCase().includes(what.toLowerCase());
       let it = tube ? closest(what, results('youtube', shot.elements)) : null;
-      if (over() || !it && (tube ? control(clip.what, shot.elements) : !clip.last && onScreen(what, shot.elements.filter((e) => e.role !== 'tab')))) return false;   // a tab where it was open once may be anywhere by now
+      if (over() || !via && !it && (tube ? control(clip.what, shot.elements) : !clip.last && onScreen(what, shot.elements.filter((e) => e.role !== 'tab')))) return false;   // a tab where it was open once may be anywhere by now
       if (!it) {
         const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`; this.set({ status: 'Searching YouTube' });
         // The results of this very search may only be loading still.
-        if (!searchedIt(shot.window)) { await this.openPage(url); if (await this.arrived({ url, what, note: '', say: '' }) !== 'yes') return false; }
+        if (via) {
+          this.set({ status: `Opening ${via}`.slice(0, 48) }); if (!await this.openIn(via, url)) return false; let there = false;
+          for (const until = Date.now() + 12_000; !there && Date.now() < until && !over(); there || await sleep(150)) { shot = await look(); there = siteInFront(shot) === 'youtube' && sameApp(shot.app, via) && showsSearch(shot.window, what); }
+          if (!there) return false; this.set({ status: 'Searching YouTube' });
+        } else if (!searchedIt(shot.window)) { await this.openPage(url); if (await this.arrived({ url, what, note: '', say: '' }) !== 'yes') return false; }
         this.sought = { what, at: Date.now() };
         // A clear match counts at once. When the page stays without one, half of the name is enough.
-        for (const from = Date.now(); !it && Date.now() - from < 7000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); }
+        // "A movie trailer" names none: the first that is one, once the list stands still.
+        let had = -1;
+        for (const from = Date.now(); !it && Date.now() - from < 7000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = clip.any ? (list.length && list.length === had ? anyOf(what, list) : null) : closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); had = list.length; }
       }
       if (!it || over() || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
       const title = titleOf(it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
@@ -2123,7 +2140,7 @@ export class Pilot {
       // The count of notifications in front of a title changes by itself, so only the title counts.
       for (const until = Date.now() + 4000; !there && Date.now() < until && !over(); await sleep(60)) { const now = await this.inFront(), title = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!title && title !== old; }
       if (!there) return false;
-      const ms = Date.now() - started, reply = `Playing “${title}”.`; this.skipAds();
+      const ms = Date.now() - started, reply = `Playing “${title}”${via ? ` in ${via}` : ''}.`; this.skipAds();
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);

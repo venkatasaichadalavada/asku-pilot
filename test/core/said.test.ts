@@ -28,3 +28,13 @@ test('"I\'m offline" goes to the model on this computer, and the bar says so', (
   assert.match(pilot, /if \(useLocal\(Date\.now\(\) - this\.saidOffline < 20_000, s\.provider, spare\)\) return \{ provider: 'local', model: spare! \};/);
   assert.match(pilot, /this\.set\(\{ status: 'No internet, using this computer' \}\)/);
 });
+test('a video in a named browser opens in that browser and in no other', () => {
+  const start = pilot.slice(pilot.indexOf('  private async start(words: string'), pilot.indexOf('  // Watch me once'));
+  // Read before the quick ways, which know nothing of the one-breath sentence.
+  assert.ok(start.indexOf('tubeIn(words)') > 0 && start.indexOf('tubeIn(words)') < start.indexOf('let quick = seen ? null : this.quick(words)'));
+  assert.match(start, /await this\.playNamed\(words, tube\.clip, via\)/); assert.match(start, /if \(!via\) \{ this\.clear\(\); return this\.tell\(`\*\*I can’t find/);
+  const play = pilot.slice(pilot.indexOf('  private async playNamed('), pilot.indexOf('  private async findMoment('));
+  // With a browser named, the page is opened through openIn and never through the default browser.
+  assert.match(play, /if \(via\) \{\s*this\.set\(\{ status: `Opening \$\{via\}`\.slice\(0, 48\) \}\); if \(!await this\.openIn\(via, url\)\) return false;/);
+  assert.match(play, /sameApp\(shot\.app, via\) && showsSearch\(shot\.window, what\)/);
+});
