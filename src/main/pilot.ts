@@ -5,7 +5,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
-import { emptyPage, oneMore, pageIn, piece, ready, writerPrompt } from '../core/write.ts';
+import { emptyPage, fromNotes, keepsNotes, notInNotes, notesFile, notesPrompt, notesTurn, oneMore, pageIn, pickNotes, piece, ready, writerPrompt, wroteNothing, type FromNotes, type Notes } from '../core/write.ts';
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
 import { maybeApp, instant, sameApp, settingsPage, type Quick } from '../core/instant.ts';
 import { promptAsk } from '../core/prompts.ts';
@@ -53,7 +53,7 @@ import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
 import { Study } from './study.ts';
-import { findFile } from './files.ts';
+import { findFile, listFolder, notesText } from './files.ts';
 import { alsoInSystem, osa, heardOffer, newPlanState, offerAfter, plans, type PlanHost } from './plans.ts';
 import { reminderAsk } from '../core/reminders.ts';
 import type { Watch } from '../core/watch.ts';
@@ -790,8 +790,18 @@ export class Pilot {
   }
   /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
   private async writeNow(words: string): Promise<boolean> {
-    const s = this.store.settings, inApp = pageIn(words), ask = inApp?.text ?? words, kind = piece(ask), page = this.page; if (!kind && !(page && oneMore(words, page.text))) return false;
+    const s = this.store.settings, src = fromNotes(words), page = this.page; let inApp = src ? (src.app ? { app: src.app, text: src.ask } : null) : pageIn(words);
+    const ask = src?.ask ?? inApp?.text ?? words, kind = src?.kind ?? piece(ask); if (!kind && !(page && oneMore(words, page.text))) return false;
     const started = Date.now(), see = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null);
+    // "From my notes": they are read first, while they are still where they were, and what they say is all that gets written.
+    let notes: Notes | null = null;
+    if (src) {
+      this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Reading your notes' });
+      notes = await this.readNotes(src); if (this.starting?.stopped) return true;
+      if (!notes) { this.tell(src.file || src.hint ? `**I can’t find those notes.** Nothing that is open fits “${src.hint || 'notes'}”, and no file by that name is on your Desktop, in Documents or in Downloads. Open them and ask me again.` : '**I don’t see your notes.** Open them in Notes, TextEdit, Word or another app for writing and ask me again, or tell me the name of the file.'); return true; }
+      // No app named: a new page in the app the notes are in, or the system's plain editor for a file.
+      inApp ??= { app: notes.app && /^(?:notes|textedit|pages|microsoft word|notepad|wordpad)$/i.test(notes.app) ? notes.app : isMac ? 'TextEdit' : 'Notepad', text: src.ask };
+    }
     let shot = inApp ? null : await see();
     if (inApp) {
       const mine = s.instructions; if (!kind || against(mine, inApp.app) || isBlockedApp(inApp.app, s.blockedApps)) return false;
@@ -823,27 +833,45 @@ export class Pilot {
     }
     const sheet = kind ? emptyPage(shot) : null; if (!sheet) return false;
     const who = this.pick(words), quit = new AbortController(); if (this.starting) this.starting.quit = quit;
-    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: who.provider === 'local' && !this.engine.awake(who.model) ? 'Waking up' : `Writing the ${kind}` });
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: who.provider === 'local' && s.provider !== 'local' && Date.now() - this.saidOffline < 20_000 ? 'No internet, using this computer' : who.provider === 'local' && !this.engine.awake(who.model) ? 'Waking up' : `Writing the ${kind}` });
     let text = '', over = false, put = '', used = { input: 0, output: 0, cached: 0 }; this.writing = quit; this.startedAt = started;
     try {
       const facts = [...s.memory.slice(0, 20), ...(s.words.length ? [`names spelled right: ${knownNames(s.words).slice(0, 12).join(', ')}`] : [])].join('; ').slice(0, 900);
       const provider = await this.connect(who); if (quit.signal.aborted) return true;
-      const whole = provider.complete({ system: writerPrompt(s.instructions, facts), tools: [], turns: [{ role: 'user', text: ask }], signal: quit.signal, max: 1500, onText: (t) => { text = t; } }).then((r) => { text = r.text; used = r.usage; }).finally(() => { over = true; });
+      const whole = provider.complete({ system: notes ? notesPrompt(kind!, s.instructions) : writerPrompt(s.instructions, facts), tools: [], turns: [{ role: 'user', text: notes ? notesTurn(ask, notes, who.provider === 'local' ? 6000 : 14_000) : ask }], signal: quit.signal, max: 1500, onText: (t) => { text = t; } }).then((r) => { text = r.text; used = r.usage; }).finally(() => { over = true; });
       whole.catch(() => {});
       while (!over || put.length < ready(text, true).length) {
         if (quit.signal.aborted) break;
-        const all = ready(text, over); if (all.length <= put.length || !all.startsWith(put)) { if (over) break; await sleep(25); continue; }
+        // From notes the answer may be the one word that says there was nothing to go on. It is never typed.
+        const all = notes && (wroteNothing(text) || !over && text.trim().length < 12) ? '' : ready(text, over); if (all.length <= put.length || !all.startsWith(put)) { if (over) break; await sleep(25); continue; }
         // Word makes a list of its own from a dash.
         const next = all.slice(put.length); if (!put) this.set({ status: `Writing the ${kind}` });
         const front = await this.inFront(); if (front.app !== shot.app) { quit.abort(); break; }
         await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: true, ...this.there() }); put = all;
       }
       if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
-      await whole; if (!put) return false;
+      await whole; if (!put && notes) return done(`**I left the page empty.** Your notes in ${notes.from} say nothing about that, and I don’t make things up.`, 'Read the notes', who, used.input, used.output);
+      if (!put) return false;
     } catch (e) { if (quit.signal.aborted) return true; if (!put) return false; return done(`**Only part of the ${kind} is there.** ${e instanceof Error ? e.message : ''}`.trim(), `Started the ${kind}`, who, used.input, used.output); }
     finally { this.writing = null; quit.abort(); }   // the model has nothing left to write for
     this.page = { app: shot.app, text: put };
-    return done(`**Your ${kind} is on the page.** It isn’t saved yet.`, `Wrote the ${kind}`, who, used.input, used.output);
+    const odd = notes ? notInNotes(put, notes.text, ask) : [];
+    return done(notes ? `**Your ${kind} is on the page, written from your notes in ${notes.from}.** It isn’t saved yet.${odd.length ? ` Please check ${odd.map((o) => `“${o}”`).join(', ')}: I don’t find ${odd.length > 1 ? 'them' : 'it'} in your notes.` : ''}` : `**Your ${kind} is on the page.** It isn’t saved yet.`, notes ? `Wrote the ${kind} from ${notes.from}` : `Wrote the ${kind}`, who, used.input, used.output);
+  }
+  /** The notes that are meant: a text that is open in an app for writing, front to back, or a file they named. Null when there are none. */
+  private async readNotes(src: FromNotes): Promise<Notes | null> {
+    const s = this.store.settings, off = (name: string) => isBlockedApp(name, s.blockedApps) || !!against(s.instructions, name);
+    if (!src.file) {
+      const front = await this.inFront(), desk = await this.desk(), seen = new Set<number>(), open: { app: string; window: string; text: string; pid: number }[] = [];
+      for (const w of [...(front.pid ? [{ pid: front.pid, app: front.app }] : []), ...desk.windows]) {
+        if (seen.has(w.pid) || w.pid === process.pid || !keepsNotes(w.app) || off(w.app) || open.length >= 4 || this.starting?.stopped) continue; seen.add(w.pid);
+        const r = await this.helper.call<{ app: string; window: string; text: string }>('read_text', { pid: w.pid, max: 24_000 }, 5000).catch(() => null); if (r?.text) open.push({ app: r.app || w.app, window: r.window ?? '', text: r.text, pid: w.pid });
+      }
+      const hit = pickNotes(open, src.hint); if (hit) return hit;
+      if (!src.hint) return null;
+    }
+    const files = (await Promise.all([app.getPath('desktop'), app.getPath('documents'), app.getPath('downloads')].map(listFolder))).flat(), f = notesFile(files, src.hint); if (!f) return null;
+    const text = (await notesText(f.path, isMac)).trim(); return text.length >= 20 ? { from: `“${f.name}”`, text } : null;
   }
   /** "Play the most viewed…": compares the views on the page and opens the highest. False when the page doesn't show them. */
   private async playTop(words: string, what: string): Promise<boolean> {
@@ -1815,7 +1843,7 @@ export class Pilot {
     }
     // A small model gets one thing at a time, and only what nothing here can do by itself.
     const small = !quick && !route && !shop && nth === null && top === null && this.pick(words).provider === 'local';
-    const list = (small || !quick && !route && !shop && nth === null && parts(words).some((p) => moment(p) || at(p) !== null)) && !note && !this.part && !sceneFrom(words) && !(isMac && videoAsk(words)) ? gather(parts(words), (w) => !!this.quick(w)) : [];
+    const list = (small || !quick && !route && !shop && nth === null && parts(words).some((p) => moment(p) || at(p) !== null)) && !note && !this.part && !sceneFrom(words) && !fromNotes(words) && !(isMac && videoAsk(words)) ? gather(parts(words), (w) => !!this.quick(w)) : [];
     if (list.length > 1) return this.oneByOne(words, list, aloud);
     if (!quick && !route && !shop && nth === null && top === null && await this.writeNow(words)) return;
     const video = small ? lead(words, site) : null, clip = small && !this.starting?.stopped ? clipAsk(words, site) ?? (video && !video.shorter ? { what: video.what } : null) : null;

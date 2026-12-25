@@ -1,7 +1,7 @@
 import { app, screen, shell } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readdir, stat, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { When } from '../core/automation.ts';
 import { addScript, addedSays, agenda, calendarAsk, deleteCard, deleteScript, findEvents, importantNote, moveCard, moveScript, moved, noteHtml, noteScript, noteText, parseEvents, readScript, timesOf, winCalendar, winEvents, within, type CalEvent, type CalendarAsk } from '../core/calendar.ts';
@@ -14,7 +14,7 @@ import { isBlockedApp } from '../core/safety.ts';
 import type { Settings } from '../core/state.ts';
 import type { Approval, ScreenElement, Snapshot } from '../core/types.ts';
 import { addDays, dayText, startOf } from '../core/when.ts';
-import type { Seen } from '../core/files.ts';
+import { listFolder } from './files.ts';
 import type { Helper } from './helper.ts';
 import { isMac } from './windows.ts';
 
@@ -318,11 +318,6 @@ export function heardOffer(text: string, host: PlanHost, state: PlanState): stri
 
 // ---- A file to a device
 
-async function listFolder(dir: string): Promise<Seen[]> {
-  const out: Seen[] = [];
-  for (const f of await readdir(dir, { withFileTypes: true }).catch(() => [])) { if (!f.isFile() || f.name.startsWith('.')) continue; const path = join(dir, f.name), st = await stat(path).catch(() => null); if (st) out.push({ name: f.name, path, at: Math.max(st.mtimeMs, st.birthtimeMs || 0) }); if (out.length > 3000) break; }
-  return out;
-}
 /** Turns Wi-Fi or Bluetooth on at its page in Settings, the way "turn on Bluetooth" does. */
 async function radioOn(what: 'wifi' | 'bluetooth', host: PlanHost): Promise<boolean> {
   const s = await openPage(host, pane[what], what === 'wifi' ? /wi.?fi|network/i : /bluetooth/i), sw = s ? mainSwitch(s.elements) : undefined; if (!sw) return false;

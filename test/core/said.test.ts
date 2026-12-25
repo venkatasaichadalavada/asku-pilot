@@ -44,3 +44,15 @@ test('a kind of music is played without asking where, and only read once a brows
   const play = pilot.slice(pilot.indexOf('  private async playTune('), pilot.indexOf('  private async findMoment('));
   assert.doesNotMatch(play, /wonder\(|approve\(/); assert.match(play, /osa\(playlistScript\(t\.lists\)/); assert.match(play, /isBlockedApp\('Music', s\.blockedApps\)/);
 });
+test('writing from notes reads them first, writes nothing without them, and never types the word that says there was nothing', () => {
+  const write = pilot.slice(pilot.indexOf('  private async writeNow('), pilot.indexOf('  private async readNotes('));
+  const at = (s: string) => { const i = write.indexOf(s); assert.ok(i >= 0, s); return i; };
+  // The notes are read before the app to write in is opened, and no notes ends it with an honest answer.
+  assert.ok(at('notes = await this.readNotes(src)') < at('await this.openNamed(inApp.app)')); assert.match(write, /if \(!notes\) \{ this\.tell\(/);
+  assert.match(write, /system: notes \? notesPrompt\(kind!, s\.instructions\) : writerPrompt/); assert.match(write, /notes && \(wroteNothing\(text\) \|\| !over && text\.trim\(\)\.length < 12\) \? ''/);
+  assert.match(write, /notInNotes\(put, notes\.text, ask\)/);
+  const reads = pilot.slice(pilot.indexOf('  private async readNotes('), pilot.indexOf('  private async playTop('));
+  // Only apps for writing are read, never one the person blocked, and a file only when they said which.
+  assert.match(reads, /!keepsNotes\(w\.app\) \|\| off\(w\.app\)/); assert.match(reads, /if \(!src\.hint\) return null;/); assert.match(reads, /'read_text', \{ pid: w\.pid, max: 24_000 \}/);
+  for (const helper of [read('native', 'mac', 'main.swift'), read('native', 'win', 'AskuHelper.cs')]) assert.match(helper, /case "read_text":/);
+});

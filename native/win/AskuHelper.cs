@@ -593,6 +593,7 @@ namespace AskuPilot
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
                 case "window": return Apps.WindowInfo(p);
                 case "windows": return Apps.Seen(p);
+                case "read_text": return Apps.ReadText(p);
                 case "arrange": Hands.Stay(p); Arrange.Window(p); return nothing;
                 case "close_window": Apps.Close(p.Handle("id")); return nothing;
                 case "speech_start": Speech.Begin(p.StrOr("locale", "")); return nothing;
@@ -1432,6 +1433,32 @@ namespace AskuPilot
             }
             Native.RECT a = info.rcWork;
             return Wire.Obj("windows", list, "area", new int[] { a.Left, a.Top, a.Width, a.Height });
+        }
+
+        // The longest text a person has open in a window of that app: a note, a document. Never a password box, and nothing comes to the front.
+        public static object ReadText(Params p)
+        {
+            IntPtr h = IntPtr.Zero;
+            if (p.Has("pid")) { uint want = (uint)p.Int("pid"); foreach (IntPtr w in AppWindows()) { if (RealPid(w) == want && !Native.IsIconic(w)) { h = w; break; } } }
+            else h = FrontWindow(p.Pids("excludePids"));
+            if (h == IntPtr.Zero) throw new HelperError("not_found", "That app has no window to read.");
+            int most = Math.Max(200, Math.Min(60000, p.Has("max") ? p.Int("max") : 20000));
+            string best = "";
+            try
+            {
+                Condition kinds = new AndCondition(new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)), new PropertyCondition(AutomationElement.IsPasswordProperty, false));
+                foreach (AutomationElement el in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, kinds))
+                {
+                    string text = null;
+                    try { object o; if (el.TryGetCurrentPattern(TextPattern.Pattern, out o)) text = ((TextPattern)o).DocumentRange.GetText(most); } catch (Exception) { }
+                    if (string.IsNullOrEmpty(text)) { try { text = el.GetCurrentPropertyValue(ValuePattern.ValueProperty, true) as string; } catch (Exception) { } }
+                    if (text != null && text.Length > best.Length) best = text;
+                }
+            }
+            catch (Exception) { }
+            best = best.Replace("\uFFFC", "");
+            uint pid = RealPid(h);
+            return Wire.Obj("app", NameOf(pid, h), "window", Native.TitleOf(h), "text", best.Length > most ? best.Substring(0, most) : best);
         }
 
         static bool IsCovered(IntPtr h, HashSet<uint> excluded)

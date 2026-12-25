@@ -617,6 +617,25 @@ enum Windows {
     }
 }
 
+/// The longest text a person has open in a window: a note, a document. Never a password box, and nothing comes to the front.
+enum Reading {
+    static func text(_ p: JSON) throws -> JSON {
+        let app: NSRunningApplication
+        if let pid = p["pid"] as? Int { guard let named = NSRunningApplication(processIdentifier: pid_t(pid)) else { throw Failure(code: "not_found", message: "That app is not open.") }; app = named } else { app = try Front.shared.current() }
+        let ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 1.5)
+        guard let w = ax.element(kAXFocusedWindowAttribute) ?? ax.element(kAXMainWindowAttribute) ?? ax.elements(kAXWindowsAttribute).first else { return ["app": app.localizedName ?? "", "window": "", "text": ""] }
+        let most = min(max(p["max"] as? Int ?? 20_000, 200), 60_000), deadline = Date().addingTimeInterval(1.5)
+        var queue = [w], best = "", steps = 0
+        while !queue.isEmpty, steps < 1500, Date() < deadline {
+            let e = queue.removeFirst(); steps += 1
+            if e.string(kAXSubroleAttribute) == "AXSecureTextField" { continue }
+            if e.string(kAXRoleAttribute) == "AXTextArea" { let t = Tree.text(e.value(kAXValueAttribute)); if t.count > best.count { best = t }; continue }
+            queue += e.elements(kAXChildrenAttribute)
+        }
+        return ["app": app.localizedName ?? "", "window": w.string(kAXTitleAttribute), "text": String(best.prefix(most))]
+    }
+}
+
 /// Moves the window in front: away, bigger, onto one half, or full screen.
 enum Arrange {
     private static var before: [CGWindowID: CGRect] = [:]
@@ -1376,6 +1395,7 @@ final class Server {
             return Allowed.all()
         case "window": return Windows.find(p)
         case "windows": return Windows.seen(p)
+        case "read_text": try Allowed.needControl(); return try Reading.text(p)
         case "arrange": try Allowed.needControl(); return try Arrange.window(p["how"] as? String ?? "", pid: p["pid"] as? Int)
         case "close_window":
             // Only ever used for the camera app that Asku opened, which has nothing to save.

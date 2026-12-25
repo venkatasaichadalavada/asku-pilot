@@ -1,4 +1,5 @@
-import { readdir, stat } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chooseFile, type FileWish, type Seen } from '../core/files.ts';
 
@@ -20,4 +21,20 @@ export async function findFile(wish: FileWish, dirs: { downloads: string; deskto
   const may = wish.kind === 'download' ? files : files.filter((f) => chooseFile(wish, [f]));
   await Promise.all(may.slice(0, 5000).map(async (f) => { const s = await stat(f.path).catch(() => null); f.at = s ? (wish.kind === 'download' ? s.birthtimeMs || s.mtimeMs : s.mtimeMs) : 0; }));
   return chooseFile(wish, may);
+}
+
+/** The files of one folder, by name and date. Nothing inside them is read. */
+export async function listFolder(dir: string): Promise<Seen[]> {
+  const out: Seen[] = [];
+  for (const f of await readdir(dir, { withFileTypes: true }).catch(() => [])) { if (!f.isFile() || f.name.startsWith('.')) continue; const path = join(dir, f.name), st = await stat(path).catch(() => null); if (st) out.push({ name: f.name, path, at: Math.max(st.mtimeMs, st.birthtimeMs || 0) }); if (out.length > 3000) break; }
+  return out;
+}
+/** The words of a file of notes the person named. Plain text is read as it is; on a Mac the system turns a document into text. '' when it can't be read. */
+export async function notesText(path: string, mac: boolean, most = 60_000): Promise<string> {
+  try {
+    if ((await stat(path)).size > 20 * 1024 * 1024) return '';
+    if (/\.(?:txt|text|md|markdown)$/i.test(path)) return (await readFile(path, 'utf8')).slice(0, most);
+    if (!mac) return '';
+    return await new Promise<string>((done) => execFile('/usr/bin/textutil', ['-convert', 'txt', '-stdout', path], { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 }, (e, out) => done(e ? '' : String(out).slice(0, most))));
+  } catch { return ''; }
 }
