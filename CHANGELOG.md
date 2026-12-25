@@ -26,6 +26,17 @@ version.
 - **Video quality by asking.** "Increase the video quality", "play it in 1080p", "set the quality to auto" on YouTube, at
   once and without a model.
 - **A file to your phone** (Mac). "AirDrop this to my iPhone."
+- **A mail with a file.** "Email it to my manager, Jane": he finds Jane in what you told him, your contacts (Mac) or the
+  people Gmail knows, asks when two fit or nobody does, writes a short mail in Gmail or in Mail (Mac) and attaches the document.
+  The card comes before anything is sent, and "Looks good. Send it." is a yes for it.
+- **Written from your notes.** "Open Word and write a summary of this week's sprint from my notes", "turn my notes into a to-do
+  list": he reads the notes you have open, or a file you name, and writes only what they say. Without notes he says so.
+- **A browser and a video in one sentence.** "Open Brave and play a movie trailer on YouTube" opens the browser you named.
+- **On one side.** "Keep that on one side" takes the half of the screen that is free and says which. The next window he opens
+  takes the other half.
+- **A kind of music.** "Play some relaxing music" plays where your music is, without asking where.
+- **His name alone, and a goodbye.** "Asku?" and he answers that he listens. "That's all for today, you can take a rest": a
+  short goodbye, a wave, and the microphone goes off.
 
 ### Fixed
 
