@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Agent, type Computer, type Person } from '../../src/core/agent.ts';
+import { cardAnswer } from '../../src/core/safety.ts';
+import type { Approval, Provider, Reply, ScreenElement, Snapshot } from '../../src/core/types.ts';
 
 /**
  * What is read in src/core has to be asked in the main process, or it is understood and nothing happens. These tests
@@ -55,4 +58,31 @@ test('writing from notes reads them first, writes nothing without them, and neve
   // Only apps for writing are read, never one the person blocked, and a file only when they said which.
   assert.match(reads, /!keepsNotes\(w\.app\) \|\| off\(w\.app\)/); assert.match(reads, /if \(!src\.hint\) return null;/); assert.match(reads, /'read_text', \{ pid: w\.pid, max: 24_000 \}/);
   for (const helper of [read('native', 'mac', 'main.swift'), read('native', 'win', 'AskuHelper.cs')]) assert.match(helper, /case "read_text":/);
+});
+
+// ---- Sending
+
+test('a mail with a file has one way out, and it leads past the card', () => {
+  const core = read('src', 'core', 'mailing.ts'), plan = read('src', 'main', 'plans.ts'), flow = core.slice(core.indexOf('export async function mailFile('));
+  // One press on Send in the whole file, after the card, and a no or a stop returns before it.
+  assert.equal([...core.matchAll(/compose\.send\(/g)].length, 3); assert.equal([...flow.matchAll(/await d\.press\(button\)/g)].length, 1); assert.equal([...core.matchAll(/'Pressed Send'/g)].length, 1);
+  const card = flow.indexOf('await d.approve('), no = flow.indexOf('if (!yes || d.stopped()) return end('), press = flow.indexOf('await d.press(button)');
+  assert.ok(card > 0 && card < no && no < press); assert.doesNotMatch(core, /key\('(?:cmd|ctrl)\+(?:enter|return)'/); assert.doesNotMatch(core, /\bsend m\b|\bsend theMessage\b/);
+  // In the app the card is the bar's own card. The two-second way for simple messages is never used for a mail with a file.
+  const mailing = plan.slice(plan.indexOf('async function mailing('));
+  assert.match(mailing, /approve: \(card\) => host\.approve\(card\)/); assert.doesNotMatch(mailing, /maySend/); assert.doesNotMatch(plan.slice(plan.indexOf('async function fileToMail('), plan.indexOf('async function mailing(')), /approve|press|'key'|'type'/);
+  assert.match(pilot, /approve: \(approval\) => new Promise<boolean>\(\(done\) => \{[^\n]*this\.settleApproval = \(r\) => \{ this\.settleApproval = null; done\(r\.yes\); \};[^\n]*mode: 'approve', approval \}\); \}\),/);
+});
+test('through the model too: "Looks good. Send it." sends once the card is up, and a doubt does not', async () => {
+  for (const [words, sends] of [['Looks good. Send it.', true], ['Looks good, but send it tomorrow', false], ['Hmm, I am not sure. Send it?', false], ['yes', true], ['no', false]] as const) {
+    const did: string[] = [], cards: Approval[] = [];
+    const el = (id: number, role: string, name: string): ScreenElement => ({ id, role, name, value: '', rect: [id * 10, 100, 40, 20], focused: false, enabled: true });
+    const computer = { look: async () => ({ app: 'Brave Browser', pid: 1, window: 'Compose Mail - Gmail', display: [0, 0, 1000, 500], elements: [el(1, 'button', 'Send'), el(2, 'textarea', 'Message Body')] }) as Snapshot, at: async () => ({ role: 'button', name: '', secure: false }), point: async () => {}, click: async (c: { element?: number }) => { did.push(`click ${c.element}`); }, drag: async () => {}, scroll: async () => {}, type: async () => {}, key: async () => {}, openApp: async (n: string) => n, openUrl: async () => {} } as Computer;
+    // The person answers the card with these words, the way the main process reads them.
+    const person: Person = { status: () => {}, saying: () => {}, approve: async (a) => { cards.push(a); did.push('card'); return { yes: cardAnswer(words, a) === true, words }; }, ask: async () => '', draw: () => {}, remember: () => {}, keepGoing: async () => false };
+    const replies: Partial<Reply>[] = [{ calls: [{ id: 'c', name: 'act', args: { say: 'Sending', steps: [{ do: 'click', id: 1 }] } }] }];
+    const model: Provider = { complete: async () => ({ text: '', calls: [], usage: { input: 1, output: 1, cached: 0 }, ...(replies.shift() ?? { text: 'Done.' }) }) };
+    await new Agent(computer, person).run('email it to Jane', model, 'gpt-6.1-terra', 'system', { askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [], pauseAfter: 50 });
+    assert.equal(cards.length, 1, words); assert.equal(cards[0]!.guard, 'send'); assert.deepEqual(did, sends ? ['card', 'click 1'] : ['card'], words);
+  }
 });

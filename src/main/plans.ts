@@ -1,7 +1,7 @@
 import { app, screen, shell } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { When } from '../core/automation.ts';
 import { addScript, addedSays, agenda, calendarAsk, deleteCard, deleteScript, findEvents, importantNote, moveCard, moveScript, moved, noteHtml, noteScript, noteText, parseEvents, readScript, timesOf, winCalendar, winEvents, within, type CalEvent, type CalendarAsk } from '../core/calendar.ts';
@@ -10,6 +10,8 @@ import { arrangeName, didSay, displayAsk, displayPane, displaySwitch, displayTil
 import { ics, remindersScript, scriptProblem, scriptSays, systemReminder, todoBox, todoHas, todoLine, wentSays, type Went } from '../core/reminders.ts';
 import { airdropOpen, airdropPane, airdropScript, airdropTargets, bluetoothIsOn, chooseShared, finderSelectionScript, frontDocumentScript, pathOf, pickTarget, receiveBox, receiveChoice, receiveIs, receiveSays, sendState, sentSays, shareAsk, shareCard, wifiIsOn, wifiPort, winNearbySays, winPhoneSays, type ShareAsk, type Target } from '../core/sharing.ts';
 import { computerSays, findCommand, findShortcut, firstRunCard, homeAsk, homeNote, parseShortcuts, rememberOffer, remembers, shortcutSays, webSays, addressProblem, type HomeAsk, type HomeCommand } from '../core/smarthome.ts';
+import { aboutOf, contactsScript, copyName, mailAsk, mailFile, mailPlace, parseContacts, peopleTold, rtfOf, type MailAsk, type MailDesk } from '../core/mailing.ts';
+import { against } from '../core/orders.ts';
 import { isBlockedApp } from '../core/safety.ts';
 import type { Settings } from '../core/state.ts';
 import type { Approval, ScreenElement, Snapshot } from '../core/types.ts';
@@ -33,6 +35,8 @@ export interface PlanHost {
   /** A question with a few answers to choose from. */ wonder(question: string, choices: string[]): Promise<string>;
   /** As if the person had said it. */ submit(words: string): void;
   lastTask(): { task: string; hints: string[] };
+  /** The text he last wrote onto a page, with the app it is in and the request it came from. */ written(): { app: string; text: string; ask: string; at: number } | null;
+  /** The person's own name, when they told him. */ me(): string;
 }
 /** What stays between two requests. */
 export interface PlanState { /** A home request that went to the model, to offer keeping it. */ offer: { words: string; at: number } | null; shortcuts: { names: string[]; at: number } | null; sheet: ChildProcess | null }
@@ -60,6 +64,7 @@ export function plans(words: string, host: PlanHost, state: PlanState): (() => P
   const saved = findCommand(host.settings().homeCommands, words); if (saved) return () => home(words, null, saved, host, state);
   const cal = calendarAsk(words, new Date()); if (cal) return () => calendar(words, cal, host);
   const show = displayAsk(words); if (show) return () => displays(words, show, host);
+  const mail = mailAsk(words); if (mail) return () => mailing(words, mail, host);
   const give = shareAsk(words); if (give) return () => share(words, give, host, state);
   const house = homeAsk(words); if (house === 'computer') return async () => { host.end(words, computerSays, [], true, Date.now()); return true; };
   return house ? () => home(words, house, null, host, state) : null;
@@ -383,4 +388,56 @@ async function share(words: string, a: ShareAsk, host: PlanHost, state: PlanStat
     for (const stop = Date.now() + 25_000; Date.now() < stop && !host.stopped() && !['sent', 'declined', 'failed'].includes(state2); await sleep(500)) state2 = sendState((await look().catch(() => ({ elements: [] as ScreenElement[] }))).elements, target.name, file);
     return end(`${sentSays(state2, file, target.name)}${turned.length ? ` I turned ${turned.join(' and ')} on first.` : ''}`, state2 !== 'failed' && state2 !== 'declined');
   } catch { return false; }
+}
+
+// ---- A mail with a file (src/core/mailing.ts)
+
+/** Which file is meant, as a path, or the words that say why there is none. */
+async function fileToMail(a: MailAsk, host: PlanHost, front: Snapshot | null): Promise<{ path: string; name: string; copy?: boolean } | string> {
+  const dirs = { desktop: app.getPath('desktop'), downloads: app.getPath('downloads'), documents: app.getPath('documents') }, there = async (p: string) => !!p && !!(await stat(p).catch(() => null))?.isFile();
+  if (!('it' in a.file)) {
+    const files = (await Promise.all([dirs.desktop, dirs.downloads, dirs.documents].map(listFolder))).flat(), hit = chooseShared({ this: false, named: a.file.named, ends: [], newest: false }, files);
+    if (!hit) return `**I don’t see a file called “${a.file.named}” on your Desktop, in Downloads or in Documents.** Open it or say its name as it is, and ask me again. Nothing was written.`;
+    if ('one' in hit) return { path: hit.one.path, name: basename(hit.one.path) };
+    const said = (await host.wonder('Which file?', hit.many.map((f) => f.name))).toLowerCase(), one = hit.many.find((f) => f.name.toLowerCase() === said) ?? hit.many.find((f) => said && f.name.toLowerCase().includes(said));
+    return one ? { path: one.path, name: basename(one.path) } : '**I didn’t write the mail.** I don’t know which file you mean.';
+  }
+  const w = host.written(), fresh = w && Date.now() - w.at < 45 * 60_000 ? w : null;
+  if (isMac) {
+    // The document itself, when it has been saved: the app that holds it knows where.
+    const { apps } = await host.helper.call<{ apps: { name: string; pid?: number; front: boolean }[] }>('apps').catch(() => ({ apps: [] })), holder = fresh ? apps.find((x) => x.name.trim().toLowerCase() === fresh.app.trim().toLowerCase())?.pid : front?.pid;
+    if (front && /^finder$/i.test(front.app) && !fresh) { const r = await osa(finderSelectionScript), p = r.ok ? r.out.split(/\r?\n/).map((x) => x.trim().replace(/\/$/, '')).filter(Boolean) : []; if (p.length === 1 && await there(p[0]!)) return { path: p[0]!, name: basename(p[0]!) }; }
+    else if (holder) { const r = await osa(frontDocumentScript, [String(holder)]), p = r.ok ? pathOf(r.out) : ''; if (await there(p)) return { path: p, name: basename(p) }; }
+  }
+  // Never saved, but he wrote it himself and knows every word: a copy of the text, and the mail says that it is one.
+  if (fresh?.text.trim()) {
+    const dir = join(dirs.documents, 'Asku Pilot'), about = aboutOf(fresh.ask); await mkdir(dir, { recursive: true });
+    if (isMac) { const plain = join(app.getPath('temp'), `asku-${randomUUID()}.txt`), out = join(dir, copyName(about, new Date(), 'docx')); await writeFile(plain, fresh.text, 'utf8'); const r = await run('/usr/bin/textutil', ['-convert', 'docx', '-output', out, plain], 15_000); if (r.ok && await there(out)) return { path: out, name: basename(out), copy: true }; }
+    const out = join(dir, copyName(about, new Date(), 'rtf')); await writeFile(out, rtfOf(fresh.text), 'latin1'); return { path: out, name: basename(out), copy: true };
+  }
+  return '**I can’t tell which file you mean.** Save the document first, or say the file’s name, and ask me again. Nothing was written.';
+}
+async function mailing(words: string, a: MailAsk, host: PlanHost): Promise<Result> {
+  const started = Date.now(), s = host.settings(), mine = s.instructions, told = [mine, ...s.memory], h = host.helper, end = (reply: string, did: string[] = [], ok = true): true => { host.end(words, reply, did, ok, started); return true; };
+  const front = await h.call<Snapshot>('snapshot', { image: false, elements: false, excludePids: [process.pid] }).catch(() => null);
+  const where = mailPlace(told.join(' '), isMac, { app: front?.app ?? '', window: front?.window ?? '' }, app.getApplicationNameForProtocol('mailto:') || '');
+  // Another mail app, or a way of their own with mail: a model follows that, and still asks before it sends.
+  if (!where || /\b(?:e-?mails?|mails?|attach\w*)\b/i.test(mine) && /\b(?:never|don't|do not|always|only|must|cc|bcc|sign(?:ature)?)\b/i.test(mine)) return false;
+  const name = where === 'mail' ? 'Mail' : 'Gmail', no = barred(host, name) ?? (against(mine, name) ? name : undefined); if (no) return end(barred(host, name) ? barredSays(no) : `**I left that alone.** Your instructions say “${against(mine, name)}”.`, [], false);
+  host.status('Finding the file');
+  try {
+    const file = await fileToMail(a, host, front); if (host.stopped()) return true; if (typeof file === 'string') return end(file, [], false);
+    const known = peopleTold(told), first = (a.name || known.roles[a.role] || '').split(' ')[0] ?? '';
+    // Their contacts, on a Mac, by the first name only. A no from the system is no reason to stop: Gmail knows people too.
+    const book = isMac && first && !first.includes('@') && !barred(host, 'Contacts') ? parseContacts((await osa(contactsScript, [first], 14_000)).out) : [];
+    const look = looker(h), press = presser(h), desk: MailDesk = {
+      mac: isMac, look: () => look().catch(() => null), press: async (e) => { await press(e); }, open: async (url) => { await h.call('open_url', { url }); },
+      type: async (text, pid, element) => { await h.call('type', { text, pid, own: process.pid, ...(element ? { element } : {}) }); }, key: async (keys, pid) => { await h.call('key', { keys, pid, own: process.pid }); },
+      script: async (script, args) => { const r = await osa(script, args, 40_000); return { ok: r.ok, out: r.out }; }, sleep: async (ms) => { await sleep(ms); }, now: () => Date.now(), status: (t) => host.status(t), stopped: () => host.stopped(),
+      // Always the card. A mail with a file never goes by itself, whatever is set for simple messages.
+      approve: (card) => host.approve(card), wonder: (q, choices) => host.wonder(q, choices),
+    };
+    const r = await mailFile({ ask: a, file, where, people: [...known.people, ...book], roles: known.roles, about: host.written() && 'it' in a.file ? aboutOf(host.written()!.ask) : '', me: host.me() }, desk);
+    return host.stopped() && !r.sent ? true : end(r.reply, r.did, r.ok);
+  } catch (e) { return end(`**That didn’t work, and nothing was sent.** ${e instanceof Error ? e.message : ''}`.trim(), [], false); }
 }

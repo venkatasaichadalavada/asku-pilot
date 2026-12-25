@@ -97,7 +97,7 @@ export class Pilot {
   /** While he asks for a detail, the answer is for a form and nothing else learns from it. */
   private asksDetail = false;
   /** The last text he put on a page of its own. */
-  private page: { app: string; text: string } | null = null;
+  private page: { app: string; text: string; ask: string; at: number } | null = null;
   /** Set while he looks through a video or a shop, and whether the person took the mouse or the keys. `left` is what they should know when it ends early. */
   private looking: { since: number; hands: boolean; quit: AbortController; left?: string } | null = null;
   /** What the last look through a video found, for "the next one". */
@@ -312,6 +312,7 @@ export class Pilot {
       end: (words, reply, did, ok, started) => { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: ok ? 'done' : 'failed', reply, steps: did.map((text) => ({ text, ms: 0 })), ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); this.tell(reply); },
       approve: (approval) => new Promise<boolean>((done) => { const signal = quit(); if (!this.bar.isVisible()) this.bar.showInactive(); this.settleApproval = (r) => { this.settleApproval = null; done(r.yes); }; signal.addEventListener('abort', () => { this.settleApproval = null; done(false); }, { once: true }); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'approve', approval }); }),
       maySend: (text, where) => this.soon({ text, where }, quit()), wonder: (question, choices) => this.wonder(question, choices), submit: (words) => this.submit(words), lastTask: () => this.lastTask(),
+      written: () => this.page, me: () => this.ownName(),
     };
   }
   /** Pages and tasks he goes back to until something is so (watcher.ts). */
@@ -854,7 +855,7 @@ export class Pilot {
       if (!put) return false;
     } catch (e) { if (quit.signal.aborted) return true; if (!put) return false; return done(`**Only part of the ${kind} is there.** ${e instanceof Error ? e.message : ''}`.trim(), `Started the ${kind}`, who, used.input, used.output); }
     finally { this.writing = null; quit.abort(); }   // the model has nothing left to write for
-    this.page = { app: shot.app, text: put };
+    this.page = { app: shot.app, text: put, ask, at: Date.now() };
     const odd = notes ? notInNotes(put, notes.text, ask) : [];
     return done(notes ? `**Your ${kind} is on the page, written from your notes in ${notes.from}.** It isn’t saved yet.${odd.length ? ` Please check ${odd.map((o) => `“${o}”`).join(', ')}: I don’t find ${odd.length > 1 ? 'them' : 'it'} in your notes.` : ''}` : `**Your ${kind} is on the page.** It isn’t saved yet.`, notes ? `Wrote the ${kind} from ${notes.from}` : `Wrote the ${kind}`, who, used.input, used.output);
   }
