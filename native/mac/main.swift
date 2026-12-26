@@ -258,6 +258,8 @@ final class Front {
         }
         throw Failure(code: "not_found", message: "No app is open.")
     }
+    /// Asku himself is the active app.
+    func behindOurs() -> Bool { lock.lock(); defer { lock.unlock() }; guard let app = NSWorkspace.shared.frontmostApplication else { return false }; return excluded.contains(app.processIdentifier) }
     func wake(_ app: NSRunningApplication, _ ax: AXUIElement) {
         let pid = app.processIdentifier
         guard woken[pid] == nil else { return }
@@ -390,6 +392,26 @@ final class Eyes {
         }
         out["ms"] = ms
         return out
+    }
+
+    /// A small window or a sheet of this one app that waits for an answer, with its words and buttons. The system's own
+    /// pop-ups, such as the ones that ask for a permission, belong to other programs and are never looked at here.
+    func prompt(_ p: JSON) throws -> JSON {
+        try Allowed.needControl()
+        let name = (p["name"] as? String ?? "").lowercased(), all = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        guard !name.isEmpty, let app = all.first(where: { ($0.localizedName ?? "").lowercased() == name }) ?? all.first(where: { ($0.localizedName ?? "").lowercased().contains(name) }) else { return [:] }
+        let ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 0.6)
+        for w in [ax.element(kAXFocusedWindowAttribute)].compactMap({ $0 }) + ax.elements(kAXWindowsAttribute) {
+            let sheet = w.elements(kAXChildrenAttribute).first { $0.string(kAXRoleAttribute) == "AXSheet" }
+            let modal = ["AXDialog", "AXSystemDialog"].contains(w.string(kAXSubroleAttribute)) || (w.value(kAXModalAttribute) as? NSNumber)?.boolValue == true
+            guard let root = sheet ?? (modal ? w : nil), let o = point(root.value(kAXPositionAttribute)), let s = size(root.value(kAXSizeAttribute)) else { continue }
+            let found = Tree.collect([root], within: display(holding: CGRect(origin: o, size: s)), limit: 60, deadline: Date().addingTimeInterval(0.7))
+            return ["app": app.localizedName ?? "", "pid": Int(app.processIdentifier), "window": root.string(kAXTitleAttribute).isEmpty ? w.string(kAXTitleAttribute) : root.string(kAXTitleAttribute), "elements": found.map { i -> JSON in
+                let id = nextID; nextID += 1; items[id] = i
+                return ["id": id, "role": i.role, "name": i.name, "value": i.value, "rect": rect(i.rect), "focused": i.focused, "enabled": i.enabled]
+            }]
+        }
+        return [:]
     }
 
     /// Asku's own windows, password managers and the apps the person blocked never get into a picture.
@@ -583,6 +605,12 @@ func display(holding r: CGRect) -> CGRect {
 
 enum Windows {
     static func list() -> [JSON] { CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [JSON] ?? [] }
+    /// One window, also when it is minimized: the lists of windows leave it out then, even when asked for it by its number.
+    private static func one(_ id: Int) -> JSON? {
+        var v = UnsafeRawPointer(bitPattern: UInt(id)); guard let ids = CFArrayCreate(nil, &v, 1, nil) else { return nil }
+        return (CGWindowListCreateDescriptionFromArray(ids) as? [JSON])?.first
+    }
+    static func owner(_ id: Int) -> pid_t? { one(id)?[kCGWindowOwnerPID as String] as? pid_t }
     private static func frame(_ w: JSON) -> CGRect? { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
 
     /// The camera app's window, or one that was found before. Windows come front to back, so what is above it is known too.
@@ -597,7 +625,7 @@ enum Windows {
             if !own.contains(pid) { above.append(r) }
         }
         // Minimized or on another desktop: it is still there, only not to be seen.
-        if let id = p["id"] as? Int, let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id)) as? [JSON])?.first, let r = frame(w) { return ["id": id, "rect": rect(r), "covered": true] }
+        if let id = p["id"] as? Int, id > 0, let w = one(id), let r = frame(w) { return ["id": id, "rect": rect(r), "covered": true] }
         return [:]
     }
 
@@ -673,6 +701,7 @@ enum Arrange {
         case "top": to = CGRect(x: own.minX, y: own.minY, width: own.width, height: own.height / 2)
         case "bottom": to = CGRect(x: own.minX, y: own.midY, width: own.width, height: own.height / 2)
         case "center": to = CGRect(x: own.midX - now.width / 2, y: own.midY - now.height / 2, width: now.width, height: now.height)
+        case "smaller": let wide = max(420, now.width * 0.75), high = max(300, now.height * 0.75); to = CGRect(x: now.midX - wide / 2, y: now.midY - high / 2, width: wide, height: high)
         case "restore": to = before[id] ?? own.insetBy(dx: own.width * 0.14, dy: own.height * 0.1)
         default: throw Failure(code: "bad_request", message: "Unknown place for a window.")
         }
@@ -862,6 +891,10 @@ final class Hands {
 
     /// Text and keys belong to the app they were meant for. When another one is in front by now, nothing is pressed.
     private func stay(_ pid: Any?) throws {
+        // While Asku's own card is the active app, keys would end there and nowhere else. The app behind it gets them.
+        if Front.shared.behindOurs(), let app = try? Front.shared.current(), pid == nil || pid as? Int == Int(app.processIdentifier) {
+            bring(app); if !hasKeys(app) { throw Failure(code: "failed", message: "\(app.localizedName ?? "The app") did not come to the front, so nothing was typed.") }
+        }
         guard let pid = pid as? Int else { return }
         if Int(try Front.shared.current().processIdentifier) != pid { throw Failure(code: "moved", message: "Another window came to the front, so nothing more was typed.") }
     }
@@ -982,6 +1015,25 @@ final class Hands {
         return ["app": opened?.localizedName ?? url.deletingPathExtension().lastPathComponent]
     }
     static let browsers: Set<String> = ["com.apple.Safari", "com.google.Chrome", "com.brave.Browser", "org.mozilla.firefox", "com.microsoft.edgemac", "company.thebrowser.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "org.chromium.Chromium", "com.duckduckgo.macos.browser"]
+    /// What the usual browser shows in its own front window while another app is in front. Empty when it isn't open. Nothing moves.
+    func page() -> JSON {
+        guard let web = URL(string: "https://example.com"), let place = NSWorkspace.shared.urlForApplication(toOpen: web)?.standardizedFileURL,
+              let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == place }), !app.isHidden else { return [:] }
+        let ax = AXUIElementCreateApplication(app.processIdentifier); AXUIElementSetMessagingTimeout(ax, 0.4)
+        // A browser behind other windows dozes, and its first answer is often late or empty.
+        for wait in [0, 0.05, 0.1, 0.2, 0.3] {
+            if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+            guard let window = ax.element(kAXFocusedWindowAttribute) ?? ax.element(kAXMainWindowAttribute) else {
+                // Full screen or on another desktop it names no window at all. With only one that has a title, that is the one.
+                let named = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [JSON] ?? []).filter { $0[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier && $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { $0[kCGWindowName as String] as? String }.filter { !$0.isEmpty }
+                if named.count == 1 { return ["pid": Int(app.processIdentifier), "app": app.localizedName ?? "", "window": named[0]] }
+                continue
+            }
+            AXUIElementSetMessagingTimeout(window, 0.4)
+            let title = window.string(kAXTitleAttribute); if !title.isEmpty { return ["pid": Int(app.processIdentifier), "app": app.localizedName ?? "", "window": title] }
+        }
+        return [:]
+    }
     func open(url text: String) throws {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { throw Failure(code: "bad_request", message: "Only web and mail links can be opened.") }
         // The app that opens it, and what its window showed before: a new title there means that the page is on its way.
@@ -1001,9 +1053,21 @@ final class Hands {
     }
     func focus(_ pid: pid_t) throws {
         guard let app = NSRunningApplication(processIdentifier: pid) else { throw Failure(code: "not_found", message: "That app is closed.") }
+        bring(app)
+    }
+    /// The app that really has the keyboard. `Front` looks past Asku's own windows, and keys do not.
+    private func hasKeys(_ app: NSRunningApplication) -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier }
+    private func bring(_ app: NSRunningApplication) {
         app.activate(options: [])
         let end = Date().addingTimeInterval(0.5)
-        while Date() < end, !app.isActive { usleep(15_000) }
+        while Date() < end, !hasKeys(app) { usleep(15_000) }
+        // macOS may keep the active app where it is when another one only asks. Opening an app that runs brings it forward.
+        if !hasKeys(app), let url = app.bundleURL {
+            let how = NSWorkspace.OpenConfiguration(); how.activates = true; how.createsNewApplicationInstance = false
+            let done = DispatchSemaphore(value: 0); NSWorkspace.shared.openApplication(at: url, configuration: how) { _, _ in done.signal() }
+            _ = done.wait(timeout: .now() + 1.5); let until = Date().addingTimeInterval(0.6)
+            while Date() < until, !hasKeys(app) { usleep(15_000) }
+        }
     }
     func apps() -> [JSON] {
         let front = (try? Front.shared.current().processIdentifier) ?? 0
@@ -1227,6 +1291,8 @@ final class Teach: @unchecked Sendable {
 // MARK: - Listening
 
 final class Ears {
+    private let playing = Playing()
+    let second = Second()
     private var engine: AVAudioEngine?, request: SFSpeechAudioBufferRecognitionRequest?, task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?, turn = 0, quiet: Timer?, lastLevel = Date.distantPast, lastWords = Date.distantPast
     /// `earlier` is what was said before a pause: after one, the recognizer often starts its text again from nothing.
@@ -1255,6 +1321,7 @@ final class Ears {
         Mic.pass(buffer)   // claps and notes hear the same microphone: Sounds.swift, Notes.swift
         lock.lock()
         request?.append(buffer)
+        second.add(buffer)
         recent.append(buffer)
         var kept = recent.reduce(0) { $0 + Double($1.frameLength) / $1.format.sampleRate }
         while kept > 0.7, let first = recent.first { kept -= Double(first.frameLength) / first.format.sampleRate; recent.removeFirst() }
@@ -1291,8 +1358,8 @@ final class Ears {
         let before = words.lowercased().split(separator: " "), now = t.lowercased().split(separator: " ")
         let paused = Date().timeIntervalSince(lastWords) > 0.9
         if Ears.anew(before.map(String.init), now.map(String.init), paused: paused) { earlier = said }
-        words = t; lastWords = Date()
-        Out.event("speech", ["text": said, "final": false])
+        words = t; lastWords = Date(); second.began()
+        Out.event("speech", ["text": said, "final": false, "playing": playing.now()])
         quiet?.invalidate()
         // The app decides sooner from the words themselves (speech_next). This is only the longest anyone waits.
         quiet = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.next(tell: true) }
@@ -1306,6 +1373,8 @@ final class Ears {
         turn += 1; let mine = turn
         if rest == 0 { listen(r) } else { DispatchQueue.main.asyncAfter(deadline: .now() + rest) { [weak self] in if let self, self.turn == mine, self.listening { self.listen(r) } } }
     }
+    /// What was said so far, read once more by Whisper.
+    func check(_ done: @escaping (JSON?) -> Void) { second.check(language: String(language.prefix(2)), hints: hints, done) }
     /// Names that are on the screen now. While nobody is speaking, listening goes on with them at once.
     func expect(_ list: [String]) {
         let new = Array(list.prefix(100)); guard new != hints else { return }; hints = new
@@ -1315,14 +1384,14 @@ final class Ears {
     /// The sentence is over: the next one starts clean.
     func next(tell: Bool) {
         quiet?.invalidate(); quiet = nil
-        if tell, !said.isEmpty { Out.event("speech", ["text": said, "final": true]) }
-        earlier = ""; words = ""
+        if tell, !said.isEmpty { Out.event("speech", ["text": said, "final": true, "playing": playing.now()]) }
+        earlier = ""; words = ""; second.clear()
         lock.lock(); recent.removeAll(); lock.unlock()
         request?.endAudio(); task?.cancel()
         if listening, let r = recognizer { listen(r) }
     }
     func stop() {
-        quiet?.invalidate(); quiet = nil; turn += 1; file = nil; earlier = ""; words = ""
+        quiet?.invalidate(); quiet = nil; turn += 1; file = nil; earlier = ""; words = ""; second.clear()
         engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil
         lock.lock(); request?.endAudio(); request = nil; recent.removeAll(); lock.unlock()
         task?.cancel(); task = nil
@@ -1368,13 +1437,16 @@ final class Server {
         let p = r["params"] as? JSON ?? [:]
         switch method {
         case "ping": Out.line(["id": id, "result": ["version": helperVersion, "platform": "mac"]])
-        case "speech_start": DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], file: p["file"] as? String) }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_start": if let folder = p["ears"] as? String { ears.second.open(folder) }; DispatchQueue.main.async { self.ears.start(p["locale"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], file: p["file"] as? String) }; Out.line(["id": id, "result": [:] as JSON])
         case "speech_next": DispatchQueue.main.async { self.ears.next(tell: false) }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_check": DispatchQueue.main.async { self.ears.check { r in
+            if let r { Out.line(["id": id, "result": ["text": r["text"] ?? "", "silence": r["silence"] ?? 1, "ms": r["ms"] ?? 0] as JSON]) } else { Out.line(["id": id, "error": ["code": "failed", "message": "Not read a second time."]]) }
+        } }
         case "speech_hints": let list = p["hints"] as? [String] ?? []; DispatchQueue.main.async { self.ears.expect(list) }; Out.line(["id": id, "result": [:] as JSON])
         // Set back here, in the order the lines come in: a stop while the run still waits its turn has to count.
         case "film": Film.stopped = false; Film.taken = false; work.async { self.answer(id, method, p) }
         case "film_stop": Film.stopped = true; Out.line(["id": id, "result": [:] as JSON])
-        case "speech_stop": DispatchQueue.main.async { self.ears.stop() }; Out.line(["id": id, "result": [:] as JSON])
+        case "speech_stop": DispatchQueue.main.async { self.ears.stop(); self.ears.second.close() }; Out.line(["id": id, "result": [:] as JSON])
         // Notes start and stop beside whatever task is running, never behind it.
         case "notes_start": DispatchQueue.global(qos: .userInitiated).async { self.reply(id) { try Notes.shared.start(language: p["language"] as? String ?? "en-US", hints: p["hints"] as? [String] ?? [], own: p["own"] as? Int ?? 0, pid: p["pid"] as? Int ?? 0) } }
         case "notes_stop": DispatchQueue.global(qos: .userInitiated).async { self.reply(id) { Notes.shared.stop() } }
@@ -1398,8 +1470,8 @@ final class Server {
         case "read_text": try Allowed.needControl(); return try Reading.text(p)
         case "arrange": try Allowed.needControl(); return try Arrange.window(p["how"] as? String ?? "", pid: p["pid"] as? Int)
         case "close_window":
-            // Only ever used for the camera app that Asku opened, which has nothing to save.
-            if let id = p["id"] as? Int, let pid = Windows.list().first(where: { $0[kCGWindowNumber as String] as? Int == id })?[kCGWindowOwnerPID as String] as? pid_t { NSRunningApplication(processIdentifier: pid)?.terminate() }
+            // Only ever used for the camera app that Asku opened, which has nothing to save. It may be minimized.
+            if let id = p["id"] as? Int, let pid = Windows.owner(id) { NSRunningApplication(processIdentifier: pid)?.terminate() }
             return [:]
         case "wake": if AXIsProcessTrusted(), let app = try? Front.shared.current() { Front.shared.wake(app, AXUIElementCreateApplication(app.processIdentifier)) }; return [:]
         case "shortcut": return ["on": Shortcut.shared.set(p["keys"] as? String ?? "", quit: p["quit"] as? String ?? "")]
@@ -1410,6 +1482,7 @@ final class Server {
             Teach.shared.set(on, own: p["own"] as? Int ?? 0, blocked: p["blocked"] as? [String] ?? [])
             return ["on": on]
         case "snapshot": return try eyes.snapshot(p)
+        case "prompt": return try eyes.prompt(p)
         case "element_at": try Allowed.needControl(); return eyes.at(p["x"] as? Double ?? 0, p["y"] as? Double ?? 0)
         case "click": return try hands.click(p)
         case "drag": try hands.drag(p); return [:]
@@ -1421,6 +1494,7 @@ final class Server {
         case "open_app": return try hands.open(app: p["name"] as? String ?? "")
         case "open_url": try hands.open(url: p["url"] as? String ?? ""); return [:]
         case "apps": return ["apps": hands.apps()]
+        case "browser_page": return hands.page()
         case "video": return try VideoMaker.make(p)
         case "video_about": return try VideoMaker.about(p["file"] as? String ?? "")
         case "messages": return ["rows": try hands.messages()]

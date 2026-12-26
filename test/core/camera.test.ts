@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { instant } from '../../src/core/instant.ts';
+import { aboutWindow } from '../../src/core/windows.ts';
 import { People, cameraWords, mostSeen, once, shapeOf, winner } from '../../src/core/camera.ts';
 
 const on = { open: true, playing: false }, off = { open: false, playing: false };
@@ -38,4 +40,28 @@ test('where on the face a name sits', () => {
   assert.deepEqual(cameraWords('keep my name Maya on my nose', on), [{ do: 'names', names: ['Maya'] }, { do: 'place', at: 'nose' }]);
   assert.deepEqual(cameraWords('put it above my head', on), [{ do: 'place', at: 'head' }]); assert.deepEqual(cameraWords('move the names to the chin', on), [{ do: 'place', at: 'chin' }]);
   assert.deepEqual(cameraWords('Keep my name as Maya', on), [{ do: 'names', names: ['Maya'] }]); assert.equal(cameraWords('keep my name on top of my nose', { open: false, playing: false }), null);
+});
+
+test('"no, can you open the camera" after a misunderstanding opens the camera', () => {
+  for (const t of ['No can you open the camera', 'No, open the camera', 'no please open the camera']) assert.equal(cameraWords(t, off)?.[0]?.do, 'open', t);
+  assert.equal(cameraWords('no camera', off), null);
+});
+
+test('the camera window can be put away, brought back and closed by saying so', () => {
+  const apps = ['Photo Booth', 'Safari', 'Claude'], does = (t: string, mac = true, list = apps) => instant(t, { apps: list, mac, site: null } as Parameters<typeof instant>[1]);
+  for (const t of ['minimize the camera app', 'Can you minimise the camera?', 'minimise camera', 'put away the camera', 'minimize my webcam', 'minimize the camera window']) {
+    assert.equal(cameraWords(t, on), null, t); const [w] = does(t) ?? []; assert.ok(w?.do === 'window' && w.how === 'minimize' && w.app === 'Photo Booth', t);
+    assert.ok(aboutWindow(t, does(t)), t);
+  }
+  const left = does('put the camera on the left'); assert.equal(cameraWords('put the camera on the left', on), null); assert.ok(left?.[0]?.do === 'window' && left[0].how === 'left' && left[0].app === 'Photo Booth');
+  // Windows has an app with that very name. Without Photo Booth nothing is guessed.
+  const win = does('minimize the camera', false, ['Camera']); assert.ok(win?.[0]?.do === 'window' && win[0].app === 'Camera'); assert.equal(does('minimize the camera', true, ['Safari']), null);
+  for (const t of ['close the camera app', 'quit the camera', 'close the camera']) assert.deepEqual(cameraWords(t, on), [{ do: 'close' }], t);
+  for (const t of ['bring back the camera', 'bring the camera back', 'open the camera app', 'restore the camera']) assert.deepEqual(cameraWords(t, on), [{ do: 'open' }], t);
+  assert.equal(cameraWords('open the camera settings', on), null);
+});
+test('in front of the camera, talk among people still moves no window', () => {
+  const heard = (t: string) => aboutWindow(t, instant(t, { apps: ['Photo Booth'], mac: true, site: null } as Parameters<typeof instant>[1]));
+  for (const t of ['minimize it', 'minimise this', 'make the camera full screen', 'exit full screen']) assert.ok(heard(t), t);
+  for (const t of ['make it bigger', 'put it on the left', 'put it in the middle', 'come a little closer', 'look at the camera', 'full']) assert.ok(!heard(t), t);
 });

@@ -115,3 +115,77 @@ test('an address is only typed into the app that was looked at', async () => {
   const keys = w.log.filter((x) => /^(?:key|type)$/.test(x.m)); assert.ok(keys.length >= 4 && keys.every((k) => k.p.pid === 7)); assert.equal(w.inner.place, 0);
 });
 test('Stop ends a shop search in the middle', async () => { const w = world(); setTimeout(() => w.pilot.stop(), 900); await w.run('find the cheapest wireless mouse on Amazon'); assert.equal(w.calls('click'), 0); assert.equal(w.pilot.busy, false); });
+
+/** What he starts with while a film plays, for words that arrive one after the other. */
+const over = async (lines: string[], o: { gap?: number; after?: (w: ReturnType<typeof world>) => void } = {}) => {
+  const w = world(), got: string[] = []; w.pilot.state.listening = true; w.inner.request = (t: string) => { got.push(t); }; o.after?.(w);
+  for (const text of lines) { w.helper.emit('speech', { text, final: false, playing: true }); const t = w.now; await w.until(() => w.now - t >= (o.gap ?? 250)); }
+  const t = w.now; await w.until(() => w.now - t >= 9000); return { got, w };
+};
+test('what a film says is never an order', async () => {
+  for (const t of ['open Safari', 'pause the video', 'yes', 'go to amazon.com', 'send it', 'and then I said close the window']) assert.deepEqual((await over([t])).got, [], t);
+  // The same words count again once nothing plays.
+  const w = world(), got: string[] = []; w.pilot.state.listening = true; w.inner.request = (t: string) => { got.push(t); }; say(w, 'open Safari'); await w.until(() => got.length > 0, 5000); assert.deepEqual(got, ['open Safari']);
+});
+test('with his name he is reached while a film plays, also when it talks on', async () => {
+  assert.deepEqual((await over(['so today we', 'so today we learn about Asku open Safari'])).got, ['Asku, open Safari']);
+  assert.deepEqual((await over(['Asku', 'Asku open Safari', 'Asku open Safari the neurons', 'Asku open Safari the neurons in this layer', 'Asku open Safari the neurons in this layer are'])).got, ['Asku, open Safari']);
+  assert.deepEqual((await over(['our network has layers open Safari Asku'])).got, ['Asku, open Safari']);
+  assert.match((await over(['Asku what is a neural', 'Asku what is a neural network'])).got.join('|'), /^Asku, what is a neural network$/);
+  assert.deepEqual((await over(['the film says Jarvis open Safari'], { after: (w) => { w.store.settings = { ...w.store.settings, name: 'Jarvis' }; } })).got, ['Asku, open Safari']);
+});
+test('he says once how to reach him, and stop needs no name', async () => {
+  const one = await over(['open Safari']); assert.equal(one.w.pilot.state.listening, true);
+  const w = world(); w.pilot.state.listening = true; w.helper.emit('speech', { text: 'open Safari', final: false, playing: true }); await w.until(() => w.pilot.state.mode === 'reply', 4000); assert.match(w.pilot.state.reply, /say “Asku” first/);
+  await w.until(() => w.pilot.state.mode === 'rest', 8000); w.helper.emit('speech', { text: 'open Notes', final: false, playing: true }); await w.until(() => false, 4000); assert.equal(w.pilot.state.mode, 'rest'); assert.equal(w.calls('open_app'), 0);
+  const s = world(); let stopped = 0; s.pilot.state.listening = true; Object.defineProperty(s.pilot, 'busy', { get: () => true }); s.inner.stop = () => { stopped++; }; s.helper.emit('speech', { text: 'stop', final: false, playing: true }); assert.equal(stopped, 1);
+});
+test('a yes from a film approves nothing', async () => {
+  const w = world(); let yes = 0; w.pilot.state.listening = true; w.inner.settleApproval = () => { yes++; }; w.helper.emit('speech', { text: 'yes', final: false, playing: true }); await w.until(() => false, 4000); assert.equal(yes, 0);
+  w.helper.emit('speech', { text: 'Asku yes', final: false, playing: true }); await w.until(() => yes > 0, 4000); assert.equal(yes, 1);
+});
+
+/** The recognizer's own words, and what Whisper makes of the same sound. */
+const twice = async (first: string, second: { text: string; silence?: number } | null, ms = 900, o: { ears?: boolean; after?: string } = {}) => {
+  const w = world(), got: string[] = [], call = w.helper.call; let checks = 0; w.pilot.state.listening = true; w.pilot.ears = o.ears === false ? '' : '/ears'; w.inner.request = (t: string) => { got.push(t); };
+  w.helper.call = (m: string, p: any = {}) => { if (m !== 'speech_check') return call(m, p); checks++; return new Promise((ok, no) => setTimeout(() => (second ? ok({ silence: 0, ...second }) : no(new Error('no'))), ms)); };
+  say(w, first); const t = w.now; if (o.after) { await w.until(() => w.now - t >= 2400); say(w, o.after); } await w.until(() => got.length > (o.after ? 1 : 0), 8000); return { got, checks, ms: w.now - t };
+};
+test('a sentence that was misheard is read once more', async () => {
+  const r = await twice('go to the middle of the tire please now', { text: 'Go to the middle of the trailer please now.' }); assert.deepEqual(r.got, ['Go to the middle of the trailer please now']); assert.equal(r.checks, 1); assert.ok(r.ms <= 1700, `${r.ms}`);
+});
+test('a clear command never waits for the second reading', async () => { const r = await twice('open Safari', { text: 'Open Safari' }); assert.deepEqual(r.got, ['open Safari']); assert.equal(r.checks, 0); assert.ok(r.ms <= 700, `${r.ms}`); });
+test('without a good second reading the first one counts', async () => {
+  const first = 'tell me what the weather is in Boston';
+  for (const second of [null, { text: '' }, { text: 'Thank you.' }, { text: 'What', silence: 0.1 }, { text: 'something made up in a silent room today', silence: 0.9 }, { text: `${first} `.repeat(4) }]) assert.deepEqual((await twice(first, second)).got, [first]);
+  const none = await twice(first, { text: 'x' }, 900, { ears: false }); assert.deepEqual(none.got, [first]); assert.equal(none.checks, 0);
+});
+test('his name is kept, and what was said first is done first', async () => {
+  assert.deepEqual((await twice('Asku tell me about the plot of land', { text: 'Tell me about the pot of land.' })).got, ['Asku, Tell me about the pot of land']);
+  assert.deepEqual((await twice('tell me what the weather is in Boston', { text: 'Tell me what the weather is in Austin.' }, 3000, { after: 'open Safari' })).got, ['Tell me what the weather is in Austin', 'open Safari']);
+});
+
+test('a yes and a no with his name in front answer every card', async () => {
+  for (const guard of ['send', 'delete'] as const) for (const [said, want] of [['yes', true], ['Asku yes', true], ['hey Asku, yes', true], ['yes Asku', true], ['Asku no', false], ['no, Asku', false]] as const) {
+    const w = world(), got: boolean[] = []; w.pilot.state.listening = true; w.pilot.state.approval = { guard, title: 'x', detail: 'y', preview: '' }; w.inner.settleApproval = (a: { yes: boolean }) => { got.push(a.yes); };
+    w.helper.emit('speech', { text: said, final: false, playing: /asku/i.test(said) }); await w.until(() => got.length > 0, 5000); assert.deepEqual(got, [want], `${guard}: ${said}`);
+  }
+});
+
+test('YouTube that is open behind another app is gone on with, not opened twice', async () => {
+  const go = async (behind: { pid?: number; app?: string; window?: string }) => {
+    const w = world({ app: 'Claude', window: 'Claude' }), call = w.helper.call, did: string[] = [];
+    w.helper.call = (m: string, p: any = {}) => { did.push(m === 'key' ? `key ${p.keys}` : m); if (m === 'browser_page') return Promise.resolve(behind); if (m === 'focus') { w.at.app = behind.app!; w.at.window = behind.window!; } return call(m, p); };
+    await w.run('search for cats on YouTube'); return did;
+  };
+  const same = await go({ pid: 7, app: 'Brave Browser', window: 'Mr Beast - YouTube - Brave' }); assert.ok(same.includes('focus') && same.includes('key cmd+l'), same.join()); assert.ok(!same.includes('open_url'), same.join());
+  for (const other of [{}, { pid: 7, app: 'Brave Browser', window: 'My bank - Brave' }]) { const did = await go(other); assert.ok(did.includes('open_url') && !did.includes('focus') && !did.includes('key cmd+l'), did.join()); }
+});
+
+test('words from a film leave the answer on the screen alone', async () => {
+  const w = world(); let sent = 0; w.pilot.state.listening = true; w.pilot.state.mode = 'reply'; w.pilot.state.reply = 'Done.'; const set = w.pilot.set.bind(w.pilot); w.pilot.set = (c: any) => { sent++; set(c); };
+  for (const t of ['so today', 'so today we', 'so today we learn', 'so today we learn about cells']) { w.helper.emit('speech', { text: t, final: false, playing: true }); const n = w.now; await w.until(() => w.now - n >= 300); }
+  await w.until(() => false, 3000); assert.equal(sent, 0);
+  w.helper.emit('speech', { text: 'open Mr Beast video', final: false, playing: true }); await w.until(() => /say “Asku” first/.test(w.pilot.state.reply), 4000); assert.match(w.pilot.state.reply, /say “Asku” first/);
+});
+test('a command that the second reading makes clear is done at once', async () => { const r = await twice('open safari he now', { text: 'Open Safari' }, 500); assert.deepEqual(r.got, ['Open Safari']); assert.ok(r.ms <= 1100, `${r.ms}`); });

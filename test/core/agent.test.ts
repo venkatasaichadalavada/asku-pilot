@@ -328,3 +328,32 @@ test('he never types the request itself into a box', () => {
   assert.ok(!Agent.echoes('I will be ten minutes late for the meeting today sorry', 'type I will be ten minutes late for the meeting today sorry'));
   assert.ok(!Agent.echoes('the weather is nice and we should go for a walk today', 'open notes and write a note saying the weather is nice and we should go for a walk today'));
 });
+
+test('a control that got a new number between the look and the press is found again and pressed once', async () => {
+  const gone = () => Object.assign(new Error('Element 3 is from an older look at the screen.'), { code: 'stale' });
+  // A stale control, then the screen as it is now.
+  const after = (now: ScreenElement[], step: object, app = 'Mail', elements?: ScreenElement[]) => {
+    const s = setup({ elements }), pc = (s.agent as any).pc ?? (s.agent as any).computer, click = pc.click, type = pc.type; let first = true;
+    const once = () => { if (!first) return; first = false; s.state.elements = now; s.state.app = app; throw gone(); };
+    pc.click = async (c: any) => { once(); return click(c); }; pc.type = async (t: string, e?: number) => { once(); return type(t, e); };
+    return run(s, script(act(step), { text: 'Done.' }).provider).then(() => s);
+  };
+  const moved = [el(1, 'button', 'Send'), el(12, 'textarea', 'Message'), el(13, 'button', 'Attach')];
+  assert.deepEqual((await after(moved, { do: 'click', id: 3 })).did, ['click 13']);
+  assert.deepEqual((await after(moved, { do: 'type', id: 2, text: 'Hello' })).did, ['type Hello in 12']);
+  // Two alike, none left, or another app in front: nothing is guessed.
+  assert.deepEqual((await after([...moved, el(14, 'button', 'Attach')], { do: 'click', id: 3 })).did, []);
+  assert.deepEqual((await after([el(1, 'button', 'Send')], { do: 'click', id: 3 })).did, []);
+  assert.deepEqual((await after(moved, { do: 'click', id: 3 }, 'Notes')).did, []);
+  // Two rows with the same button, and one is gone: the one left belongs to the other row.
+  assert.deepEqual((await after([el(9, 'button', 'Open file')], { do: 'click', id: 1 }, 'Mail', [el(1, 'button', 'Open file'), el(2, 'button', 'Open file')])).did, []);
+});
+test('with no window open he still opens an app', async () => {
+  const s = setup({ app: '', elements: [] }), m = script(act({ do: 'open_app', name: 'Safari' }), { text: 'Safari is open.' }), r = await run(s, m.provider, 'open Safari and find lamps');
+  assert.deepEqual(s.did, ['open Safari']); assert.equal(r.outcome, 'done'); assert.match(JSON.stringify(m.seen[0]!.turns), /No window is open/);
+});
+
+test('one suggestion is words too, a place near them or a shop is not', () => {
+  for (const t of ['suggest a movie for a rainy evening', 'recommend me a good book', 'suggest something to cook', 'recommend some places for a honeymoon']) assert.ok(onlyWords(t), t);
+  for (const t of ['suggest a restaurant near me', 'recommend a phone on Amazon', 'suggest a movie and play it', 'suggest a name for this file']) assert.equal(onlyWords(t), false, t);
+});

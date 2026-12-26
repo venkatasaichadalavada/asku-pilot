@@ -1,4 +1,4 @@
-import { beforeLoop, post } from '../../src/core/providers/http.ts';
+import { beforeLoop, lines, patience, post } from '../../src/core/providers/http.ts';
 import { textCalls } from '../../src/core/providers/text-tools.ts';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -86,6 +86,25 @@ test('a dropped connection is tried again before giving up', async () => {
     globalThis.fetch = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
     await assert.rejects(post('https://x.test', {}, {}, 'Anthropic'), /can’t reach Anthropic/);
   } finally { globalThis.fetch = real; }
+});
+test('a model that stays silent does not hold a task for ever', async () => {
+  const real = globalThis.fetch, was = { ...patience }; let n = 0;
+  const silent = (async (_u: string, i: RequestInit) => { n++; return new Promise((_, no) => i.signal!.addEventListener('abort', () => no(i.signal!.reason), { once: true })); }) as unknown as typeof fetch;
+  const problem = async (work: Promise<unknown>) => work.then(() => assert.fail('it answered'), (e) => e as ProviderProblem);
+  try {
+    patience.online = 60; patience.near = 60; globalThis.fetch = silent;
+    // Online it is asked once more, then said. A slow computer nearby would only start from the beginning, so it is not.
+    let e = await problem(post('https://x.test', {}, {}, 'Anthropic')); assert.equal(e.kind, 'offline'); assert.match(e.message, /Anthropic did not answer in time/); assert.equal(n, 2);
+    n = 0; e = await problem(post('http://127.0.0.1:9', {}, {}, 'this computer')); assert.equal(e.kind, 'offline'); assert.equal(n, 1);
+    // Stop still ends it at once, and is not taken for silence.
+    patience.online = 60_000; const stop = new AbortController(), t = Date.now(); setTimeout(() => stop.abort(), 30);
+    const left = await problem(post('https://x.test', {}, {}, 'Anthropic', stop.signal)); assert.ok(!(left instanceof ProviderProblem)); assert.ok(Date.now() - t < 2000);
+    // It begins to answer and then nothing more comes.
+    patience.online = 60; let closed = false;
+    globalThis.fetch = (async () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('data: {"a":1}\n\n')), cancel: () => { closed = true; } }))) as typeof fetch;
+    const got: string[] = []; e = await problem((async () => { for await (const l of lines(await post('https://x.test', {}, {}, 'Anthropic'))) if (l) got.push(l); })());
+    assert.equal(got.length, 1); assert.equal(e.kind, 'offline'); assert.match(e.message, /broke off/); assert.ok(closed);
+  } finally { globalThis.fetch = real; Object.assign(patience, was); }
 });
 test('Anthropic: a moment of thought when a request asks for one', async () => {
   const ok = () => sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }), p = messages(o());

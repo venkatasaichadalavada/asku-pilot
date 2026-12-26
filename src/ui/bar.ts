@@ -53,14 +53,16 @@ function words(): string {
   }
 }
 
-let shown = '';
+let shown = '', told = '';
 function draw(): void {
   const typing = s.mode === 'type' || open, busy = s.mode === 'work' || s.mode === 'paused' || s.mode === 'approve' || s.mode === 'soon' || s.mode === 'ask' || s.mode === 'more';
   const hint = busy ? (s.mode === 'approve' ? 'Say yes, or what to change' : s.mode === 'ask' ? 'Your answer' : 'Add or change something') : 'Tell Asku what to do';
   const field = $<HTMLInputElement>('#ask'), had = field && document.activeElement === field, at = field?.selectionStart ?? 0;
   const html = `<div class="top ${typing ? 'open' : ''} ${busy ? 'busy-now' : ''}"><button class="head ${s.listening ? 'ears' : ''}" data-act="type" aria-label="Asku. Click to type" title="${typing ? '' : 'Click to type'}"></button>${typing ? '' : ear()}${typing ? `<input id="ask" autocomplete="off" aria-label="Tell Asku what to do" placeholder="${hint}">${mic()}${busy ? button('stop', 'Stop', '', 'stop') : button('go', 'Start', I.up, 'go')}` : `<span class="side">${button('type', 'Type', I.pen)}${mic()}${s.recording ? route() : busy ? button('stop', 'Stop', '', 'stop') : `${route()}${button('settings', 'Settings', I.gear)}${button('hide', 'Hide', I.x)}`}</span>`}</div>`, say = words(), root = $('#root');
   // What has not changed stays as it is, so a button never disappears from under the mouse while words come in.
-  if (html !== shown || !root.firstElementChild) { root.innerHTML = html + say; shown = html; } else { root.querySelector(':scope > .say')?.remove(); root.insertAdjacentHTML('beforeend', say); }
+  // The words too: drawn again they would drop in again, and flicker with every word he hears.
+  if (html !== shown || !root.firstElementChild) { root.innerHTML = html + say; shown = html; } else if (say !== told || !root.querySelector(':scope > .say') !== !say) { root.querySelector(':scope > .say')?.remove(); root.insertAdjacentHTML('beforeend', say); }
+  told = say;
   flow(); document.querySelector('.head')!.append(life.el); life.be(mood());
   if (typing) {
     const i = $<HTMLInputElement>('#ask'); i.value = draft;
@@ -88,7 +90,7 @@ pilot.on('bar:state', (n: BarState) => {
   if (n.mode === 'type' && was.mode !== 'type') fresh = true;
   if (n.mode !== was.mode && (n.mode === 'reply' || n.mode === 'rest' || n.mode === 'problem')) { open = false; naming = false; showSteps = false; }
   // Only the words change while Asku works, so the head and field are left alone and nothing flickers.
-  if (was.mode === n.mode && was.listening === n.listening && was.recording === n.recording && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (old.outerHTML !== html) { old.outerHTML = html; flow(); } } else draw(); } else draw();
+  if (was.mode === n.mode && was.listening === n.listening && was.recording === n.recording && !naming && n.mode !== 'reply') { const old = document.querySelector('.say'); const html = words(); if (old && html) { if (told !== html) { old.outerHTML = html; told = html; flow(); } } else draw(); } else draw();
 });
 /** The shortcut asks for the field while something else is on screen, a question for example. */
 pilot.on('bar:type', () => { if (s.mode === 'type' || open) return $<HTMLInputElement>('#ask')?.focus(); open = true; fresh = true; draw(); });

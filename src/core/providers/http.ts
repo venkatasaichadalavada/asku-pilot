@@ -24,24 +24,49 @@ function problem(status: number, body: string, who: string): ProviderProblem {
 }
 
 const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((done, stop) => {
+  if (signal?.aborted) return stop(signal.reason);
   const t = setTimeout(done, ms);
   signal?.addEventListener('abort', () => { clearTimeout(t); stop(signal.reason); }, { once: true });
 });
 
-/** POSTs JSON and returns the response once it is a good one. A busy server or a dropped connection is tried twice more. */
+/**
+ * How long a model may stay silent, before its answer starts and between two pieces of it. Without a limit a connection that
+ * hangs keeps a person waiting for many minutes. A model on this computer or on a server at home first reads the whole
+ * screen, which takes minutes on a slow computer, so it gets longer.
+ */
+export const patience = { online: 45_000, near: 240_000 };
+const nearby = /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[|[^.]+$|.*\.(?:local|lan|home)$)/i;
+const limits = new WeakMap<Response, number>();
+const silent = (who: string) => new ProviderProblem('offline', `${who[0]!.toUpperCase()}${who.slice(1)} did not answer in time.`, 0, 'no answer in time');
+
+/** The same work, given up with `late` when it takes longer than `ms`. */
+function within<T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> {
+  return new Promise<T>((done, fail) => { const t = setTimeout(() => fail(late()), ms); work.then((v) => { clearTimeout(t); done(v); }, (e) => { clearTimeout(t); fail(e); }); });
+}
+
+/** POSTs JSON and returns the response once it is a good one. A busy server or a dropped connection is tried twice more, a silent one once. */
 export async function post(url: string, body: unknown, headers: Record<string, string>, who: string, signal?: AbortSignal): Promise<Response> {
+  const near = who === 'your server' || nearby.test(new URL(url).hostname), limit = near ? patience.near : patience.online;
   for (let attempt = 0; ; attempt++) {
     let response: Response;
+    const hang = new AbortController();
     try {
-      response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
+      response = await within(fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, hang.signal]) : hang.signal }), limit, () => silent(who));
+      limits.set(response, near ? limit : limit * 2);   // once it has begun, a model may still think quietly for a while
     } catch (e) {
       if (signal?.aborted) throw e;
+      if (e instanceof ProviderProblem) {
+        hang.abort();
+        // Online it is mostly one lost connection. A slow computer would only start from the beginning.
+        if (!near && !attempt) continue;
+        throw e;
+      }
       // One lost connection in the middle of a task is common, for example after the computer changed networks.
       if (attempt < 2) { await wait(attempt ? 1200 : 200, signal); continue; }
       throw new ProviderProblem('offline', `I can’t reach ${who}.`, 0, `${e} ${(e as { cause?: unknown }).cause ?? ''}`.trim());
     }
     if (response.ok) return response;
-    const p = problem(response.status, await response.text().catch(() => ''), who);
+    const p = problem(response.status, await within(response.text(), limit, () => silent(who)).catch(() => ''), who);
     if (p.kind !== 'busy' || attempt >= 2) throw p;
     const asked = Number(response.headers.get('retry-after'));
     await wait(Math.min(8000, asked > 0 ? asked * 1000 : 700 * 2 ** attempt), signal);
@@ -51,17 +76,22 @@ export async function post(url: string, body: unknown, headers: Record<string, s
 /** Yields each line of a streamed body. */
 export async function* lines(response: Response): AsyncGenerator<string> {
   if (!response.body) return;
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder(), reader = response.body.getReader(), limit = limits.get(response) ?? patience.near;
   let rest = '';
   try {
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      rest += decoder.decode(chunk, { stream: true });
+    for (;;) {
+      const { done, value } = await within(reader.read(), limit, () => new Error('silent'));
+      if (done) break;
+      rest += decoder.decode(value, { stream: true });
       let at: number;
       while ((at = rest.indexOf('\n')) >= 0) { yield rest.slice(0, at).replace(/\r$/, ''); rest = rest.slice(at + 1); }
     }
   } catch (e) {
     if (e instanceof Error && e.name === 'AbortError') throw e;
     throw new ProviderProblem('offline', 'The connection broke off.', 0, 'cut off');
+  } finally {
+    // Also when nobody reads on, as after a small model's loop: the server then stops writing.
+    void reader.cancel().catch(() => {});
   }
   if (rest) yield rest;
 }

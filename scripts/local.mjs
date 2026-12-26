@@ -16,8 +16,9 @@ try {
   if (!mac) { const h = spawn('native\\win\\bin\\asku-helper.exe', { stdio: ['pipe', 'pipe', 'inherit'] }); h.stdin.write(`${JSON.stringify({ id: 1, method: 'focus', params: { pid: bench.pid } })}\n`); await sleep(1500); h.stdin.end(); }
   await sleep(500); t = Date.now(); await bar.run('window.pilot.send("bar:submit","type Maya Chen into the name field and save it")');
   const said = () => bar.run('document.querySelector(".say")?.innerText ?? ""');
-  await until(() => bar.run('!!document.querySelector(".answer,[data-act=again]")'), 480_000);
+  const over = await until(() => bar.run('!!document.querySelector(".answer,[data-act=again]")'), 480_000);
   const steps = await bar.run('window.pilot.call("home:info").then((r) => JSON.stringify(r.ok.log[0]))');
+  if (!over || !steps) throw new Error(`no answer after ${Math.round((Date.now() - t) / 1000)} s`);
   check('does a task with it', JSON.parse(steps).outcome === 'done' && JSON.parse(steps).steps.length > 0, `${Math.round((Date.now() - t) / 1000)} s, ${(await said()).replace(/\n/g, ' ')}`); await bar.picture('41-local-reply');
   if (JSON.parse(steps).outcome !== 'done') console.log(steps);
 } catch (e) { check('ran to the end', false, e.stack); }

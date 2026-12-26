@@ -20,10 +20,13 @@ function names(t: string): string[] | null {
 
 /** The camera commands in what was said, or null when it is about something else. */
 export function cameraWords(words: string, now: { open: boolean; playing: boolean }): CameraDo[] | null {
-  const said = words.trim().replace(/[.!?]+$/, '').replace(/’/g, "'").replace(/^(?:hey |ok(?:ay)? )?(?:asku[, ]+)?(?:please |can you |could you |let'?s |now )*/i, ''), s = said.toLowerCase();
+  const said = words.trim().replace(/[.!?]+$/, '').replace(/’/g, "'").replace(/^(?:hey |ok(?:ay)? )?(?:asku[, ]+)?(?:no[,.]? (?=(?:please|can you|could you|open|turn on|start|show|switch on)\b))?(?:please |can you |could you |let'?s |now )*/i, ''), s = said.toLowerCase();
   const rps = /\b(?:rock|stone)[, ]+paper(?:[, ]+(?:and )?|\s+)scissors?\b/.test(s);
-  if (/^(?:close|turn off|stop|hide|switch off) (?:the |my )?(?:camera|webcam)$/.test(s)) return [{ do: 'close' }];
-  const open = /^(?:open|turn on|start|show|switch on|use)(?: up)? (?:the |my |your )?(?:camera|webcam)\b(?:,? (?:and|then)(?: then)? |, )?(.*)$/.exec(s);
+  if (/^(?:close|quit|exit|turn off|stop|hide|switch off) (?:the |my )?(?:camera|webcam)(?: app| window)?$/.test(s)) return [{ do: 'close' }];
+  // Where the camera's window goes is about the window, not about a name on somebody's head.
+  if (/^(?:put|move|keep|send|set|place|make|bring|take) (?:the |my )?(?:camera|webcam)\b/.test(s) && !/^(?:bring|get) .+ back(?: up)?$/.test(s)) return null;
+  if (/^(?:bring|get) (?:the |my )?(?:camera|webcam)(?: app| window)? back(?: up)?$/.test(s)) return [{ do: 'open' }];
+  const open = /^(?:open|turn on|start|show|switch on|use|bring back|get back|restore|unminimi[sz]e)(?: up)? (?:the |my |your )?(?:camera|webcam)\b(?: app\b| window\b)?(?:,? (?:and|then)(?: then)? |, )?(.*)$/.exec(s);
   if (open) {
     if (!open[1]) return [{ do: 'open' }];
     const rest = cameraWords(said.slice(said.length - open[1].length), { ...now, open: true });

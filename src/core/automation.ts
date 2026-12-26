@@ -80,7 +80,7 @@ function timerOrAlarm(text: string, now: Date): (When & { task: string }) | null
     return { time: `${two(t.getHours())}:${two(t.getMinutes())}`, days: [], once: dateOf(t), task: `Remind me that the timer${thing} is done: ${said}` };
   }
   const a = /^(?:(?:set|put|make|create|add)(?: up)?(?: me)? )?(?:an? |the |my )?alarm (?:for |at )?(.+)$/.exec(s); if (!a) return null;
-  const rest = a[1]!.replace(/\b(\d{1,2}) ([0-5]\d)\b/, '$1:$2'), time = readTime(`at ${rest}`, undefined); if (!time || !/[ap]\.?m\b|noon|midnight|morning|evening|afternoon|tonight/.test(rest)) return null;
+  const rest = a[1]!.replace(/\b(today|tomorrow) (morning|afternoon|evening)\b/, 'in the $2 $1').replace(/\b(\d{1,2}) ([0-5]\d)\b/, '$1:$2'), time = readTime(`at ${rest}`, undefined); if (!time || !/[ap]\.?m\b|noon|midnight|morning|evening|afternoon|tonight/.test(rest)) return null;
   const left = `at ${rest}`.replace(time.text, ' ').replace(/\b(?:today|tomorrow|tonight|morning|on|for|at|in the)\b/g, ' ').trim(); if (left) return null;
   const d = new Date(now); if (/\btomorrow\b/.test(rest)) d.setDate(d.getDate() + 1); else if (at({ time: time.time, days: [] }, d) <= now) { if (/today|tonight/.test(rest)) return null; d.setDate(d.getDate() + 1); }
   return { time: time.time, days: [], once: dateOf(d), task: Number(time.time.slice(0, 2)) < 12 ? 'Wake me up' : `Remind me that it is ${clock(time.time)}` };
@@ -90,8 +90,16 @@ function timerOrAlarm(text: string, now: Date): (When & { task: string }) | null
  * "Every weekday at 9 open my email", read without a model. Null when it is not clearly a task to repeat: "add a
  * meeting every Monday" is about a calendar, and stays an ordinary task.
  */
+/** "Six thirty tomorrow morning", "at nine pm": times are said in words, and read here in numbers. */
+const hours: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 }, past: Record<string, number> = { fifteen: 15, thirty: 30, 'forty five': 45, 'forty-five': 45 };
+const spoken = new RegExp(`\\b(at|by|around|alarm for) (${Object.keys(hours).join('|')})(?: (${Object.keys(past).join('|')}))?(?= ?(?:[ap]\\.?m\\b|o.?clock|in the |tomorrow|tonight|today|to |every |$))`, 'gi');
+/** In "every morning at nine read me my calendar" the time ends where an order begins. */
+const thenDo = new RegExp(`\\b(at|by|around) (${Object.keys(hours).join('|')})(?: (${Object.keys(past).join('|')}))?(?= (?:please )?(?:read|open|tell|show|check|play|send|write|remind|give|start|turn|close|search|find|make|call|text|message|summari[sz]e|look|go|put|set|run|say|email|update|download|launch|i want|i need)\\b)`, 'gi');
+const halfPast = new RegExp(`\\b(at|by|around) (half|quarter) past (${Object.keys(hours).join('|')}|\\d{1,2})\\b`, 'gi');
+const inNumbers = (said: string) => { let s = said.replace(halfPast, (_all, at: string, part: string, h: string) => `${at} ${hours[h.toLowerCase()] ?? h}:${/half/i.test(part) ? 30 : 15}`); if (/\b(?:every|each|daily|weekdays?)\b/i.test(s)) s = s.replace(thenDo, (_all, at: string, h: string, m?: string) => `${at} ${hours[h.toLowerCase()]}${m ? `:${past[m.toLowerCase()]}` : ''}`); return words(s); };
+const words = (s: string) => s.replace(spoken, (_all, at: string, h: string, m?: string) => `${at} ${hours[h.toLowerCase()]}${m ? `:${past[m.toLowerCase()]}` : ''}`);
 export function readRequest(words: string, now: Date): (When & { task: string }) | 'time?' | null {
-  const text = words.trim().replace(/[.!?]+$/, '').replace(/^(?:hey |hi |ok(?:ay)? )?(?:asku[, ]+)?(?:please |can you |could you |i want you to )*/i, '').replace(/,? (?:please|thanks|thank you)$/i, '').replace(changed, '$1 ');
+  const text = inNumbers(words.trim().replace(/[.!?]+$/, '')).replace(/[.!?]+$/, '').replace(/^(?:hey |hi |ok(?:ay)? )?(?:asku[, ]+)?(?:please |can you |could you |i want you to )*/i, '').replace(/,? (?:please|thanks|thank you)$/i, '').replace(changed, '$1 ');
   if (/^(?:what|who|when|why|how|which|is|are|do|does|did|tell me (?:what|why|how))\b/i.test(text)) return null;
   const set = timerOrAlarm(text, now); if (set) return set;
   if (/\b(meeting|event|appointment|alarm|calendar|class|shift)\b/i.test(text) && !/^(?:every|each|daily|remind)/i.test(text)) return null;
@@ -123,6 +131,8 @@ export function readRequest(words: string, now: Date): (When & { task: string })
       return task.split(' ').length >= 2 && orders.test(task) ? { time: time.time, days: [], once: dateOf(d), task: task[0]!.toUpperCase() + task.slice(1) } : null;
     }
     const days = said ? all.filter((d) => said.includes(names[d]!)) : /weekday/i.test(rep[1] ?? '') ? [1, 2, 3, 4, 5] : /weekend/i.test(rep[1] ?? '') ? [0, 6] : all;
+    // A time that was said but not read is no reason to pick another one.
+    if (!time && /\bat (?:about |around )?(?:half|quarter|\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(text)) return null;
     when = { time: time?.time ?? `${two(part[hint!.toLowerCase()]!)}:00`, days }; cut = [rep[0], time?.text ?? ''];
   } else {
     // Once: only when the time comes first, or for a reminder. "Book a table tomorrow at 7" is a task for right now.

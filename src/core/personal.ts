@@ -134,7 +134,7 @@ export function habits(log: Pick<LogEntry, 'task' | 'outcome'>[]): string[] {
 /** An answer with its main point in bold. When the model marked nothing, the first sentence of a longer answer is the point. */
 export function bold(escaped: string): string {
   if (/\*\*[^*\n]+\*\*/.test(escaped)) return escaped.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\*\*/g, '');
-  const t = escaped.replace(/\*\*/g, ''), first = /^[^\n]{12,170}?[.!?](?=\s+\S)/.exec(t)?.[0];
+  const t = escaped.replace(/\*\*/g, ''), first = /^[^\n]{12,170}?(?<!\b(?:Mr|Mrs|Ms|Dr|St|vs|Jr|Sr|Prof|No|[A-Z]))[.!?](?=\s+\S)/.exec(t)?.[0];
   return first ? `<b>${first}</b>${t.slice(first.length)}` : t;
 }
 

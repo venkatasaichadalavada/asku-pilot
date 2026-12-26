@@ -31,6 +31,7 @@ const clean = (s: string, max: number) => { const t = s.replace(/\s+/g, ' ').tri
 /** The screen as text: one line for each thing the model can use or read. */
 export function describe(shot: Snapshot, space: Space, max = 170, where = true): string {
   const head = `App in front: ${shot.app || 'none'}${shot.window ? `, window "${clean(shot.window, 80)}"` : ''}.${where || !shot.elements.length ? ` Points go from 0,0 at the top left to ${space.w},${space.h}.` : ''}`;
+  if (!shot.app && !shot.elements.length) return `${head}\nNo window is open, so there is nothing to click yet. Open an app with open_app or a website with open_url.`;
   if (!shot.elements.length) return `${head}\nThis app does not list its controls. Work from the picture and use points.`;
   // Text already named by the control around it only costs time.
   const names = new Set(shot.elements.filter((e) => e.role !== 'text' && e.name).map((e) => e.name));

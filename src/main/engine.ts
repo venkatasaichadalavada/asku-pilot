@@ -71,22 +71,35 @@ export class Engine {
       if (!this.available()) throw new ProviderProblem('failed', 'This computer can’t run models by itself. Use an API key instead.');
       const port = await freePort(), key = randomBytes(24).toString('hex');
       // Only this computer can reach it, and only with this key, which is new every time and never on the command line.
-      const p = spawn(this.program, ['-m', this.path(m.files[0]!), '--mmproj', this.path(m.files[1]!), '--host', '127.0.0.1', '--port', String(port), '-c', '12288', '-np', '1', '-ngl', '99', '--jinja', '--no-webui'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, LLAMA_API_KEY: key } });
-      const base = `http://127.0.0.1:${port}`;
-      if (p.pid) writeFileSync(join(this.folder, 'running.pid'), String(p.pid));
-      const run = { model: id, process: p, base: `${base}/v1`, key, ready: this.wait(p, base) };
+      const open = (how: string[]) => {
+        const p = spawn(this.program, ['-m', this.path(m.files[0]!), '--mmproj', this.path(m.files[1]!), '--host', '127.0.0.1', '--port', String(port), '-c', '12288', '-np', '1', ...how, '--jinja', '--no-webui'], { stdio: 'ignore', windowsHide: true, env: { ...process.env, LLAMA_API_KEY: key } });
+        if (p.pid) writeFileSync(join(this.folder, 'running.pid'), String(p.pid));
+        p.on('error', () => {}); return p;
+      };
+      const base = `http://127.0.0.1:${port}`, p = open(['-ngl', '99']);
+      const run = { model: id, process: p, base: `${base}/v1`, key, ready: Promise.resolve() };
+      const leaves = (x: ChildProcess) => x.on('exit', () => { if (this.running === run && run.process === x) this.running = null; });
       this.running = run;
-      p.on('error', () => {}); p.on('exit', () => { if (this.running === run) this.running = null; });
+      // A graphics card with too little memory or an old driver ends it while it starts. Without the card it is slower, but it works.
+      run.ready = this.wait(p, base).then((up) => {
+        if (up) { if (p.exitCode === null && p.signalCode === null) leaves(p); else if (this.running === run) this.running = null; return; }
+        if (this.running !== run) throw notStarted();
+        console.error('[engine] ended while starting, trying without the graphics card');
+        const q = run.process = open(['-ngl', '0', '--no-mmproj-offload']); leaves(q);
+        return this.wait(q, base).then((ok) => { if (!ok) throw notStarted(); });
+      });
       run.ready.catch(() => { if (this.running === run) this.stop(); });
     }
     const r = this.running!;
     await r.ready;
     return { base: r.base, key: r.key };
   }
-  private async wait(p: ChildProcess, base: string): Promise<void> {
+  /** True once it answers, false when it ended before that. */
+  private async wait(p: ChildProcess, base: string): Promise<boolean> {
     let gone = false; p.once('exit', () => { gone = true; }); p.once('error', () => { gone = true; });
-    for (const end = Date.now() + 120_000; Date.now() < end && !gone; await sleep(120)) if (await fetch(`${base}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false)) return;
-    throw new ProviderProblem('failed', 'The model on this computer did not start.', 0, 'It may need more memory than is free. Close some apps or choose a smaller one.');
+    for (const end = Date.now() + 120_000; Date.now() < end && !gone; await sleep(120)) if (await fetch(`${base}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false)) return true;
+    if (gone) return false;
+    throw notStarted();
   }
   /** A model takes several GB of memory, so it leaves after a while without work. */
   private stay(): void { if (this.rest) clearTimeout(this.rest); this.rest = setTimeout(() => this.stop(), idle); this.rest.unref?.(); }
@@ -103,5 +116,6 @@ export class Engine {
   }
 }
 
+const notStarted = () => new ProviderProblem('failed', 'The model on this computer did not start.', 0, 'It may need more memory than is free. Close some apps or choose a smaller one.');
 function hash(file: string): Promise<string> { return new Promise((done, fail) => { const h = createHash('sha256'); createReadStream(file, { highWaterMark: 1 << 20 }).on('data', (d) => h.update(d)).on('end', () => done(h.digest('hex'))).on('error', fail); }); }
 function freePort(): Promise<number> { return new Promise((done, fail) => { const s = createServer(); s.on('error', fail).listen(0, '127.0.0.1', () => { const p = (s.address() as { port: number }).port; s.close(() => done(p)); }); }); }

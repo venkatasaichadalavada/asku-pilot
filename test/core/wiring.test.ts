@@ -76,11 +76,13 @@ test('what the Windows helper lacks is only asked for on a Mac', () => {
   assert.ok(known.has('snapshot'), 'this test no longer finds the Windows helper’s methods');
   const missing = [...new Set(asked().map((c) => c.method).filter((m) => !known.has(m)))].sort();
   // Each of these was checked by hand: the call sits behind isMac. A new name here needs the same look before it is added.
-  assert.deepEqual(missing, ['messages', 'notes_start', 'notes_stop', 'sound_watch', 'video', 'video_about']);
+  assert.deepEqual(missing, ['browser_page', 'messages', 'notes_start', 'notes_stop', 'sound_watch', 'speech_check', 'video', 'video_about']);
   const text = Object.fromEntries(main.map((f) => [f.name, f.text]));
   // On the same line, or the condition right above it.
   const guarded = (file: string, at: RegExp) => { const lines = text[file]!.split('\n'), i = lines.findIndex((l) => at.test(l)); assert.ok(i >= 0 && /\bisMac\b/.test(lines.slice(Math.max(0, i - 2), i + 1).join('\n')), `${file}: ${at} is no longer behind isMac`); };
-  guarded('src/main/pilot.ts', /'messages'/);
+  guarded('src/main/pilot.ts', /'messages'/); guarded('src/main/pilot.ts', /'browser_page'/);
+  // The second listener is asked only where main.ts found Whisper, and that is a Mac.
+  guarded('src/main/main.ts', /pilot\.ears = /); assert.match(text['src/main/pilot.ts']!, /if \(clear \|\| !this\.ears \|\|/);
   // Notes of a call and sound triggers: the Mac helper only, for now.
   for (const at of [/'notes_start'/, /'notes_stop'/]) guarded('src/main/notes.ts', at);
   guarded('src/main/sounds.ts', /'sound_watch'/);

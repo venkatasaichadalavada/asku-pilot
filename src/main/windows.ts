@@ -56,6 +56,8 @@ export function placeBar(w: BrowserWindow, display: Display, position: Settings[
 /** The helper speaks in points on a Mac and in physical pixels on Windows; windows are always placed in points. */
 export function toDip(x: number, y: number): { x: number; y: number } { return isMac ? { x, y } : screen.screenToDipPoint({ x, y }); }
 
+/** Whisper, the second listener on a Mac: its program, model and license. */
+export const earsPath = () => join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'ears');
 export const enginePath = () => join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'engine', isMac ? 'llama-server' : 'llama-server.exe');
 
 export const helperPath = () => {

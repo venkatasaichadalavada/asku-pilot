@@ -7,6 +7,22 @@ version.
 
 ### New
 
+- **More without a model.** Someone's newest, oldest or third most viewed video, rows in Excel and Google Sheets, notes in Google
+  Keep and simple shapes in Photoshop are done directly, so the offline model can do them too.
+- **He reads the messages of other apps.** When Photoshop or another app you opened shows a small window, he reads it. In auto
+  mode he answers an ordinary one, such as "OK" on a full disk warning or "Not now" on an offer, and tells you. Without auto
+  mode, and always when it is about losing work, money, terms, permissions or updates, he asks you which button to press.
+  "Close that prompt" and "what does this pop-up say" work too. Pop-ups of the system itself stay yours.
+- **Questions about your computer.** "How much space is left", "what's the biggest file in my downloads", "what did I download
+  today", and on a Mac "how much battery do I have" and "why is my Mac so slow": answered at once from its own numbers.
+- **Written where you say.** "Write a birthday wish for my sister in Notes", "write a welcome speech in Google Docs", and then
+  "make it shorter" or "add a smiley at the end".
+- **Lists with sums.** "Make a budget with rent 900 and food 300" in Excel or Google Sheets, then the total, the cheapest or the
+  average.
+- **Timers can be cancelled.** "Cancel the timer" really stops it.
+- **Every English, without choosing.** "Your English" in Settings, Voice, is now Automatic, and the list has 23 countries.
+- **He listens twice** (Macs with Apple silicon). When you pause, the open source speech model Whisper hears your sentence again
+  and corrects it, on your Mac and in English. Its license is on the About page. The app is about 550 MB larger for it.
 - **Your own name for him.** "From now on I'll call you Jarvis", and he answers to Jarvis as well as Asku. You can also set it
   in Settings, General.
 - **A spoken shopping list into a cart.** "Open Instacart and add these from Costco: one pound of grapes, air chilled chicken,
@@ -40,7 +56,36 @@ version.
 
 ### Fixed
 
+- "Play the third one" on YouTube scrolls to it when it is below the edge of a small window.
+- "Close it" after he opened an app or a settings page closes that one.
+- The voice of a video that plays is no longer taken as an order when it tells a story.
+- Ideas, word meanings, heights, unit questions and "how do you say … in Hindi" are answered instead of pressing around on the
+  page that is open.
+- Keys no longer go nowhere while Asku's own card is the active window (Mac).
+- He no longer says a note is written when it isn't there.
+- The answer on the screen no longer flickers while a video plays, and he says sooner that he needs his name then.
+- "Open … on YouTube" searches in the YouTube tab that is open, also when another app is in front of the browser (Mac), and no
+  longer in a new one.
+- "Asku, yes" and "Asku, no" answer a card, also while a video plays.
+- **The second most viewed video.** "Now the second highest" goes on from the one before, on the same channel or in the same
+  search, and so do the third and "the next most viewed".
 - When a site asks to check that a person is there, he says so, waits while you do it, and then carries on with the task.
+- A model that stays silent no longer holds a task for ever. Online he asks once more after 45 seconds, then uses the model on
+  this computer if you have one, or says what is wrong.
+- When the part that uses the screen stops or hangs, it starts again by itself. Before, nothing worked until you opened the
+  app again.
+- With no window open he can still open an app or a website. Before, he gave up with "No app is open".
+- A button that was drawn again between his look and his press is found again, when there is only one like it.
+- "No, can you open the camera" and "offline, offline, open the camera" are understood.
+- "Minimize the camera", "close the camera app" and "bring back the camera" work, by voice too. On a Mac he knows that the
+  camera is Photo Booth, and while its window is put away he hears everything you say again.
+- He no longer presses the window's own zoom or minimize button for a request that has nothing to do with the window.
+- Mac: what a video or a song says is no longer taken for a request. While another app plays aloud, he listens to what is said
+  with his name, "Asku, pause the video", and a yes needs his name too. "Stop" always works, and with headphones nothing changes.
+- When a model on this computer can't start with the graphics card, it is tried once without it.
+- Windows: text no longer lands in Asku's own bar. One slow or frozen app no longer holds up everything else. The first look
+  at a page in Chrome or Edge waits for the page. Store apps are found right after the computer starts. Ctrl with a number
+  works on a French keyboard. These still have to be tried on a Windows computer.
 
 ## 1.0.1, December 24, 2026
 

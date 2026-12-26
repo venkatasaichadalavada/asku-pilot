@@ -102,3 +102,10 @@ test('a lesson ends or is thrown away in the words people use', () => {
     'never mind Asku', 'Asku cancel', 'oh never mind', 'actually never mind', 'actually cancel', 'forget about it', 'abort', 'discard this', 'discard the recording', 'throw this away', 'do not save', 'please cancel', 'cancel please', 'okay cancel', 'no, cancel', 'Never mind.', 'cancel this']) assert.ok(teachDrop(said), said);
   for (const said of ['done', 'cancel the meeting with Maya', 'forget the last step', 'delete the file', 'delete', 'never mind the noise', "don't save the password", 'discard the email draft', 'leave it open', 'drop it in the folder', 'save it', 'stop', 'cancel my order']) assert.ok(!teachDrop(said), said);
 });
+
+test('a voice from a video or a text read out is not for him, a long wish is', () => {
+  for (const t of ["Barrero is one of the world's largest hazelnut producers, with large-scale orchards spread across Turkey, Italy", 'California has a reputation for billionaire in Hollywood accumulating the most magazine in 1914, near Paris']) for (const ms of [soon, long]) assert.equal(chatter(t, ms), true, t);
+  for (const t of ['second highest viewed video of Mr Whose The Boss on YouTube channel', 'a red poster for the summer sale with big letters', 'the cheapest flight from Dallas to Hyderabad next month, show me that one']) assert.equal(chatter(t, soon), false, t);
+});
+
+test('a name called out twice is somebody in the room', () => { assert.equal(chatter('Hema Hema', soon), true); assert.equal(chatter('next next', soon), false); assert.equal(chatter('Maya Rao', soon), false); });

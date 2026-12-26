@@ -12,7 +12,7 @@ const small: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, f
 const more: Record<Kind, string> = { weight: 'heavier', length: 'longer', volume: 'more', time: 'longer', number: 'more' }, less: Record<Kind, string> = { weight: 'lighter', length: 'shorter', volume: 'less', time: 'shorter', number: 'less' };
 const round = (n: number) => Number(n >= 100 ? n.toFixed(0) : n.toPrecision(3)).toLocaleString('en-US');
 export function compared(words: string): string | null {
-  const s = words.toLowerCase().trim().replace(/[?.!]+$/, ''), amount = '(\\d+(?:\\.\\d+)?|an\\b|a\\b|one|two|three|four|five|six|seven|eight|nine|ten|half)(?: an?)? ?([a-z ]+?)';
+  const s = words.toLowerCase().trim().replace(/[?.!]+$/, '').replace(/\b(kilos?|kgs?|kilograms?|pounds?|grams?|ounces?|tons?|tonnes?|lit(?:er|re)s?|gallons?|cups?) of [a-z]+/g, '$1'), amount = '(\\d+(?:\\.\\d+)?|an\\b|a\\b|one|two|three|four|five|six|seven|eight|nine|ten|half)(?: an?)? ?([a-z ]+?)';
   const m = new RegExp(`^(?:(?:so|and|hey asku|asku)[, ]+)*(?:which|what)(?: one)?(?: is|'s|s)? (?:the )?(heavier|lighter|bigger|smaller|longer|shorter|greater|larger|taller|farther|further|closer|more|less|heaviest|biggest|longest|largest)(?: one)?,? *(?:between )?${amount},? (?:or|vs\\.?|versus|and) ${amount}$`).exec(s); if (!m) return null;
   const read = (n: string, u: string) => { const unit = units.find(([r]) => r.test(u.trim())); return unit ? { said: `${n} ${u.trim()}`, base: (small[n] ?? Number(n)) * unit[2], kind: unit[1], unit } : null; };
   const a = read(m[2]!, m[3]!), b = read(m[4]!, m[5]!); if (!a || !b || a.kind !== b.kind) return null;

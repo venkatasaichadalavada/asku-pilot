@@ -764,7 +764,7 @@ cut my video in half / select a winner / save the whales essay / save money tips
 find out who won / search party meaning / search my documents for the lease / search my name / look up from your phone / look up my flight / google sheets formula for average / google my symptoms
 youtube is not loading / search for cats no wait search for dogs / close spotify actually leave it open / open the door no wait / turn it up no down / i mean what is the point / no open notes
 open whatsapp slack and spotify / open mail and calendar side by side / close chrome turn off the lights / open calendar go to next month / would you mind opening whatsapp
-right open chrome then / open my excel sheet from yesterday / open excel sheet / open a blank word document / open a new excel file / open photos from last summer
+right open chrome then / open my excel sheet from yesterday / open excel sheet / open photos from last summer
 open music festival tickets page / open calendar invite from sam / open messages from my wife / open notes about the project / open maps to my moms house / open mail merge in word / open chrome settings
 open safari extensions / open a restaurant business plan / open an umbrella company / open the last document / open the third email / open up / 2500 plus gst
 a hundred and fifty plus seventy / minus 5 degrees outside / divide and conquer algorithm / add salt to taste meaning / half a dozen eggs / double check my essay / double 40 percent
@@ -835,4 +835,8 @@ test('from real use: the thing first, and a "no no" in the middle', () => {
   const k = { apps: ['Brave Browser', 'Safari'], mac: true, site: 'youtube' as const, app: 'Brave Browser' }, does = (w: string) => JSON.stringify(instant(w, k));
   assert.equal(does('Can you close this No no no don’t close make this video full screen'), does('make this video full screen')); assert.match(does('Avenger endgame trailer you can search'), /search_query=Avenger%20endgame%20trailer/i); assert.match(does('Best Buy on Brave'), /bestbuy\.com/);
   assert.match(does('Now minimise the screen and go to Best Buy'), /minimize.*bestbuy\.com/); for (const w of ['places you can visit', 'email Ravi no don’t email him call him']) assert.equal(instant(w, k), null, w);
+});
+
+test('a new Word or Excel file is the app and its key for a new one', () => {
+  for (const [w, app] of [['open a blank word document', 'Microsoft Word'], ['open a new excel file', 'Microsoft Excel'], ['open Excel with a new workbook', 'Microsoft Excel'], ['start a blank document in Word', 'Microsoft Word']] as const) assert.match(JSON.stringify(instant(w, { apps: ['Microsoft Word', 'Microsoft Excel'], mac: true, app: 'Finder' } as never)), new RegExp(`"${app}".*cmd\\+n`), w);
 });

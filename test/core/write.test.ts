@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyPage, fromNotes, keepsNotes, notInNotes, notesFile, notesPrompt, notesTurn, oneMore, pageIn, pickNotes, piece, ready, wroteNothing } from '../../src/core/write.ts';
+import { onlyMine, reworks, emptyPage, fromNotes, keepsNotes, notInNotes, notesFile, notesPrompt, notesTurn, oneMore, pageIn, pickNotes, piece, ready, wroteNothing } from '../../src/core/write.ts';
 test('one piece of writing is known by its words', () => {
   assert.equal(piece('write a packing list for a two day trip'), 'packing list'); assert.equal(piece('Can you write me a short thank you letter to a teacher?'), 'letter'); assert.equal(piece('draft a poem about rain'), 'poem');
   for (const no of ['write a note in Word', 'write a letter and send it', 'write a summary of this page', 'open notes', 'write Maya in row 1', 'make a list from the screen', 'write an email to Maya and send it']) assert.equal(piece(no), null, no);
@@ -66,4 +66,16 @@ test('numbers and names that are not in the notes are pointed out', () => {
   assert.deepEqual(notInNotes('Sprint 14 summary\n- Sam fixed 12 login bugs.\n- The demo slipped to Friday.\n- Velocity was 34.', notes), []);
   assert.deepEqual(notInNotes('- Sam and Priya fixed 15 bugs.\n- Release is on March 3.', notes), ['15', '3', 'Priya']);
   assert.deepEqual(notInNotes("This week's sprint: all good.", notes, "write a summary of this week's sprint"), []);
+});
+
+test('the same text again, another way, and only over his own words', () => {
+  for (const t of ['make the whole thing shorter', 'make it more formal', 'can you make it a bit friendlier', 'shorten it', 'rewrite it in simple English', 'a little longer please', 'make the letter sound more professional']) assert.ok(reworks(t), t);
+  for (const t of ['make it bigger', 'make it bold', 'make the window shorter', 'make the first paragraph shorter', 'write a letter', 'make the font simpler']) assert.equal(reworks(t), false, t);
+  assert.ok(onlyMine('• Milk\n• Bread ', '- Milk\n- Bread')); assert.equal(onlyMine('My own words. Milk, bread', '- Milk\n- Bread'), false); assert.equal(onlyMine('', ''), false);
+});
+
+test('the app at the end, and something added to his own text', () => {
+  assert.deepEqual(pageIn('write a birthday wish for my sister in Notes'), { app: 'Notes', text: 'write a birthday wish for my sister' }); assert.equal(piece('write a birthday wish for my sister'), 'wish');
+  for (const t of ['create a folder in Notes', 'write a note called Plan in Notes', 'write milk in Notes']) assert.equal(pageIn(t), null, t);
+  assert.ok(reworks('add a heart at the end')); assert.equal(reworks('add a row at the end'), false); assert.equal(reworks('add milk'), false);
 });

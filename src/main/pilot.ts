@@ -1,19 +1,20 @@
-import { app, screen, shell, type BrowserWindow } from 'electron';
+import electron, { app, screen, shell, type BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import { Agent, type Computer, type Outcome, type Person, type Rules } from '../core/agent.ts';
-import { emptyPage, fromNotes, keepsNotes, notInNotes, notesFile, notesPrompt, notesTurn, oneMore, pageIn, pickNotes, piece, ready, writerPrompt, wroteNothing, type FromNotes, type Notes } from '../core/write.ts';
+import { onlyMine, reworks, reworkTurn, emptyPage, fromNotes, keepsNotes, notInNotes, notesFile, notesPrompt, notesTurn, oneMore, pageIn, pickNotes, piece, ready, writerPrompt, wroteNothing, type FromNotes, type Notes } from '../core/write.ts';
 import { holds, isPlace, isTerminal, message, theirs, title, writeIn, type Message } from '../core/message.ts';
-import { maybeApp, instant, sameApp, settingsPage, type Quick } from '../core/instant.ts';
+import { newFile, maybeApp, instant, sameApp, settingsPage, type Quick } from '../core/instant.ts';
 import { promptAsk } from '../core/prompts.ts';
 import { connected, noticesAsk, deviceAsk, deviceNames, deviceRow, isOn, lineButton, mainSwitch, networkRow, outputRow, pane, winAsksKey, winButton, winDeviceNames, winDeviceRow, winLineButton, winMore, winNetworkRow, winOnPage, winOutputBox, winOutputOpener, winOutputPick, winOutputs, winPane, winSwitch, type DeviceAsk } from '../core/devices.ts';
 import { dateOf, describeWhen, readRequest, reminder, validTime, type Automation, type When } from '../core/automation.ts';
 import { alike, best, cartOpen, checkoutButton, emptyCart, inBag, inCart, known, offers, onBadge, onPage, ordered, pageTitle, price, real, realQuestion, refined, shopName, shows, signIn, sorted, stands, toAdd, viewCart, wanted, webFor, webHit, within, type Offer, type Shop, type Wanted } from '../core/shops.ts';
 import { addressOf, atStore, checksHuman, hostIn, storeNamed, stores } from '../core/stores.ts';
-import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, topViewed, watched, type Watched, anyOf, browserNamed, clipAsk, showsSearch, tubeIn, closest, control, onScreen, tubeTitle, wider, type Clip } from '../core/sites.ts';
+import { lookUp } from '../core/know.ts';
+import { browsers, lead, listed, pick, results, sameTab, siteInFront, titleOf, type Lead, type Site, fitQuestion, fits, fitting, mostViewed, ranked, placeName, type Rank, topViewed, watched, type Watched, anyOf, browserNamed, clipAsk, showsSearch, tubeIn, closest, control, onScreen, tubeTitle, wider, type Clip, creatorIn, ownerIn, ofChannel, namedChannel, hisMost, videoOf, type Creator, type Order } from '../core/sites.ts';
 import { addressIn, bestOf, finds, googled, productIn, seenName, seenProduct, seenQuestion, seenSystem, sellerIn, toShop, wall, type Find, type Shown } from '../core/seen.ts';
 import { another, apart, at, begins, chosen, clock, closer, lines, lookQuestion, lookSystem, moment, player, route, stops, woven, whereabouts, written, type Moment, type Player } from '../core/moments.ts';
 import { context, gather, inOrder, parts, summary, verdict, type Did } from '../core/parts.ts';
@@ -21,7 +22,7 @@ import { sceneFrom } from '../core/art/scene.ts';
 import { videoAsk } from '../core/studio.ts';
 import { aboutBuying, against, siteName, touches } from '../core/orders.ts';
 import { cameraWords, type CameraDo } from '../core/camera.ts';
-import { Voice, abandoned, asks, chatter, dictated, called, farewell, hearName, inCall, named as byName, toThePoint, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
+import { clearer, dangling, Voice, abandoned, asks, chatter, dictated, called, farewell, hearName, inCall, named as byName, withName, toThePoint, gibberish, goesOn, heardNote, mayBeNothing, noRequest, notForAsku, onlySwearing, pauseAfter, spokenAddress } from '../core/speech.ts';
 import { checkShowing, handOver, stillThere, waitForPerson } from '../core/human.ts';
 import { moreItems, readBasket, report, searchFor, type Basket, type Item } from '../core/basket.ts';
 import { fill, signInWall } from '../core/basketflow.ts';
@@ -36,10 +37,11 @@ import { editVideo, illustrate, type Drawn } from './studio.ts';
 import { codeTool, drawTool, videoTool, posterTool, scheduleTool, cameraTool, scriptTool } from '../core/tools.ts';
 import { asOnScreen, namesOn } from '../core/nearby.ts';
 import { playlistPlays, playlistScript, tuneAsk, tuneNote, tunePlaces, type Tune } from '../core/tunes.ts';
-import { besides, freeSide, windowSays, type Desk, type How } from '../core/windows.ts';
+import { asksBefore, cancelled, cancels, saidBefore } from '../core/before.ts';
+import { aboutWindow, besides, freeSide, windowSays, type Desk, type How } from '../core/windows.ts';
 import type { Approval, LogEntry, LogStep, Picture, Provider, Rect, Route, ShownStep, Snapshot } from '../core/types.ts';
 import { guardNames, hasCardNumber, isBlockedApp, hiddenApps, cardAnswer, plainYes, sendWait, sendYes, simpleMessage, wantsAsking, type Place } from '../core/safety.ts';
-import { findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
+import { englishOf, findRoute, isHeavy, restingBar, type BarState } from '../core/state.ts';
 import { adapt, goesOnPlaying, keep, listed as shownList, mostMs, mostSteps, nameSaid, playedSays, readSeen, replay, routeFrom, said, shownNote, taughtAsk, teachAsk, teachDrop, teachEnd, tidy, watchingSays, type Adapted, type Played, type Player as Replayer, type Timed } from '../core/teach.ts';
 import { hearRoute, listedNames, routeSaid, runsRoute, type LastRoute } from '../core/routes.ts';
 import { middle } from '../core/screen.ts';
@@ -49,11 +51,15 @@ import { HelperProblem, type Helper } from './helper.ts';
 import { detailNames, detailsWith, habits, keepFact, readAddress, readDetail, readFact, type Detail, type Details } from '../core/personal.ts';
 import { askFor, choiceFor, fieldAnswer, fieldQuestion, goesOnSigning, hide, kindName, lacks, listed as named, puzzling, readAnswer, readPage, signup, stepOf, took, valueFor, type Field, type Page, type SignUp } from '../core/signup.ts';
 import { newestCode } from '../core/codes.ts';
+import { inSheet } from '../core/sheet.ts';
 import { runScript, scriptable } from './scripts.ts';
 import type { Store } from './store.ts';
 import { Watcher } from './watcher.ts';
 import { Study } from './study.ts';
 import { findFile, listFolder, notesText } from './files.ts';
+import { mineAsk } from '../core/mine.ts';
+import { answerMine } from './mine.ts';
+import { popupAlone, popupAsk, popupChoice, popupPress, popupSays, readPopup, type Popup } from '../core/popup.ts';
 import { alsoInSystem, osa, heardOffer, newPlanState, offerAfter, plans, type PlanHost } from './plans.ts';
 import { reminderAsk } from '../core/reminders.ts';
 import type { Watch } from '../core/watch.ts';
@@ -66,6 +72,8 @@ import { careful } from '../core/triggers.ts';
 
 const flight = { deliberate: { ms: 520, wait: 520 }, balanced: { ms: 170, wait: 70 }, fast: { ms: 110, wait: 0 } };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Letters go out one by one, slower on some computers, so a long text gets more time. */
+const typingTime = (text: string) => 60_000 + text.length * 25;
 const pausedNote = '\n\n(They paused in the middle. The first part may be done already: look at the screen and go on from there.)';
 const searched = (url: string) => { const p = new URL(url).searchParams; return p.get('search_query') ?? p.get('q') ?? p.get('k') ?? p.get('_nkw') ?? ''; };
 const no = /^(no|nope|don.?t|do not|cancel|stop|wait|leave it|never mind|nahi)\b/i;
@@ -147,7 +155,7 @@ export class Pilot {
   onDone: () => void = () => {};
   onSettings: (page?: string) => void = () => {};
   /** Set by the main process, which owns the camera window. */
-  camera = { open: false, playing: false, faces: 0, labels: 0 };
+  camera: { open: boolean; playing: boolean; faces: number; labels: number; /** Minimized, or under another window. */ away?: boolean } = { open: false, playing: false, faces: 0, labels: 0 };
   onCamera: (list: CameraDo[]) => void = () => {};
   private waitingRuns: Automation[] = [];
 
@@ -157,7 +165,7 @@ export class Pilot {
     if (process.env.ASKU_TRACE) { const call = helper.call.bind(helper), t0 = Date.now(), at = () => `[${((Date.now() - t0) / 1000).toFixed(2)}]`; (helper as { call: unknown }).call = async (m: string, p?: unknown) => { const from = Date.now(); try { const r = await call(m, p as never) as { window?: string; elements?: unknown[] }; console.log(at(), m, m === 'snapshot' ? `${r?.elements?.length} "${r?.window}"` : JSON.stringify(p ?? {}).slice(0, 160), `${Date.now() - from} ms`); return r; } catch (e) { console.log(at(), m, 'FAILED', String(e).slice(0, 160)); throw e; } }; }
     this.agent = new Agent(this.computer(), this.person());
     // Notes of a call and sound triggers: src/main/notes.ts, src/main/sounds.ts
-    this.notes = new NoteTaker(helper, store, { writer: async () => { if (!this.hasModel()) return null; const who = this.pick('summarise the notes of this meeting'), p = await this.connect(who); return { ask: (system, text, max) => p.complete({ system, tools: [], turns: [{ role: 'user', text }], max }), small: who.provider === 'local', by: who.provider === 'local' ? 'a model on this computer' : who.provider === 'custom' ? 'the server you added' : providers[who.provider].name, model: who.model }; }, front: () => this.inFront(), wonder: (q, c) => this.wonder(q, c), tell: (r) => this.tell(r), working: (status) => this.set({ mode: 'work', status }), problem: (title, text, page) => this.set({ mode: 'problem', problem: { title, text, page } }), changed: () => this.set({}), busy: () => this.atWork, hints: () => hintsFor(store.settings.words, store.settings.memory, this.installed.names, store.settings.language), used: (task, reply, ms, model, input, output) => { store.record({ id: randomUUID(), at: Date.now(), task, outcome: 'done', reply, steps: [], ms, model, input, output, cost: costOf(model, input, output) }); this.onDone(); } });
+    this.notes = new NoteTaker(helper, store, { writer: async () => { if (!this.hasModel()) return null; const who = this.pick('summarise the notes of this meeting'), p = await this.connect(who); return { ask: (system, text, max) => p.complete({ system, tools: [], turns: [{ role: 'user', text }], max }), small: who.provider === 'local', by: who.provider === 'local' ? 'a model on this computer' : who.provider === 'custom' ? 'the server you added' : providers[who.provider].name, model: who.model }; }, front: () => this.inFront(), wonder: (q, c) => this.wonder(q, c), tell: (r) => this.tell(r), working: (status) => this.set({ mode: 'work', status }), problem: (title, text, page) => this.set({ mode: 'problem', problem: { title, text, page } }), changed: () => this.set({}), busy: () => this.atWork, hints: () => hintsFor(store.settings.words, store.settings.memory, this.installed.names, englishOf(store.settings.language)), used: (task, reply, ms, model, input, output) => { store.record({ id: randomUUID(), at: Date.now(), task, outcome: 'done', reply, steps: [], ms, model, input, output, cost: costOf(model, input, output) }); this.onDone(); } });
     this.sounds = new Sounds(helper, store, { micOn: () => this.state.listening, free: () => !this.atWork && !this.state.soon && !this.notes.since, run: (task) => { this.byVoice = true; this.submit(task); this.sounded = this.starting; }, tell: (r) => this.tell(r), show: () => this.onSettings('Sound triggers'), changed: () => this.onDone() });
     this.watcher = new Watcher(store, { front: () => helper.call<Snapshot>('snapshot', { image: false, limit: 250, excludePids: [process.pid] }), run: (task, title, first) => this.round(task, title, first), free: () => !this.busy, say: (text) => { if (this.agent.running || this.starting) return this.set({ status: text.replace(/\*\*/g, '') }); if (this.state.soon) this.answerQuestion('skip'); this.tell(text); }, changed: () => this.onDone() });
     void scriptable().then((a) => { this.apps = a; });
@@ -175,7 +183,7 @@ export class Pilot {
     helper.on('watch_ended', () => this.stop());
     helper.on('user_input', (e) => this.touched(e));
     helper.on('shown', (e) => this.sawShown(e));
-    helper.on('speech', (e) => this.heard(String(e.text), !!e.final));
+    helper.on('speech', (e) => this.heard(String(e.text), !!e.final, e.playing === true));
     helper.on('restarted', () => { if (this.state.listening) { this.state.listening = false; this.mic(true); } });
     helper.on('speech_level', (e) => { this.voice.hear(Number(e.level) || 0); this.send(this.bar, 'bar:level', e.level); });
     helper.on('speech_error', (e) => { this.set({ listening: false, heard: '' }); if (Date.now() < this.byItself) return; if (!this.agent.running) this.set({ mode: 'problem', problem: { title: 'I can’t hear you', text: String(e.message), page: 'Voice' } }); });
@@ -189,6 +197,8 @@ export class Pilot {
     if (!text) return;
     // Only his name, "Asku?": he shows that he listens. While he is busy or waits for an answer it changes nothing.
     if (called(text)) return this.waiting() || this.agent.running || this.starting || this.teach ? undefined : this.attend();
+    // "Asku, yes" is a yes. While something plays it is even the only way to say one (see heardOver).
+    if (this.waiting()) text = text.replace(/^(?:(?:hey|hi|ok|okay)[, ]+)?asku\b[,.!: ]*(?=\S)/i, '').replace(/^((?:\S+ ){0,2}\S+?)[, ]+asku[.!]*$/i, '$1');
     // A lesson is on the board: "next", "go back" and "close" are for it.
     if (!this.teach && !this.settleApproval && !this.settleSoon && !this.settleQuestion && this.study.heard(text)) return;
     if (!this.teach && !this.settleApproval && !this.settleSoon && (!this.settleQuestion || this.state.soon) && this.watcher.heard(text)) { if (this.rounding) this.stop(); return; }
@@ -263,6 +273,9 @@ export class Pilot {
     }
     const naming = readNaming(text, this.store.settings.name, this.installed.names); if (naming) return this.rename(naming);
     if (this.listing && this.listMore(text)) return;
+    // Said by a small model, "timer cancelled" was not true.
+    const off = this.agent.running ? null : cancels(text); if (off) { const r = cancelled(this.store.settings.automations, off, /\ball\b/i.test(text)); if (r.left.length !== this.store.settings.automations.length) { this.store.set({ automations: r.left }); this.onDone(); } return this.tell(r.reply); }
+    if (!this.agent.running && asksBefore(text)) return this.tell(saidBefore(this.store.log));
     if (/automations?\b/i.test(text) && /^(?:delete|cancel|stop|remove|turn off|change|edit)\b/i.test(text)) return this.onSettings('Automations');
     if (/^(clear|clear (it|that|them|the screen|notes?|drawings?))[.!]?$/i.test(text)) { this.clear(); return this.set({ mode: 'rest' }); }
     if (/^(?:show|open|see|list) (?:me )?(?:my |the )?automations[.!?]?$/i.test(text)) { this.set({ mode: 'rest' }); return this.onSettings('Automations'); }
@@ -283,7 +296,7 @@ export class Pilot {
   }
   /** His own name for Asku, given, taken back or asked about (src/core/name.ts). The recognizer hears of it at once. */
   private rename(n: Naming): void {
-    if ('set' in n || 'clear' in n) { const s = this.store.set({ name: 'set' in n ? n.set : '' }); this.onDone(); if (this.state.listening) void this.helper.call('speech_hints', { hints: hintsWith(s.name, hintsFor(s.words, s.memory, this.installed.names, s.language)) }).catch(() => {}); }
+    if ('set' in n || 'clear' in n) { const s = this.store.set({ name: 'set' in n ? n.set : '' }); this.onDone(); if (this.state.listening) void this.helper.call('speech_hints', { hints: hintsWith(s.name, hintsFor(s.words, s.memory, this.installed.names, englishOf(s.language))) }).catch(() => {}); }
     this.tell(n.reply);
   }
   private tell(reply: string): void { this.answeredAt = Date.now(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'reply', reply }); }
@@ -434,17 +447,18 @@ export class Pilot {
     if (this.wait) { clearTimeout(this.wait); this.wait = null; } this.unfinished = '';
     this.set({ listening: on, heard: '' });
     if (on) { this.prepare(); this.lookAround(); }
-    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { locale: this.store.settings.language, hints: hintsWith(this.store.settings.name, hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, this.store.settings.language)), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
+    void this.helper.call(on ? 'speech_start' : 'speech_stop', on ? { ...(this.ears ? { ears: this.ears } : {}), locale: englishOf(this.store.settings.language), hints: hintsWith(this.store.settings.name, hintsFor(this.store.settings.words, this.store.settings.memory, this.installed.names, englishOf(this.store.settings.language))), ...(process.env.ASKU_SPEECH_FILE ? { file: process.env.ASKU_SPEECH_FILE } : {}) } : {}).catch(() => {});
     this.sounds.refresh();
   }
   setTyping(on: boolean): void { this.typing = on; if (on) this.answerSoon(false); }
   clear(): void { this.send(this.overlay, 'overlay:marks', [], undefined); }
 
   /** Words as they come. How long to wait for more depends on what was said, not on a fixed pause. */
-  private heard(text: string, final: boolean): void {
+  private heard(text: string, final: boolean, playing = false): void {
     if (!this.state.listening) return;
     if (this.wait) { clearTimeout(this.wait); this.wait = null; }
-    const all = asAsku(`${this.unfinished} ${text}`.trim(), this.store.settings.name); this.listSoon();
+    if (this.loud ||= playing) return this.heardOver(text, final);
+    const heardFirst = `${this.unfinished} ${text}`.trim(), all = asAsku(heardFirst, this.store.settings.name); this.listSoon();
     // Two seconds are short: "stop" counts as soon as it is heard, not when the sentence has ended.
     if (this.settleSoon && /\b(?:stop|no|nope|wait|don['’]?t|do not|cancel|hold on|never ?mind)\b/i.test(all)) {
       this.unfinished = ''; this.began = 0; this.set({ heard: '' }); void this.helper.call('speech_next').catch(() => {}); return this.answerSoon(false);
@@ -453,18 +467,82 @@ export class Pilot {
     this.set({ heard: understand(all, this.store.settings.words) });
     if (final) this.unfinished = all;   // after this the text starts again from nothing
     const whole = !this.agent.running && !!this.quick(all), wait = pauseAfter(all, whole, !whole && !this.busy && this.near(all));
-    this.ahead(whole ? '' : all);
+    this.ahead(whole ? '' : all); this.listenAgain(all, whole || this.waiting(), wait);
     let more = 0;
     const over = () => {
       // Already speaking again: the words take a moment to arrive. In a noisy room this does not go on forever.
       const quiet = Date.now() - this.voice.at; if (quiet < 450 && more < 4050) { const rest = Math.max(30, 450 - quiet); more += rest; this.wait = setTimeout(over, rest); return; }
-      this.ahead(''); this.readied = false; this.wait = null; this.unfinished = ''; this.set({ heard: '' });
+      const again = this.twice?.all === all ? this.twice.got : null; this.listenAgain('', true, 0);
+      this.ahead(''); this.readied = false; this.wait = null; this.unfinished = ''; if (!again) this.set({ heard: '' });
       void this.helper.call('speech_next').catch(() => {});
+      const act = (all: string) => {
       const said = all.replace(/[\s,]+(and|then|or|but|so|with|the|a|an|to|for|please)[.…,]*$/i, '');
       if (this.quick(said) || !abandoned(all)) this.request(said);
-      this.began = 0; this.handed = Date.now();
+      this.handed = Date.now();
+      };
+      this.began = 0;
+      // What was said first is done first, also when only this one had to be read again.
+      if (!again && !this.reading) return act(all);
+      const mine: Promise<void> = Promise.all([again ?? all, this.reading]).then(([text]) => { if (this.reading === mine) this.reading = null; if (this.state.heard && !this.began) this.set({ heard: '' }); if (this.state.listening) act(text); });
+      this.reading = mine;
     };
-    this.wait = setTimeout(over, wait);
+    this.wait = setTimeout(over, wait); this.hurry = over;
+  }
+  private hurry: (() => void) | null = null;
+  /** The app he opened last on their word, for "close it". */
+  private openedApp: { name: string; at: number } | null = null;
+  /** Where Whisper is (ears/), or nothing: then only the system's own recognizer listens. */
+  ears = '';
+  private twice: { all: string; got: Promise<string> } | null = null; private soonAgain: NodeJS.Timeout | null = null; private reading: Promise<void> | null = null;
+  /**
+   * In the pause after a sentence Whisper reads its sound once more, so its better words are there when the pause is over. A
+   * command that is clear already doesn't wait for that. Too late or not sure, and the first hearing counts.
+   */
+  private listenAgain(all: string, clear: boolean, wait: number): void {
+    if (this.soonAgain) { clearTimeout(this.soonAgain); this.soonAgain = null; } this.twice = null;
+    if (clear || !this.ears || all.split(/\s+/).length < 3) return;
+    this.soonAgain = setTimeout(() => {
+      this.soonAgain = null; const own = this.store.settings.name;
+      this.twice = { all, got: this.helper.call<{ text: string; silence: number }>('speech_check', {}, 3500).then((r) => { const t = asAsku(clearer(all, r.text, r.silence), own); return byName(all) && !byName(t) ? `Asku, ${t}` : t; }).catch(() => all) };
+      // Clear by now: nobody has to wait for the rest of the pause.
+      const mine = this.twice; void mine.got.then((t) => { if (this.twice === mine && this.wait && t !== all && !this.agent.running && !dangling.test(t) && (this.quick(t) || (!this.busy && this.near(t)))) { clearTimeout(this.wait); this.hurry?.(); } });
+    }, Math.min(300, wait - 50));
+  }
+  /** Another app has been playing aloud since this sentence began. */
+  private loud = false; private hailed = 0; private sure: { words: string; at: number } | null = null; private hinted = 0;
+  /**
+   * Words heard while a film or music plays. The microphone can't tell a person from a loudspeaker, so only what is said with his
+   * name counts, a yes too. To stop him needs no name: a stop too many does no harm.
+   */
+  private heardOver(text: string, final: boolean): void {
+    this.ahead(''); this.listenAgain('', true, 0); this.readied = false; this.listSoon();
+    const own = this.store.settings.name.trim(), raw = `${this.unfinished} ${text}`.trim(), now = Date.now();
+    const all = own ? raw.replace(new RegExp(`(?<![\\p{L}\\p{N}])${own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), 'Asku') : raw;
+    if (final) this.unfinished = raw;
+    const end = (said: string | null): void => {
+      this.wait = null; this.loud = false; this.hailed = 0; this.sure = null; this.unfinished = ''; this.began = 0; if (this.state.heard) this.set({ heard: '' });
+      void this.helper.call('speech_next').catch(() => {}); if (said) this.request(said); this.handed = Date.now();
+    };
+    if (this.settleSoon && /\b(?:stop|no|nope|wait|don['’]?t|do not|cancel|hold on|never ?mind)\b/i.test(all)) { end(null); return this.answerSoon(false); }
+    if (this.busy && /^(?:(?:no|ok|okay|please)[, ]+)*(?:stop|cancel|wait|hold on)(?: (?:it|that|now|please))*[.!]*$/i.test(all)) { end(null); return this.stop(); }
+    const part = withName(all, (w) => !!this.quick(w) || (this.waiting() && (plainYes(w) || no.test(w))));
+    if (!part) {
+      if (this.state.heard) this.set({ heard: '' }); if (all.split(/\s+/).length > 80) return end(null);
+      this.wait = setTimeout(() => {
+        // It may have been the person after all. He says once how to reach him, and not for every line of a film.
+        const order = !!this.quick(all) || (all.split(/\s+/).length <= 12 && /^(?:(?:can|could|will) you |please |hey |now )*(?:open|play|pause|stop|close|search|find|go (?:to|back)|show|turn|minimi[sz]e|scroll|skip|increase|decrease|summari[sz]e)\b/i.test(all));
+        const maybe = !this.busy && !this.waiting() && (this.state.mode === 'rest' || this.state.mode === 'reply') && Date.now() - this.hinted > 90_000 && order; end(null);
+        if (maybe) { this.hinted = Date.now(); const reply = '**Was that for me?** Something is playing, so please say “Asku” first.'; this.tell(reply); setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000); }
+      }, 1500);
+      return;
+    }
+    this.hailed ||= now; this.began ||= now; this.set({ heard: understand(part, this.store.settings.words) });
+    // The film talks on and its words land behind theirs. A command that was clear by itself is kept as it was, unless it goes on.
+    const whole = !this.agent.running && !!this.quick(part);
+    if (whole) { if (this.sure?.words !== part) this.sure = { words: part, at: now }; }
+    else if (this.sure && (!part.startsWith(this.sure.words) || /^[, ]*(?:and|then|or|for|on|in|at|to|of|with|from|by|about)\b/i.test(part.slice(this.sure.words.length)))) this.sure = null;
+    const wait = Math.min(pauseAfter(part, whole), this.hailed + 8000 - now, this.sure ? this.sure.at + 900 - now : Infinity), said = this.sure?.words ?? part;
+    this.wait = setTimeout(() => end(said), Math.max(0, wait));
   }
   /**
    * A longer request that is clear by itself. Should more come after all, he starts again with the whole sentence (see
@@ -503,7 +581,8 @@ export class Pilot {
     const said = text.replace(/\b(u+h+|u+m+|h+m+|er+|ah+|mm+)\b[,.]?/gi, '').trim();
     if (!/[\p{L}\p{N}]{2}/u.test(said)) return;
     // In front of the camera people talk to each other. Only what is meant for Asku counts.
-    if (this.camera.open && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !byName(said) && !cameraWords(said, this.camera) && !seenProduct(said)) return;
+    // Once its window is minimized or under another one, they are doing something else, and he hears them as always.
+    if (this.camera.open && !this.camera.away && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !byName(said) && !cameraWords(said, this.camera) && !seenProduct(said) && !aboutWindow(said, this.quick(said))) return;
     if (onlySwearing(said)) return;
     // While he takes notes of a call, what is said belongs to the call. Only his name, or words about the notes, are for him.
     if (this.notes.since && !this.settleApproval && !this.settleSoon && !this.settleQuestion && !this.settleMore && !byName(said) && !this.notes.meant(said)) return;
@@ -538,7 +617,7 @@ export class Pilot {
       const shot = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 200, excludePids: [process.pid] }).catch(() => null), s = this.store.settings;
       const site = shot && !isBlockedApp(shot.app, s.blockedApps) ? siteInFront(shot) : null; if (!shot || !site || site === 'new tab' || site === 'web' || site === 'linkedin') return;
       this.titles = [shot.window, ...shot.elements.filter((e) => e.role === 'tab' || (e.role === 'link' && e.name.length > 12)).map((e) => e.name)].slice(0, 80);
-      void this.helper.call('speech_hints', { hints: hintsWith(s.name, [...namesOn(this.titles), ...hintsFor(s.words, s.memory, this.installed.names, s.language)].slice(0, 100)) }).catch(() => {});
+      void this.helper.call('speech_hints', { hints: hintsWith(s.name, [...namesOn(this.titles), ...hintsFor(s.words, s.memory, this.installed.names, englishOf(s.language))].slice(0, 100)) }).catch(() => {});
     }, wait);
   }
   /** Learns a name from a correction or from saying it again, then reads the words the way this person means them. */
@@ -630,12 +709,22 @@ export class Pilot {
   private async stillInFront(): Promise<{ app: string; window: string; pid?: number }> { return this.seen && Date.now() - this.seen.at < 300 ? this.seen.it : this.inFront(); }
   /** Goes on in the same tab when that is what a person would do, and opens a new one otherwise. */
   private async openPage(url: string): Promise<void> {
-    const front = await this.stillInFront(); this.seen = null;
+    let front = await this.stillInFront(); this.seen = null;
+    // YouTube is open in the browser behind the app in front: a person would go back to it, not open it twice.
+    if (isMac && !browsers.test(front.app.trim()) && sameTab('youtube', url)) {
+      const behind = await this.helper.call<{ pid?: number; app?: string; window?: string }>('browser_page').catch(() => ({} as { pid?: number; app?: string; window?: string }));
+      if (behind.pid && behind.app && siteInFront({ app: behind.app, window: behind.window ?? '' }) === 'youtube' && !isBlockedApp(behind.app, this.store.settings.blockedApps)) {
+        await this.helper.call('focus', { pid: behind.pid }).catch(() => {});
+        for (const until = Date.now() + 1200; Date.now() < until && !this.starting?.stopped; await sleep(80)) { const now = await this.inFront(); if (now.pid === behind.pid && siteInFront(now) === 'youtube') { front = now; break; } }
+        this.seen = null;
+      }
+    }
     if (sameTab(siteInFront(front), url) && !isBlockedApp(front.app, this.store.settings.blockedApps)) {
       // Keys go to this browser or nowhere: in a chat that comes to the front meanwhile, the Return would send.
       const pc = this.computer(), c = isMac ? 'cmd' : 'ctrl', was = this.place; this.place = front.pid && front.pid !== process.pid ? front.pid : 0;
       // The browser may finish an address by itself while it is typed. Delete takes that away.
-      try { await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ } finally { this.place = was; }
+      try {
+        await pc.key(`${c}+l`); await sleep(60); await pc.type(url); await pc.key('delete'); await pc.key('enter'); return; } catch { /* a new tab always works */ } finally { this.place = was; }
     }
     await this.helper.call('open_url', { url });
   }
@@ -670,16 +759,32 @@ export class Pilot {
           const named = steps.slice(0, i).findLast((x) => x.do === 'app' && browsers.test(x.name));
           if (q.url.startsWith('maps:')) await shell.openExternal(q.url);
           else if (q.url.startsWith('settings:')) await shell.openExternal(settingsPage(q.url.slice(9), isMac));
-          else if (steps.length === 1 || steps.every((x, n) => n === i || x.do === 'scroll')) { await this.openPage(q.url); if (next?.do === 'scroll') await sleep(1800); } else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
+          else if (steps.length === 1 || steps.every((x, n) => n === i || x.do === 'scroll')) {
+            await this.openPage(q.url); if (next?.do === 'scroll') await sleep(1800);
+            // A new Google file takes a few seconds. Said before it is there, the next words would be typed somewhere else.
+            const kind = ({ sheets: 'sheets', docs: 'docs', slides: 'slides', forms: 'forms' } as Record<string, string>)[/^https:\/\/(\w+)\.new\b/.exec(q.url)?.[1] ?? ''];
+            if (kind) { let there = false; for (const until = Date.now() + 12_000; !there && Date.now() < until && !this.starting?.stopped; there || await sleep(150)) there = new RegExp(`^untitled .*google ${kind}`, 'i').test((await this.inFront()).window); if (there) await sleep(1500); }
+          } else if (named?.do !== 'app' || !await this.openIn(named.name, q.url)) await shell.openExternal(q.url);
         }
         else if (q.do === 'keys' || q.do === 'type') {
-          const { apps } = await this.helper.call<{ apps: { name: string; pid?: number; front: boolean }[] }>('apps'), front = apps.find((a) => a.front);
+          // While they type to Asku on Windows his own bar is in front. The keys go to the app they came from.
+          // A big app such as Excel takes a while to start. Keys pressed before it is there go somewhere else.
+          const from = i ? steps[i - 1]! : null; if (from?.do === 'app') { let up = false; for (const until = Date.now() + 20_000, t = Date.now(); !up && Date.now() < until && !this.starting?.stopped; up || await sleep(120)) { const now = await this.inFront(); up = sameApp(now.app, from.name) && (!!now.window || Date.now() - t > 2500); } if (!up) throw new Error('not there'); if (/excel|word|powerpoint/i.test(from.name)) await sleep(700); }
+          const { apps } = await this.helper.call<{ apps: { name: string; pid?: number; front: boolean }[] }>('apps'), front = apps.find((a) => a.front && a.pid !== process.pid) ?? apps.find((a) => !!a.pid && a.pid === this.front);
           if (isBlockedApp(front?.name ?? '', blocked)) throw new Error('blocked');
           // YouTube's keys are plain letters. In a search box or a comment they would be typed.
           if (q.do === 'keys' && q.page && !(i && 'page' in steps[i - 1]!) && !await this.pageHears()) throw new Error('typing');
           this.place = front?.pid && front.pid !== process.pid ? front.pid : 0;   // the words and their Return belong together
+          const book = q.do === 'keys' && newFile(q.say) ? (await this.inFront()).window : null;
           if (q.do === 'keys') { await pc.key(q.keys); if (next?.do === 'type') await sleep(150); } else { await pc.type(q.text); if (q.enter) await pc.key('enter'); }
           this.place = 0;
+          // Said only when it is true: the new book has a window of its own.
+          if (book !== null) { let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !this.starting?.stopped; there || await sleep(120)) { const now = await this.inFront(); there = /excel|word|powerpoint/i.test(now.app) && !!now.window && now.window !== book; } if (!there) {
+            // Office that was never set up stands at its welcome window, and no file opens until they have gone through it.
+            const now = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 200, excludePids: [process.pid] }).catch(() => null);
+            if (now && /excel|word|powerpoint/i.test(now.app) && now.elements.some((e) => /^(?:get started with (?:office|microsoft)|sign in to (?:office|microsoft|activate)|activate (?:office|microsoft))/i.test(e.name.trim()))) { this.tell(`**${now.app} wants to be set up first.** It is showing its welcome window. Please go through that once, then ask me again.`); return true; }
+            throw new Error('no new file');
+          } }
         } else if (q.do === 'scroll') { const p = screen.getCursorScreenPoint(), d = isMac ? p : screen.dipToScreenPoint(p); await pc.scroll(d.x, d.y, 0, q.dy); }
       }
       // "Keep that on one side", then "open Word": the new window takes the half that is free.
@@ -687,9 +792,10 @@ export class Pilot {
     } catch { return false; }
     const find = steps.findLast((q) => q.do === 'url' && /youtube\.com\/results\?/.test(q.url)); if (find?.do === 'url') this.sought = { what: searched(find.url), at: Date.now() };
     const ms = Date.now() - started, reply = last.do === 'file' ? told : last.do === 'say' ? last.text : last.do === 'keys' ? last.say : last.do === 'window' ? (last.how === 'side' && this.sided ? windowSays[this.sided.side] : windowSays[last.how]) : last.do === 'scroll' || last.do === 'type' ? '' : last.do === 'url' && /[?&](?:search_query|q|k|_nkw)=/.test(last.url) && last.name !== 'the weather' ? `Searched ${last.name} for “${searched(last.url)}”.` : `${verb(last).replace('Opening', 'Opened').replace('Closing', 'Closed')}.`;
+    const lastApp = steps.findLast((q) => q.do === 'app' || q.do === 'quit'); const settings = steps.findLast((q) => q.do === 'url' && q.url.startsWith('settings:')); if (settings) this.openedApp = { name: isMac ? 'System Settings' : 'Settings', at: Date.now() }; else if (lastApp) this.openedApp = lastApp.do === 'app' ? { name: lastApp.name, at: Date.now() } : null;
     this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: verb(steps[0]!), ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
     this.answeredAt = Date.now();
-    this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false });
+    this.set({ mode: reply ? 'reply' : 'rest', reply, steps: [], ms, cost: 0, canSave: false }); if (last.do === 'app' && !browsers.test(last.name)) void this.watchPrompt(last.name).catch(() => {});
     // Nothing to read here, so it leaves by itself. An answer stays.
     if (last.do !== 'say' && last.do !== 'file') setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 1600);
     return true;
@@ -712,10 +818,20 @@ export class Pilot {
     const started = Date.now(); this.clear();
     this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Finding it' });
     try {
-      const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 400, excludePids: [process.pid] });
+      const look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
       // A page that is still loading has no results yet.
-      let shot = await look(), it = results(site, shot.elements)[n];
-      for (const until = Date.now() + 5000; !it && Date.now() < until && siteInFront(shot) === site && !this.starting?.stopped; it = results(site, shot.elements)[n]) { await sleep(150); shot = await look(); }
+      const shop = Object.hasOwn(shopName, site), list = () => shop ? offers(shot.elements, site).map((o) => o.it) : results(site, shot.elements);
+      let shot = await look(), it = list()[n];
+      for (const until = Date.now() + 5000; !list().length && Date.now() < until && siteInFront(shot) === site && !this.starting?.stopped; it = list()[n]) { await sleep(150); shot = await look(); }
+      // In a small window the third one is below the edge, or only a sliver of it shows. They are counted from the top while it scrolls.
+      const order = list().map((e) => e.name), whole = (e: { rect: number[] } | undefined) => !!e && e.rect[3]! >= 14;
+      // A row of Shorts in between fills the page for a while, so the place to scroll at stays the same.
+      const [x, y, w, h] = list()[0]?.rect ?? [0, 0, 0, 0];
+      for (let i = 0; !whole(it) && w && i < 14 && siteInFront(shot) === site && !this.starting?.stopped; i++) {
+        await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 16 }); await sleep(260); shot = await look();
+        for (const e of list()) if (!order.includes(e.name)) order.push(e.name);
+        it = list().find((e) => e.name === order[n])!;
+      }
       if (!it || siteInFront(shot) !== site || isBlockedApp(shot.app, this.store.settings.blockedApps) || this.starting?.stopped) return false;
       const title = titleOf(it.name), say = site === 'youtube' ? 'Playing' : 'Opening'; this.set({ status: `${say} ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
@@ -793,6 +909,7 @@ export class Pilot {
   /** "Write a packing list" with an empty page in front: typed while the model is still writing it. False when that is not the case, or when nothing came. */
   private async writeNow(words: string): Promise<boolean> {
     const s = this.store.settings, src = fromNotes(words), page = this.page; let inApp = src ? (src.app ? { app: src.app, text: src.ask } : null) : pageIn(words);
+    if (page && !src && !inApp && Date.now() - page.at < 1_800_000 && reworks(words)) { const did = await this.rework(words, page); if (did) return true; if (this.starting?.stopped) return true; }
     const ask = src?.ask ?? inApp?.text ?? words, kind = src?.kind ?? piece(ask); if (!kind && !(page && oneMore(words, page.text))) return false;
     const started = Date.now(), see = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 160, excludePids: [process.pid] }).catch(() => null);
     // "From my notes": they are read first, while they are still where they were, and what they say is all that gets written.
@@ -804,8 +921,13 @@ export class Pilot {
       // No app named: a new page in the app the notes are in, or the system's plain editor for a file.
       inApp ??= { app: notes.app && /^(?:notes|textedit|pages|microsoft word|notepad|wordpad)$/i.test(notes.app) ? notes.app : isMac ? 'TextEdit' : 'Notepad', text: src.ask };
     }
-    let shot = inApp ? null : await see();
-    if (inApp) {
+    const docs = inApp?.app === 'Google Docs'; let shot = inApp ? null : await see();
+    if (docs) {
+      if (!kind || against(s.instructions, 'google docs') || touches(s.instructions, [{ do: 'url', url: 'https://docs.new', name: 'Google Docs' }])) return false;
+      this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Opening Google Docs' }); await this.openPage('https://docs.new');
+      for (const until = Date.now() + 15_000; !shot && Date.now() < until && !this.starting?.stopped; await sleep(150)) if (/^untitled document.*google docs/i.test((await this.inFront()).window)) { await sleep(1800); shot = await see(); }
+      if (!shot || this.starting?.stopped || !/^untitled document.*google docs/i.test(shot.window)) return false;
+    } else if (inApp) {
       const mine = s.instructions; if (!kind || against(mine, inApp.app) || isBlockedApp(inApp.app, s.blockedApps)) return false;
       this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: `Opening ${inApp.app}` });
       try {
@@ -833,7 +955,7 @@ export class Pilot {
       try { await pc.key(isMac ? 'cmd+down' : 'ctrl+end'); await pc.type(`\n${line}`); } catch { return false; }
       page!.text += `\n${line}`; return done(`**${line.slice(2)}** is on the list.`, 'Added a line', null, 0, 0);
     }
-    const sheet = kind ? emptyPage(shot) : null; if (!sheet) return false;
+    const sheet = kind ? docs || emptyPage(shot) : null; if (!sheet) return false;
     const who = this.pick(words), quit = new AbortController(); if (this.starting) this.starting.quit = quit;
     this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: who.provider === 'local' && s.provider !== 'local' && Date.now() - this.saidOffline < 20_000 ? 'No internet, using this computer' : who.provider === 'local' && !this.engine.awake(who.model) ? 'Waking up' : `Writing the ${kind}` });
     let text = '', over = false, put = '', used = { input: 0, output: 0, cached: 0 }; this.writing = quit; this.startedAt = started;
@@ -849,7 +971,7 @@ export class Pilot {
         // Word makes a list of its own from a dash.
         const next = all.slice(put.length); if (!put) this.set({ status: `Writing the ${kind}` });
         const front = await this.inFront(); if (front.app !== shot.app) { quit.abort(); break; }
-        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: true, ...this.there() }); put = all;
+        await this.helper.call('type', { text: /\bword\b/i.test(shot.app) ? next.replace(/^- /gm, '• ') : next, whole: true, ...this.there() }, typingTime(next)); put = all;
       }
       if (quit.signal.aborted) { if (this.state.mode === 'work') this.set({ ...structuredClone(restingBar), listening: this.state.listening }); return true; }
       await whole; if (!put && notes) return done(`**I left the page empty.** Your notes in ${notes.from} say nothing about that, and I don’t make things up.`, 'Read the notes', who, used.input, used.output);
@@ -857,8 +979,32 @@ export class Pilot {
     } catch (e) { if (quit.signal.aborted) return true; if (!put) return false; return done(`**Only part of the ${kind} is there.** ${e instanceof Error ? e.message : ''}`.trim(), `Started the ${kind}`, who, used.input, used.output); }
     finally { this.writing = null; quit.abort(); }   // the model has nothing left to write for
     this.page = { app: shot.app, text: put, ask, at: Date.now() };
+    // Google shows its page to nobody, so it is copied and read before he says that it is there.
+    if (docs) { this.place = shot.pid; const read = async () => { const t = await pc.copyAll!().catch(() => null); return t; }; let got = await read();
+      // Google drops a word now and then while its new page is still loading. The page holds nothing but this text, so it is written once more.
+      if (got?.trim() && !onlyMine(got, put) && !this.starting?.stopped && /^untitled document.*google docs/i.test((await this.inFront()).window)) { await pc.key(isMac ? 'cmd+a' : 'ctrl+a'); await sleep(200); await this.helper.call('type', { text: put, whole: true, ...this.there() }, typingTime(put)); await sleep(900); got = await read(); }
+      await pc.key('right').catch(() => {}); if (!got || !onlyMine(got, put)) return done(got?.trim() ? `**Your ${kind} may not be whole.** Please look it over in the document.` : `**I couldn’t write into the document.** It is open, so click in it and ask me again.`, `Tried to write the ${kind}`, who, used.input, used.output); }
     const odd = notes ? notInNotes(put, notes.text, ask) : [];
-    return done(notes ? `**Your ${kind} is on the page, written from your notes in ${notes.from}.** It isn’t saved yet.${odd.length ? ` Please check ${odd.map((o) => `“${o}”`).join(', ')}: I don’t find ${odd.length > 1 ? 'them' : 'it'} in your notes.` : ''}` : `**Your ${kind} is on the page.** It isn’t saved yet.`, notes ? `Wrote the ${kind} from ${notes.from}` : `Wrote the ${kind}`, who, used.input, used.output);
+    return done(notes ? `**Your ${kind} is on the page, written from your notes in ${notes.from}.** It isn’t saved yet.${odd.length ? ` Please check ${odd.map((o) => `“${o}”`).join(', ')}: I don’t find ${odd.length > 1 ? 'them' : 'it'} in your notes.` : ''}` : `**Your ${kind} is on the page.**${/^(?:notes|google keep)$/i.test(shot.app.trim()) || /google docs/i.test(shot.window) ? '' : ' It isn’t saved yet.'}`, notes ? `Wrote the ${kind} from ${notes.from}` : `Wrote the ${kind}`, who, used.input, used.output);
+  }
+  /** "Make the whole thing shorter": the text he just wrote, once more and in its place. False, with nothing touched, when anything else stands on that page. */
+  private async rework(words: string, page: NonNullable<Pilot['page']>): Promise<boolean> {
+    const s = this.store.settings, started = Date.now(), front = await this.inFront(); if (!front.pid || front.app !== page.app || isBlockedApp(front.app, s.blockedApps)) return false;
+    const read = () => this.helper.call<{ text: string }>('read_text', { pid: front.pid, max: 24_000 }, 5000).then((r) => r?.text ?? '').catch(() => '');
+    if (!onlyMine(await read(), page.text)) return false;
+    const who = this.pick(words), quit = new AbortController(); if (this.starting) this.starting.quit = quit; this.writing = quit;
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Writing it again' });
+    try {
+      const provider = await this.connect(who), r = await provider.complete({ system: writerPrompt(s.instructions, ''), tools: [], turns: [{ role: 'user', text: reworkTurn(words, page.text) }], signal: quit.signal, max: 1500, onText: () => {} }), text = ready(r.text, true);
+      if (quit.signal.aborted) return true; if (text.length < 8 || text.trim() === page.text.trim()) return false;
+      // They may have typed or gone elsewhere while it was being thought of.
+      if ((await this.inFront()).pid !== front.pid || !onlyMine(await read(), page.text)) return false;
+      this.place = front.pid; await this.computer().key(isMac ? 'cmd+a' : 'ctrl+a'); await sleep(80);
+      await this.helper.call('type', { text: /\bword\b/i.test(front.app) ? text.replace(/^- /gm, '• ') : text, whole: true, ...this.there() }, typingTime(text));
+      this.page = { ...page, text, at: Date.now() }; const ms = Date.now() - started, reply = `**Written again, ${text.split(/\s+/).length} words instead of ${page.text.split(/\s+/).length}.** ${isMac ? 'Command' : 'Control'}+Z brings the old one back.`;
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: 'Wrote it again', ms }], ms, model: who.model, input: r.usage.input, output: r.usage.output, cost: costOf(who.model, r.usage.input, r.usage.output) }); this.agent.told(words, reply); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, canSave: false }); return true;
+    } catch { return quit.signal.aborted; } finally { this.writing = null; quit.abort(); }
   }
   /** The notes that are meant: a text that is open in an app for writing, front to back, or a file they named. Null when there are none. */
   private async readNotes(src: FromNotes): Promise<Notes | null> {
@@ -876,7 +1022,50 @@ export class Pilot {
     const text = (await notesText(f.path, isMac)).trim(); return text.length >= 20 ? { from: `“${f.name}”`, text } : null;
   }
   /** "Play the most viewed…": compares the views on the page and opens the highest. False when the page doesn't show them. */
-  private async playTop(words: string, what: string): Promise<boolean> {
+  /** Whose videos he showed last, for "his newest one". */
+  private creator: (Creator & { at: number }) | null = null;
+  /** The newest, the oldest or the most viewed video of one channel, from the channel's own list, with no model. */
+  private async fromChannel(words: string, named: string, order: Order, n: number): Promise<boolean> {
+    const started = Date.now(), over = () => !!this.starting?.stopped, look = () => this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] });
+    this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'Opening the channel' });
+    try {
+      let shot = await look(); if (isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
+      const kept = this.creator && Date.now() - this.creator.at < 1_800_000 ? this.creator : null; let who: Creator | null = named ? (kept && creatorIn(named, [{ id: 0, role: 'link', name: `Go to channel ${kept.name}`, rect: [0, 0, 1, 1] }]) ? kept : null) : siteInFront(shot) === 'youtube' ? ownerIn(shot.elements) ?? kept : kept;
+      if (who && !who.handle && kept?.name === who.name) who = kept;
+      const name = named || who?.name; if (!name) return false;
+      if (!who?.handle) {
+        await this.openPage(`https://www.youtube.com/results?search_query=${encodeURIComponent(name)}`); who = null;
+        for (const until = Date.now() + 8000; !who?.handle && Date.now() < until && !over(); await sleep(120)) { shot = await look(); if (siteInFront(shot) === 'youtube' && showsSearch(shot.window, name)) who = creatorIn(name, shot.elements); }
+      }
+      if (!who?.handle || over()) return false;
+      const { handle } = who; this.creator = { name: who.name, handle, at: Date.now() };
+      await this.openPage(`https://www.youtube.com/${handle}/videos`);
+      const press = (e: { id: number }) => this.helper.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }), chip = () => shot.elements.find((e) => e.role === 'tab' && e.name === order), mine = () => siteInFront(shot) === 'youtube' && shot.elements.some((e) => e.name.trim() === handle);
+      // Under a tall banner the videos are below the edge of the window: first the button, then down to them.
+      let seenChip = 0, ready = false; for (const until = Date.now() + 8000; !ready && Date.now() < until && !over(); ready || await sleep(120)) { shot = await look(); const list = results('youtube', shot.elements).length; if (mine() && chip()) seenChip ||= Date.now(); ready = mine() && !!chip() && (list > 0 || Date.now() - seenChip > 900); }
+      if (!ready || over()) return false; const names = () => results('youtube', shot.elements).map((e) => e.name);
+      if (chip()!.value !== 'on') {
+        const before = names().join('|'), pressed = Date.now(); this.set({ status: order === 'Popular' ? 'Sorting by most viewed' : 'Finding the oldest' }); await press(chip()!); let had = '';
+        ready = false; for (const until = Date.now() + 6000; !ready && Date.now() < until && !over(); ready || await sleep(200)) { shot = await look(); const now = names().join('|'); ready = mine() && chip()?.value === 'on' && (before ? !!now && now !== before && now === had : Date.now() - pressed > 1200); had = now; }
+        if (!ready || over()) return false;
+      }
+      if (!names().length) {
+        const [x, y, , h] = chip()!.rect; await this.helper.call('scroll', { x: x + 160, y: y + h / 2, dx: 0, dy: 26 }); let had = '';
+        for (const until = Date.now() + 4000; Date.now() < until && !over(); await sleep(200)) { shot = await look(); const now = names().join('|'); if (now && now === had) break; had = now; }
+        if (!names().length || siteInFront(shot) !== 'youtube' || over()) return false;
+      }
+      const seen = names();
+      for (let i = 0; seen.length < n && i < 4 && !over(); i++) { const [x, y, w, h] = results('youtube', shot.elements)[0]!.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 30 }); await sleep(350); shot = await look(); for (const t of names()) if (!seen.includes(t)) seen.push(t); }
+      const it = results('youtube', shot.elements).find((e) => e.name === seen[n - 1]); if (!it || over()) return false;
+      const title = titleOf(it.name); this.set({ status: `Playing ${title.slice(0, 40)}` }); const old = tubeTitle(shot.window); await press(it);
+      let there = false; for (const until = Date.now() + 5000; !there && Date.now() < until && !over(); await sleep(60)) { const now = await this.inFront(), t = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!t && t !== old; }
+      if (!there) return false;
+      const ms = Date.now() - started, place = n > 1 ? `${placeName(n)} ` : '', reply = `Playing **“${title}”**, the ${place}${order === 'Popular' ? 'most viewed' : order === 'Latest' ? 'newest' : 'oldest'} video from ${who.name}.`; this.skipAds();
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+      this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false }); return true;
+    } catch { return false; }
+  }
+  private async playTop(words: string, what: string, n = 1): Promise<boolean> {
     const started = Date.now(); this.clear(); this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: what ? 'Searching YouTube' : 'Comparing the views' });
     try {
       let deep = 0; const on = new Map<string, number>(), steps: LogStep[] = []; let mark = started; const step = (text: string) => { steps.push({ text, ms: Date.now() - mark }); mark = Date.now(); };
@@ -899,7 +1088,7 @@ export class Pilot {
           const [x, y, w, h] = results('youtube', shot.elements)[0]?.rect ?? list[0]!.it.rect; await this.helper.call('scroll', { x: x + w / 2, y: y + h / 2, dx: 0, dy: 16 }); deep++; await sleep(120);
           const now = await look(); if (!here(now)) return false; shot = now; const fresh = watched(now.elements).filter((r) => !list.some((o) => o.it.name === r.it.name)); if (!fresh.length) break; for (const x of fresh) on.set(x.it.name, deep); list.push(...fresh);
         }
-        top = topViewed(again || what, list); step(`Compared ${list.length} videos`);
+        top = topViewed(again || what, list, n); step(`Compared ${list.length} videos`);
         // When every word they said fits the top one, nobody has to think about it. Otherwise a model says which ones are meant.
         if (!what || (top && fits(again || what, top.title)) || (who.provider === 'local' && (top || round))) break;
         let said: ReturnType<typeof fitting> = null;
@@ -907,7 +1096,7 @@ export class Pilot {
           // Waking a model on this computer can take long too, so the limit and Stop count for both.
           const signal = AbortSignal.any([quit.signal, AbortSignal.timeout(who.provider === 'local' ? 6000 : 5000)]), late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
           const r = await Promise.race([late, this.connect(who).then((it) => it.complete({ system: 'You pick videos for someone. Answer in the one line asked for.', tools: [], turns: [{ role: 'user', text: fitQuestion(words, sought, list, new Date().toDateString()) }], signal, max: 400 }))]);
-          input += r.usage.input; output += r.usage.output; said = fitting(r.text, list);
+          input += r.usage.input; output += r.usage.output; said = fitting(r.text, list, n);
         } catch { /* the views on the page still count */ }
         if (this.starting?.stopped) return false;
         if (said && 'play' in said) { top = said.play; break; }
@@ -927,7 +1116,7 @@ export class Pilot {
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; for (const until = Date.now() + 4000; !there && Date.now() < until && !this.starting?.stopped; await sleep(60)) { const now = await this.inFront(); there = siteInFront(now) === 'youtube' && now.window !== shot.window; }
       if (!there || this.starting?.stopped) return false;
-      this.skipAds(); const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the most views of those that fit: ${top.seen}.`;
+      this.skipAds(); const ms = Date.now() - started, reply = `**Playing “${title}”.** ${again ? `The first results didn't fit, so I searched for “${again}”. ` : ''}It has the ${n > 1 ? `${placeName(n)} ` : ''}most views of those that fit: ${top.seen}.`;
       this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: (step(`Played “${title}”`), steps), ms, model: input ? who.model : 'no model needed', input, output, cost: input ? costOf(who.model, input, output) : 0 }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: input ? costOf(who.model, input, output) : 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 6000);
@@ -1644,7 +1833,7 @@ export class Pilot {
   }
   /** One value into one field. False when another window has the keyboard. What came of it is read from the page afterwards. */
   private async putIn(f: Field, values: string[], again: boolean): Promise<boolean> {
-    const h = this.helper, e = f.e, click = () => h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }), type = (text: string, element?: number) => h.call('type', { text, ...(element === undefined ? {} : { element }), ...this.there() }, 60_000), key = (keys: string) => h.call('key', { keys, ...this.there() });
+    const h = this.helper, e = f.e, click = () => h.call('click', { element: e.id, button: 'left', count: 1, restorePointer: true }), type = (text: string, element?: number) => h.call('type', { text, ...(element === undefined ? {} : { element }), ...this.there() }, typingTime(text)), key = (keys: string) => h.call('key', { keys, ...this.there() });
     if (values.some(hasCardNumber)) return true;
     try {
       if (e.role !== 'popup') {
@@ -1742,6 +1931,21 @@ export class Pilot {
     const plan = findRoute(this.store.settings.routes, words) ? null : plans(words, this.planHost(), this.plansState), planned = plan ? await plan() : false;
     if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     if (planned === true) return; if (planned) note += planned.note;
+    // "How much space is left", "the biggest file in my downloads": this computer's own numbers, and no guess.
+    const about = findRoute(this.store.settings.routes, words) ? null : mineAsk(words);
+    if (about) {
+      const started = Date.now(), reply = await answerMine(about); if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      if (reply) { const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: 'Looked at this computer', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone(); return this.tell(reply); }
+    }
+    // "Close that prompt", "what does this pop-up say": the small window that is in front, and nothing else.
+    const popup = findRoute(this.store.settings.routes, words) ? null : popupAsk(words);
+    if (popup) {
+      const started = Date.now(), p = await this.promptIn((await this.inFront()).app);
+      if (p) {
+        const press = popup === 'read' ? null : popupPress(p, popup), reply = popup === 'read' ? `**${p.app} says:** ${popupSays(p)} You can choose ${p.buttons.map((b) => `“${b.name}”`).join(' or ')}.` : press ? await this.pressIn(p, press) : await this.settlePrompt(p.app, true), ms = Date.now() - started;
+        this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: 'Looked at the prompt', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.agent.told(words, reply); this.onDone(); return this.tell(reply);
+      }
+    }
     // Words for someone else come first: what they say may sound like a task for Asku.
     const post = findRoute(this.store.settings.routes, words) ? null : message(words, this.installed.names);
     if (post) {
@@ -1806,7 +2010,12 @@ export class Pilot {
       note += sent;
     }
     let quick = seen ? null : this.quick(words), site: Site | null = null;
-    if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim()); }
+    // A question wants an answer and not only a page of results. The model on this computer reads the page for it.
+    const onlyPage = () => quick?.length === 1 && quick[0]!.do === 'url' && /google\.com\/search\?q=/.test(quick[0]!.url) && !!lookUp(words) && this.pick(words).provider === 'local';
+    if (onlyPage()) quick = null;
+    if (!quick) { this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' }); const front = await this.stillInFront(); site = siteInFront(front); if (front.app && !seen) quick = this.quick(words, site, front.app.trim());
+      // "Close it", right after he opened an app: that app, while it is still the one in front. In a browser "it" is a page.
+      const mine = this.openedApp; if (!quick && !seen && mine && Date.now() - mine.at < 600_000 && sameApp(front.app, mine.name) && !browsers.test(front.app.trim()) && /^(?:(?:ok|okay|now|please|can you|could you|and|asku)[, ]+)*(?:close|quit|exit) (?:it|that|this|the app|this app|that app)(?: (?:now|please|again))?[.!]*$/i.test(words.trim())) quick = [{ do: 'quit', name: mine.name }]; if (onlyPage()) quick = null; }
     const mine = this.store.settings.instructions, ruled = quick?.map((q) => (q.do === 'app' ? against(mine, q.name) : q.do === 'window' && q.app ? against(mine, q.app) : q.do === 'url' ? against(mine, siteName(q.url)) : null)).find(Boolean) ?? ((lead(words, site) || site === 'youtube' && pick(words, site) !== null) && against(mine, 'youtube'));
     if (ruled) { this.clear(); return this.tell(`**I left that alone.** Your instructions say “${ruled}”. You can change that in Settings, under Instructions.`); }
     // A list for a cart: each thing is searched, added and looked at, and the cart is where it ends (src/core/basket.ts).
@@ -1822,6 +2031,9 @@ export class Pilot {
       if (!buys && !touches(mine, [{ do: 'url', url: shop.url, name: '' }, ...(shop.store.host ? [{ do: 'url' as const, url: `https://${shop.store.host}`, name: '' }] : [])])) {
         if (await this.shopping(words, shop)) return;
         if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+        // The shop wants to see a person first. That is theirs to do, and a model would only say that the page is open.
+        const there = await this.helper.call<Snapshot>('snapshot', { image: false, limit: 600, excludePids: [process.pid] }).catch(() => null);
+        if (there && atStore(shop.shop, shop.store, there) && checkShowing(there)) return this.tell(`**${shop.store.name} wants to check that you’re human, and I’m not.** Please do the check on the page, then ask me again.`);
         note += `\n\n(${shop.store.name} may already show the results for "${shop.what}". ${shop.by === 'fit' ? 'Take the first that really is it' : `Compare them by ${shop.by}`}, scroll if you need to, leave out ads and accessories, and open the page of the one that wins. ${shop.buy ? 'Then put it in the cart. Never place the order.' : 'Only open it: never buy, add to a cart or sign in.'})`;
       }
     }
@@ -1836,13 +2048,27 @@ export class Pilot {
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
       note += `\n\n(The results are on the page in front. Click the title of number ${nth + 1} from the top, not an ad. Search for nothing new.)`;
     }
-    const top = quick || route || shop ? null : mostViewed(words, site), theirWay = top !== null && touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }]);
+    const last = this.row && Date.now() - this.row.at < 1_800_000 ? this.row : null, rank = quick || route || shop ? null : ranked(words, site, last);
+    const top = quick || route || shop ? null : rank ? rank.what : mostViewed(words, site), place = rank?.n ?? 1, theirWay = top !== null && touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }]);
     if (top !== null) {
       if (against(mine, 'youtube')) return this.tell('**I left that alone.** Your instructions say not to use YouTube.');
-      if (!theirWay && await this.playTop(words, top)) return;
+      const from = rank && last && rank.what === last.what ? last.words : words; this.row = { what: top || (last && rank ? last.what : ''), n: place, words: from, at: Date.now() };
+      // A channel has a list of its own, and a search shows other people's videos too.
+      const channel = /\bchannel\b|\b(?:his|her|their)\b/i.test(`${top} ${from}`) || (!!rank && !top);
+      if (!theirWay && channel && await this.fromChannel(words, (top || (last && rank ? last.what : '')).replace(/\b(?:(?:you ?tube )?channel|his|her|their|this|the|videos?|on|from|of|in)\b/gi, ' ').replace(/['’]s(?=\s*$)/, '').replace(/\s+/g, ' ').trim(), 'Popular', place)) return;
       if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
-      note += '\n\n(They want the video with the most views. If YouTube is not open with the results, search there first. Compare the view counts, scroll if you need to, and click the title with the most views that fits.)';
+      if (!theirWay && !channel && await this.playTop(words, top, place)) return;
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      if (channel) note += `\n\n(They want the video with the ${place > 1 ? `${placeName(place)} ` : ''}most views on one channel.${from !== words ? ` The channel is the one they asked for before this: “${from.slice(0, 200)}”. The video playing now is an earlier one, not the answer.` : ' If they name no channel, it is the one whose video or page is open now.'} Open that channel’s own page, then its Videos tab, press Popular, and click video number ${place} from the top left, counting along the row. Check that a different video plays than before.)`;
+      else note += '\n\n(They want the video with the ' + (place > 1 ? `${placeName(place)} ` : '') + 'most views. If YouTube is not open with the results, search there first. Compare the view counts, scroll if you need to, and click the title with the ' + (place > 1 ? `${placeName(place)} ` : '') + 'most views that fits.)';
     }
+    // Before the search for a title: a search shows what is popular, the channel's own list what is new.
+    const theirs = route || shop || top !== null || nth !== null ? null : namedChannel(words);
+    if (theirs && !against(mine, 'youtube') && !touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }]) && await this.fromChannel(words, theirs.who, theirs.order, 1)) return;
+    if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+    const most = quick || route || shop || top !== null || nth !== null ? null : hisMost(words), order: Order | null = most ? 'Popular' : quick || route || shop || top !== null || nth !== null ? null : ofChannel(words);
+    if (order && (site === 'youtube' || this.creator) && !against(mine, 'youtube') && !touches(mine, [{ do: 'url', url: 'https://www.youtube.com', name: '' }]) && await this.fromChannel(words, '', order, most ?? 1)) return;
+    if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
     // A small model gets one thing at a time, and only what nothing here can do by itself.
     const small = !quick && !route && !shop && nth === null && top === null && this.pick(words).provider === 'local';
     const list = (small || !quick && !route && !shop && nth === null && parts(words).some((p) => moment(p) || at(p) !== null)) && !note && !this.part && !sceneFrom(words) && !fromNotes(words) && !(isMac && videoAsk(words)) ? gather(parts(words), (w) => !!this.quick(w)) : [];
@@ -1871,6 +2097,17 @@ export class Pilot {
     let task = route?.hints.length ? `${route.task}\n\n(${shownSays || `You have done this before. The steps were: ${route.hints.join('; ')}.`})` : `${this.task}${note}${this.part ? context(this.part.whole, this.part.done, words) : ''}`;
     const first = route || top !== null ? null : lead(words, site);
     const found = first && await this.search(first, front); if (found) task += found.note;
+    // A model on this computer makes up numbers that change, so it gets the page with the answer first.
+    const asked = small && !first && !clip && !note ? lookUp(words) : null, sheetFront = asked && /\b(?:prices?|costs?|how much|total)\b/i.test(words) && !/\b(?:today|right now|online|on the web|gold|silver|bitcoin|stocks?|shares?|petrol|dollar)\b/i.test(words) ? await this.inFront() : null;
+    // With a sheet in front, "what is the price of milk" is about the sheet.
+    const fact = sheetFront && inSheet(sheetFront.app, sheetFront.window) ? null : asked;
+    if (fact) {
+      this.set({ status: 'Looking it up' }); await front; await this.openPage(`https://www.google.com/search?q=${encodeURIComponent(fact)}`);
+      let there = false; for (const until = Date.now() + 6000; !there && Date.now() < until && !this.starting?.stopped; await sleep(120)) there = siteInFront(await this.inFront()) === 'web';
+      if (this.starting?.stopped) return this.set({ ...structuredClone(restingBar), listening: this.state.listening });
+      const abroad = /^translate (.+) to (\w+)$/i.exec(fact); if (abroad) task = `How do you say “${abroad[1]}” in ${abroad[2]}?`;
+      if (there) task += '\n\n(This page shows what the web says about it. Answer in one or two sentences, with the number, name or date from this page. When they ask for a guess, work it out from the numbers here and call it a guess. If the page says nothing about it, answer from what you know and say that it is from memory.)';
+    }
     let who = this.pick(this.task);
     if (who.provider === 'local' && Date.now() - this.saidOffline < 20_000 && s.provider !== 'local') this.set({ status: 'No internet, using this computer' });
     const film = who.provider === 'local' && isMac && !route ? videoAsk(words) : null;
@@ -1886,9 +2123,11 @@ export class Pilot {
     // No internet, no credit or a crowded provider is no reason to stop when there is a model right here.
     const spare = this.spare();
     if (result.outcome === 'failed' && !result.steps.length && who.provider !== 'local' && spare && ['offline', 'credit', 'busy'].includes(result.problem?.kind ?? '')) {
-      this.set({ status: result.problem!.kind === 'offline' ? 'No internet, using this computer' : 'Using this computer instead' });
+      this.set({ status: result.problem!.kind === 'offline' && result.problem!.detail !== 'no answer in time' ? 'No internet, using this computer' : 'Using this computer instead' });
       who = { provider: 'local', model: spare }; result = await this.ask(task, who, front);
     }
+    // A model on this computer that fell silent would do so again. The next task gets a new one.
+    if (result.outcome === 'failed' && who.provider === 'local' && result.problem?.detail === 'no answer in time') this.engine.stop();
     this.settleApproval = this.settleQuestion = this.settleMore = null;
     this.cursor(null);
     if (this.rejoined) { this.agent.ignore(); this.aloud = false; return; }
@@ -1936,6 +2175,57 @@ export class Pilot {
   private lastRoute: LastRoute | null = null;
   /** A question of his own is open, which Stop and Escape close like any other. */
   private wondering = false;
+  /** The prompt an app is showing now, or null. A blocked app is not looked at, and neither is one their instructions keep him out of. */
+  private async promptIn(name: string): Promise<Popup | null> {
+    const s = this.store.settings; if (!name || browsers.test(name) || isBlockedApp(name, s.blockedApps) || against(s.instructions, name)) return null;
+    const p = await this.helper.call<Partial<Snapshot>>('prompt', { name }).catch(() => null); return p?.elements && p.app && !isBlockedApp(p.app, s.blockedApps) ? readPopup(p.app, p.window ?? '', p.elements) : null;
+  }
+  /** Presses one button of it and looks whether the prompt went away. */
+  private async pressIn(p: Popup, b: { id: number; name: string }): Promise<string> {
+    await this.helper.call('click', { element: b.id, restorePointer: true }).catch(() => {});
+    for (const until = Date.now() + 2500; Date.now() < until; ) { await sleep(200); const now = await this.promptIn(p.app); if (!now || now.text !== p.text) return `**${p.app} showed:** ${popupSays(p)} I pressed “${b.name}”.`; }
+    return `**${p.app} still shows:** ${popupSays(p)} I pressed “${b.name}”, but it stayed. Please have a look.`;
+  }
+  /** In auto mode he answers an ordinary prompt and says so. Anything that matters, and everything without auto mode, is asked. */
+  private async settlePrompt(name: string, ask = false): Promise<string> {
+    const said: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const p = await this.promptIn(name); if (!p) break;
+      let b = !ask && this.store.settings.auto && !this.bySound ? popupAlone(p) : null;
+      if (!b) {
+        const answer = await this.wonder(`${p.app} shows a message: ${popupSays(p)} What should I press?`, [...p.buttons.map((x) => x.name), 'Leave it']); b = popupChoice(p, answer);
+        this.set({ ...structuredClone(restingBar), listening: this.state.listening, mode: 'work', status: 'On it' });
+        // It may have been answered by hand meanwhile, or be another one now.
+        const now = await this.promptIn(name); if (!now || now.text !== p.text) { if (b) said.push(`**${p.app}’s message is already gone.**`); break; }
+        if (!b) { said.push(`**I left ${p.app}’s message open:** ${popupSays(p)}`); break; } b = now.buttons.find((x) => x.name === b!.name) ?? null; if (!b) break;
+      }
+      const line = await this.pressIn(p, b); said.push(line); if (line.includes('still shows')) break;
+    }
+    return said.join('\n');
+  }
+  /** An app that was just opened may start with a prompt. He looks for it for a while, until something else is asked of him. */
+  private promptTurn = 0;
+  private async watchPrompt(name: string): Promise<void> {
+    const turn = ++this.promptTurn, idle = () => turn === this.promptTurn && !this.starting && !this.agent.running && !this.waiting() && /^(?:rest|reply)$/.test(this.state.mode);
+    for (const until = Date.now() + 25_000; Date.now() < until; ) {
+      await sleep(1200); if (!idle()) return;
+      if (!sameApp((await this.inFront()).app, name) || !await this.promptIn(name) || !idle()) continue;
+      const started = Date.now(), reply = await this.settlePrompt(name); if (!reply) continue;
+      const ms = Date.now() - started; this.store.record({ id: randomUUID(), at: started, task: `A message in ${name}`, outcome: 'done', reply, steps: [{ text: 'Answered the prompt', ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.agent.told(`A message in ${name}`, reply); this.onDone(); return this.tell(reply);
+    }
+  }
+  /** What he did with a prompt while a script waited behind it, for the answer of that task. */
+  private promptNote = '';
+  private promptOpen = false;
+  /** A script gets no answer while the app shows a prompt, so he deals with that meanwhile. */
+  private async scriptIn(name: string, code: string): Promise<string> {
+    this.promptNote = ''; let over = false, busy: Promise<unknown> = Promise.resolve(); const work = runScript(name, code).finally(() => { over = true; });
+    void (async () => {
+      for (await sleep(1500); !over; await sleep(1000)) { if (!await this.promptIn(name) || over) continue; this.promptOpen = true; const now = this.settlePrompt(name).then((x) => { if (x) this.promptNote = x; return x; }).finally(() => { this.promptOpen = false; }); busy = now.catch(() => {}); const said = await now; if (/I left|still shows/.test(said)) return; }
+    })().catch(() => { this.promptOpen = false; });
+    // The script goes on the moment the prompt is gone. What was done with it belongs in the same answer.
+    try { return await work; } finally { await busy; }
+  }
   private async wonder(question: string, choices: string[] = []): Promise<string> {
     if (!this.bar.isVisible()) this.bar.showInactive();
     this.wondering = true;
@@ -2080,6 +2370,8 @@ export class Pilot {
   private part: { whole: string; done: string[]; shown: Partial<BarState> } | null = null;
   /** The last search on YouTube, for "play the trailer" after it. */
   private sought = { what: '', at: 0 };
+  /** The most viewed ones they are going through, for "now the second highest". */
+  private row: (Rank & { words: string; at: number }) | null = null;
   /** Several commands in one sentence, each done as a request of its own. One Stop, one entry in the log and one answer for all of them. */
   private async oneByOne(words: string, list: string[], aloud: boolean): Promise<void> {
     const started = Date.now(), entries: LogEntry[] = [], over = () => !!this.starting?.stopped || !!this.rejoined; let problem: BarState['problem'] | undefined;
@@ -2155,8 +2447,11 @@ export class Pilot {
       // In a player of its own, a song is meant there.
       if (!via && (/^(?:spotify|music|tv|vlc|quicktime player|netflix|podcasts|deezer|tidal)$/i.test(shot.app.trim()) || siteInFront(shot) === 'netflix')) return false;
       const what = clip.last ? wider(clip.what, before) : clip.what, searchedIt = (w: string) => tube && w.toLowerCase().includes(what.toLowerCase());
-      let it = tube ? closest(what, results('youtube', shot.elements)) : null;
-      if (over() || !via && !it && (tube ? control(clip.what, shot.elements) : !clip.last && onScreen(what, shot.elements.filter((e) => e.role !== 'tab')))) return false;   // a tab where it was open once may be anywhere by now
+      // "Open Mr Who's the Boss" is his channel, "open his video" the first one that is his. No title has the name in it.
+      const goes = !via && /^(?:(?:hey|asku|please|can you|could you|will you|now|and|then|ok|okay)[, ]+)*(?:open|go to|show(?: me)?|take me to|visit)\b/i.test(words.trim()) && !/\b(?:videos?|songs?|trailers?|clips?|movies?|teasers?)\b/i.test(words); let page = '';
+      const theirs = (list: Snapshot['elements']) => { const c = clip.last || clip.any ? null : creatorIn(what, list); if (!c) return null; this.creator = { name: c.name, handle: c.handle || (this.creator?.name === c.name ? this.creator.handle : ''), at: Date.now() }; if (goes && c.id !== undefined) { page = c.name; return list.find((e) => e.id === c.id) ?? null; } return videoOf(c.name, list); };
+      let it = tube ? theirs(shot.elements) ?? closest(what, results('youtube', shot.elements)) : null;
+      if (over() || !via && !it && (tube ? control(clip.what, shot.elements) : !clip.last && !(!browsers.test(shot.app.trim()) && /\b(?:trailers?|teasers?|songs?|videos?|youtube)\b/i.test(words)) && onScreen(what, shot.elements.filter((e) => e.role !== 'tab')))) return false;   // a tab where it was open once may be anywhere by now
       if (!it) {
         const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(what)}`; this.set({ status: 'Searching YouTube' });
         // The results of this very search may only be loading still.
@@ -2169,17 +2464,17 @@ export class Pilot {
         // A clear match counts at once. When the page stays without one, half of the name is enough.
         // "A movie trailer" names none: the first that is one, once the list stands still.
         let had = -1;
-        for (const from = Date.now(); !it && Date.now() - from < 7000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = clip.any ? (list.length && list.length === had ? anyOf(what, list) : null) : closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); had = list.length; }
+        for (const from = Date.now(); !it && Date.now() - from < 7000 && !over(); it || await sleep(80)) { shot = await look(); if (siteInFront(shot) !== 'youtube') return false; const list = results('youtube', shot.elements); it = clip.any ? (list.length && list.length === had ? anyOf(what, list) : null) : theirs(shot.elements) ?? closest(what, list) ?? (Date.now() - from > 1500 ? closest(what, list, true) : null); had = list.length; }
       }
       if (!it || over() || isBlockedApp(shot.app, this.store.settings.blockedApps)) return false;
-      const title = titleOf(it.name); this.set({ status: `Playing ${title.slice(0, 40)}` });
+      const title = page || titleOf(it.name); this.set({ status: `${page ? 'Opening' : 'Playing'} ${title.slice(0, 40)}` });
       await this.helper.call('click', { element: it.id, button: 'left', count: 1, restorePointer: true });
       let there = false; const old = tubeTitle(shot.window);
       // The count of notifications in front of a title changes by itself, so only the title counts.
       for (const until = Date.now() + 4000; !there && Date.now() < until && !over(); await sleep(60)) { const now = await this.inFront(), title = tubeTitle(now.window); there = siteInFront(now) === 'youtube' && !!title && title !== old; }
       if (!there) return false;
-      const ms = Date.now() - started, reply = `Playing “${title}”${via ? ` in ${via}` : ''}.`; this.skipAds();
-      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
+      const ms = Date.now() - started, reply = page ? `**${page}’s channel is open.**` : `Playing “${title}”${via ? ` in ${via}` : ''}.`; if (!page) this.skipAds();
+      this.store.record({ id: randomUUID(), at: started, task: words, outcome: 'done', reply, steps: [{ text: page ? `Opened the channel of ${page}` : `Played “${title}”`, ms }], ms, model: 'no model needed', input: 0, output: 0, cost: 0 }); this.onDone();
       this.answeredAt = Date.now(); this.set({ mode: 'reply', reply, steps: [], ms, cost: 0, canSave: false });
       setTimeout(() => { if (this.state.mode === 'reply' && this.state.reply === reply) this.set({ mode: 'rest', reply: '' }); }, 2400);
       return true;
@@ -2450,7 +2745,12 @@ export class Pilot {
     const h = this.helper;
     return {
       look: async ({ image }) => {
-        const s = await h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid], hideApps: hiddenApps(this.store.settings.blockedApps) });
+        const see = () => h.call<Snapshot>('snapshot', { maxEdge: 1280, quality: 0.68, image, elements: true, limit: 220, excludePids: [process.pid], hideApps: hiddenApps(this.store.settings.blockedApps) });
+        // Looking changes nothing, so a helper that has just started again is asked once more.
+        const s = await see().catch((e) => { if (e instanceof HelperProblem && e.code === 'failed') return see(); throw e; }).catch((e) => {
+          // Everything is closed or minimized. That is an empty screen to open something on, and no reason to give up.
+          if (e instanceof HelperProblem && e.code === 'not_found') return this.emptyScreen(); throw e;
+        });
         // Reading ahead, before there is a task, leaves everything else as it is.
         if (this.agent.running) { this.coverDisplay(s.display); this.place = s.pid; }
         return s;
@@ -2464,7 +2764,7 @@ export class Pilot {
       click: async (o) => { this.place = 0; await h.call('click', { ...o, restorePointer: true }); this.send(this.overlay, 'overlay:cursor', { tap: true }); },
       drag: async (a, b) => { this.cursor(b, 300); await h.call('drag', { fromX: a[0], fromY: a[1], toX: b[0], toY: b[1] }); },
       scroll: async (x, y, dx, dy) => { await h.call('scroll', { x, y, dx, dy }); },
-      type: async (text, element) => { await this.releaseKeyboard(); try { await h.call('type', { text, element, ...this.there() }, 60_000); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } },
+      type: async (text, element) => { await this.releaseKeyboard(); try { await h.call('type', { text, element, ...this.there() }, typingTime(text)); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } },
       key: async (keys) => { await this.releaseKeyboard(); try { await h.call('key', { keys: isMac ? keys : winKeys(keys), ...this.there() }); } catch (e) { throw this.moved(e); } finally { this.takeKeyboardBack(); } if (leaves.test(keys)) this.place = 0; },
       openApp: async (name) => {
         this.place = 0;
@@ -2478,7 +2778,16 @@ export class Pilot {
       },
       openUrl: (url) => { this.place = 0; return this.openPage(url); },
       free: async () => { for (const until = Date.now() + 8000; Date.now() - this.touchedAt < 900 && Date.now() < until; ) await sleep(100); },
-      script: runScript,
+      script: (name, code) => this.scriptIn(name, code),
+      prompted: () => ({ open: this.promptOpen, note: this.promptNote }),
+      copyAll: async () => {
+        const { clipboard } = electron, was = await clipboard.read().catch(() => []), had = await clipboard.readText().catch(() => ''), mark = `asku ${randomUUID()}`;
+        try {
+          await clipboard.writeText(mark); await h.call('key', { keys: isMac ? 'cmd+a' : 'ctrl+a', ...this.there() }); await sleep(120); await h.call('key', { keys: isMac ? 'cmd+c' : 'ctrl+c', ...this.there() });
+          for (const until = Date.now() + 1500; Date.now() < until; ) { await sleep(60); const now = await clipboard.readText().catch(() => mark); if (now !== mark) return now; }
+          return null;
+        } finally { await h.call('key', { keys: 'esc', ...this.there() }).catch(() => {}); await (was.length ? clipboard.write(was) : clipboard.writeText(had)).catch(() => clipboard.writeText(had).catch(() => {})); }
+      },
       ...(isMac ? { messages: async () => (await h.call<{ rows: string[] }>('messages')).rows } : {}),
       // Drawn as an image, where an SVG can neither run code nor load anything.
       picture: async (svg) => {
@@ -2488,6 +2797,11 @@ export class Pilot {
     };
   }
 
+  /** What there is to see when no app has a window: nothing, on the main display. */
+  private emptyScreen(): Snapshot {
+    const d = screen.getPrimaryDisplay(), b = isMac ? d.bounds : screen.dipToScreenRect(null, d.bounds);
+    return { app: '', pid: 0, window: '', display: [b.x, b.y, b.width, b.height], elements: [] };
+  }
   /** Opens an app through the helper. Office on Windows is listed as "Word" and "Excel", without the "Microsoft" that people and models say. */
   private async openNamed(name: string): Promise<string> {
     const open = async (n: string) => (await this.helper.call<{ app: string }>('open_app', { name: n })).app;

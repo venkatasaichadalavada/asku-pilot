@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bookOf, missing, newEntry, rowPlan } from '../../src/core/sheet.ts';
+import { addPlan, listPlan, sumPlan, copiedCells, bookOf, filledTo, keep, recall, missing, newEntry, rowPlan } from '../../src/core/sheet.ts';
 
 const cell = (name: string, value: string) => ({ role: 'cell' as const, name, value });
 const sheet = [cell('A1', 'Name'), cell('B1', 'Phone'), cell('A2', 'Maya Ravi'), cell('B2', '555 0101')];
@@ -51,4 +51,36 @@ test('people with their numbers, corrections and headers need no model', () => {
   // A header row that is not the first one, as a model may have left it.
   assert.equal(p('no, change the phone number of Ravi to 0400999999', [cell('A2', 'name'), cell('B2', 'phone'), cell('A3', 'Ravi'), cell('B3', '0400654321')]), 'B3|0400999999');
   for (const t of ['add 0400123456', 'put the total in row 4', 'change the phone number of Zoe to 0400999999', 'delete Ravi', 'add Maya with email', 'what is the phone number of Ravi', 'change the design of the table to blue']) assert.equal(p(t, two), null, t);
+});
+
+test('headers and one row, said without commas', () => {
+  const heads = [cell('A1', 'Name'), cell('B1', 'Phone'), cell('C1', 'City')], p = (t: string, e = heads, fresh = false) => { const s = rowPlan(t, e, '', fresh)?.steps[0] as { name: string; text: string } | undefined; return s ? `${s.name}|${s.text}` : null; };
+  assert.equal(p('write name phone and city in the first row', [], true), 'A1|Name\tPhone\tCity'); assert.equal(p('put name, age and city as headers', [], true), 'A1|Name\tAge\tCity'); assert.equal(p('write hello there in the first row', [], true), null);
+  assert.equal(p('add Leo Chen 0400123456 Sydney'), 'A2|Leo Chen\t0400123456\tSydney'); assert.equal(p('and one more Ana Ruiz 0400654321 from Madrid'), 'A2|Ana Ruiz\t0400654321\tMadrid');
+  assert.equal(p('add Priya who is 31 from Pune', [cell('A1', 'Name'), cell('B1', 'Age'), cell('C1', 'City')]), 'A2|Priya\t31\tPune'); assert.equal(p('add a new sheet called budget'), null); assert.equal(p('add up this column'), null); assert.equal(p('add Leo Chen Sydney'), null);
+});
+
+test('where Excel shows no cells, he knows what he wrote himself', () => {
+  const button = (range: string) => [{ role: 'button' as const, name: `Selected, Sheet1, , Used range: ${range}`, value: '' }], put = (t: string, k: ReturnType<typeof keep>, range: string) => { const p = addPlan(t, recall(k, 'Book1', button(range)))?.steps[0]; return p ? `${p.name}|${p.text}` : null; };
+  assert.deepEqual(filledTo(button('A1 to C4')), { sheet: 'Sheet1', column: 3, row: 4 }); assert.equal(filledTo([cell('A1', 'x')]), null);
+  let k = keep([], 'Book1', 'Sheet1', 'A1', [['Name', 'Phone', 'City']]); assert.equal(put('add Leo Chen 0400123456 Sydney', k, 'A1 to C1'), 'A2|Leo Chen\t0400123456\tSydney');
+  k = keep(recall(k, 'Book1', button('A1 to C1')), 'Book1 - Edited', 'Sheet1', 'A2', [['Leo Chen', '0400123456', 'Sydney']]); assert.equal(put('and one more Ana Ruiz 0400654321 from Madrid', k, 'A1 to C2'), 'A3|Ana Ruiz\t0400654321\tMadrid');
+  // Someone else wrote more, another book, or another sheet: then he doesn't know.
+  assert.equal(put('add Leo Chen 0400123456 Sydney', k, 'A1 to C9'), null); assert.deepEqual(recall(k, 'Book2', button('A1 to C2')), []); assert.deepEqual(recall(k, 'Book1', [...button('A1 to C2'), cell('A1', 'Name')]), []);
+  assert.equal(put('move Leo to row 5', k, 'A1 to C2'), null);
+});
+
+test('a sheet copied as text, and a shopping row', () => {
+  const s = copiedCells('Item\tPrice\tQuantity\nMilk\t60\t2\n'), p = (t: string) => { const x = addPlan(t, s)?.steps[0]; return x ? `${x.name}|${x.text}` : null; };
+  assert.equal(p('and bread 45 1'), 'A3|Bread\t45\t1'); assert.equal(p('add brown rice for 120 rupees and 3'), 'A3|Brown rice\t120\t3'); assert.equal(p('add 5 to the price'), null); assert.equal(p('add bread 45'), null); assert.equal(p('bread 45 1'), null); assert.equal(p('add up to 45 1'), null);
+});
+
+test('a budget from one sentence, its total and its biggest item', () => {
+  const p = listPlan('make a monthly budget with rent 1200, groceries 400 and petrol 150')!; assert.equal(p.steps[0]!.text, 'Item\tAmount\nRent\t1200\nGroceries\t400\nPetrol\t150');
+  assert.ok(listPlan('create an expense sheet: hotel $1,250, food 300')); assert.equal(listPlan('make a list with names and cities'), null); assert.equal(listPlan('make a poster with 3 cats and 2 dogs'), null);
+  const cells = copiedCells(p.steps[0]!.text!), sum = sumPlan('add up all the expenses', cells)!;
+  assert.equal(sum.steps[0]!.name, 'A5'); assert.equal(sum.steps[0]!.text, 'Total\t=SUM(B2:B4)'); assert.match(sum.reply, /1,750/);
+  const after = copiedCells(`${p.steps[0]!.text}\nTotal\t=SUM(B2:B4)`);
+  assert.match(sumPlan('which expense is the biggest', after)!.reply, /Rent.*1,200/); assert.match(sumPlan('what is the cheapest one', after)!.reply, /Petrol/); assert.match(sumPlan("what's the total", after)!.reply, /1,750/); assert.equal(sumPlan("what's the total", after)!.steps.length, 0);
+  assert.equal(sumPlan('add milk 60', cells), null); assert.equal(sumPlan('add up row 2 and 3', cells), null);
 });

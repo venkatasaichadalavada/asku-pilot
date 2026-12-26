@@ -10,7 +10,16 @@ import { readHomeCommands, type HomeCommand } from './smarthome.ts';
 import type { Approval, Guard, LogEntry, LogStep, Route } from './types.ts';
 
 /** Asku listens and answers in English, the way it is spoken where the person lives. */
-export const languages: [code: string, name: string][] = [['en-US', 'United States'], ['en-IN', 'India'], ['en-GB', 'United Kingdom'], ['en-AU', 'Australia'], ['en-CA', 'Canada'], ['en-IE', 'Ireland'], ['en-NZ', 'New Zealand'], ['en-ZA', 'South Africa'], ['en-SG', 'Singapore']];
+export const languages: [code: string, name: string][] = [['auto', 'Automatic, any accent'], ['en-US', 'United States'], ['en-IN', 'India'], ['en-GB', 'United Kingdom'], ['en-AU', 'Australia'], ['en-BD', 'Bangladesh'], ['en-CA', 'Canada'], ['en-GH', 'Ghana'], ['en-HK', 'Hong Kong'], ['en-ID', 'Indonesia'], ['en-IE', 'Ireland'], ['en-JM', 'Jamaica'], ['en-KE', 'Kenya'], ['en-MY', 'Malaysia'], ['en-NP', 'Nepal'], ['en-NZ', 'New Zealand'], ['en-NG', 'Nigeria'], ['en-PK', 'Pakistan'], ['en-PH', 'Philippines'], ['en-SA', 'Saudi Arabia'], ['en-SG', 'Singapore'], ['en-ZA', 'South Africa'], ['en-LK', 'Sri Lanka'], ['en-AE', 'United Arab Emirates']];
+/** Countries the computer's own recognizer has no English for, and the nearest one it has. Whisper needs none: it hears every accent the same way. */
+const nearest: Record<string, string> = { BD: 'IN', NP: 'IN', PK: 'IN', LK: 'IN', HK: 'SG', MY: 'SG', GH: 'GB', KE: 'GB', NG: 'GB', JM: 'GB' };
+/** The country this computer is set to, filled in when the app starts. */
+export const here = { country: '' };
+/** The English to listen for: what they chose, or with "Automatic" the one of the country this computer is set to. */
+export function englishOf(language: string, country = here.country): string {
+  const c = (language === 'auto' ? country : language.slice(3)).toUpperCase(), n = nearest[c] ?? c;
+  return n !== '' && languages.some(([x]) => x === `en-${n}`) ? `en-${n}` : 'en-US';
+}
 
 /** What the person has chosen. Kept in one readable JSON file; API keys live elsewhere, encrypted. */
 export interface Settings {
@@ -53,7 +62,7 @@ export interface Settings {
 export const defaults: Settings = {
   ready: false, provider: 'openai', model: 'gpt-6.1-terra', customBase: '', short: 'key', opens: 'listen',
   shortcut: '', position: 'center', speed: 'balanced', keepTyping: true, openAtLogin: false,
-  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'en-US', name: '', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true, autoSend: false, auto: false, alsoRemind: true, homeCommands: [],
+  color: '#fb9d4a', surface: 'glass', theme: 'system', language: 'auto', name: '', listen: false, learn: true, keysFirst: true, quitKeys: true, sounds: true, autoSend: false, auto: false, alsoRemind: true, homeCommands: [],
   askFor: { send: true, delete: true, pay: true, system: true, install: true }, blockedApps: [],
   details: noDetails, instructions: '', memory: [], words: [], ownModels: [], routes: [], automations: [], watches: [], triggers: [], notesTold: false, triggersTold: false,
 };
@@ -69,7 +78,7 @@ export function readSettings(raw: unknown): Settings {
   pick('surface', ['glass', 'white', 'dark']); pick('theme', ['system', 'light', 'dark']);
   if (/^#[0-9a-f]{6}$/i.test(r.color ?? '')) s.color = r.color;
   for (const g of Object.keys(s.askFor) as Guard[]) if (typeof r.askFor?.[g] === 'boolean') s.askFor[g] = r.askFor[g];
-  if (!languages.some(([c]) => c === s.language)) s.language = 'en-US';
+  if (!languages.some(([c]) => c === s.language)) s.language = 'auto';
   s.askFor.pay = true;   // paying always asks
   const words = (v: unknown, max: number) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.slice(0, 200)).slice(-max) : []);
   s.blockedApps = words(r.blockedApps, 60); s.memory = words(r.memory, 60); s.ownModels = readOwnModels(r.ownModels); s.words = keepWords([], (Array.isArray(r.words) ? r.words : []).filter((w: any) => typeof w?.heard === 'string' && typeof w?.means === 'string'));

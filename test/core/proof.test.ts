@@ -244,3 +244,9 @@ test('waiting alone is not work, also with "done"', async () => { const w = act(
 });
 
 test('asking for more information is no answer either', async () => { const { dodges } = await import('../../src/core/proof.ts'); assert.ok(dodges('I need more information to summarize the page.')); assert.ok(!dodges('You need a passport and a visa.')); });
+
+test('the buttons of the window itself are not pressed for something else', () => {
+  const zoom = 'this button also has an action to zoom the window', at = (name: string, task: string) => suspect(task, [{ do: 'click', id: 1 }], { app: 'Notes', window: 'Notes', display: [0, 0, 1000, 700], elements: [el(1, 'button', name), el(2, 'button', 'New note')] }, true);
+  for (const n of [zoom, 'Minimize', 'Maximize', 'Restore', 'minimise button']) { const r = at(n, 'can you open the camera'); assert.ok(r && 'no' in r, n); }
+  for (const [n, t] of [[zoom, 'make the window bigger'], ['Minimize', 'minimize this'], ['Maximize', 'full screen please'], ['Restore Purchases', 'get my purchases back'], ['New note', 'can you start a note']] as const) assert.equal(at(n, t), null, t);
+});

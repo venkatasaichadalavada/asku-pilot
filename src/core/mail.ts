@@ -24,8 +24,12 @@ function days(s: string, now: Date): [RegExp, string] | null {
 export function mailSearch(words: string, now: Date): string | null {
   let s = words.trim().toLowerCase().replace(/[“”"’]/g, (c) => (c === '’' ? "'" : '')).replace(/[.!?]+$/, '').replace(/\s+/g, ' ');
   s = s.replace(/^(?:(?:hey|ok|okay|asku|please|kindly|can|could|will|would|you|now|just|also) )+/, '').replace(/ (?:please|for me|now)$/, '').replace(/^open (?:my )?(?:gmail|inbox|e-?mail|mail) and (?:then )?/, 'gmail ');
+  // "Show me Mail and Calendar side by side" is about the two apps.
+  if (/\b(?:side by side|at (?:the )?same time|together|next to each other)$/.test(s) || /^(?:show|open|see|get|pull up)(?: me)? (?:(?:mail|gmail|email) and \w+|\w+ and (?:mail|gmail|email))$/.test(s)) return null;
   const gmail = /^gmail /.test(s) || /\b(?:gmail|inbox)\b/.test(s); s = s.replace(/^gmail /, '');
   const verb = /^(?:search(?: for)?|find|look for|look up|show(?: me)?|get(?: me)?|check(?: for)?|pull up|see|list|do i have|are there|is there)(?: (?:all|any|every|some|the|my|those|a|an|new))* /.exec(s); if (!verb) return null;
+  // "The email Tom sent me yesterday" is an email from Tom.
+  s = s.replace(/\b(e-?mails?|mails?|messages?) (?:that |which )?([\p{L}'-]+(?: [\p{L}'-]+)?) (?:has )?sent(?: (?:to )?(?:me|us))?\b/u, (all, m: string, who: string) => (/^(?:i|we|you|they|he|she|was|were|is|are|just|got)\b/.test(who) ? all : `${m} from ${who}`));
   let rest = s.slice(verb[0].length).replace(/ (?:in|on|from|inside) (?:my |the )?(?:gmail|inbox|e-?mail(?: account)?|mailbox)$/, '').replace(/^(?:my )?(?:gmail|inbox|e-?mails?|mail) for (?=.*)/, gmail || /^(?:my )?(?:e-?mails?|mail) for /.test(s.slice(verb[0].length)) ? 'mails about ' : '$&');
   if (!gmail && !new RegExp(`\\b${mails}\\b`).test(rest)) return null;
   // Writing, answering or tidying up is more than a search, and so is a question about what the mails say.

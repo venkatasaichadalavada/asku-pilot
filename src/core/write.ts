@@ -1,7 +1,7 @@
 /** Writing into an empty page: the words go in while the model is still thinking of the rest, so nobody looks at a page that stays white. */
 import { twoThings } from './sites.ts';
 
-const kinds = 'packing list|to-?do list|shopping list|grocery list|check ?list|list|note|letter|poem|story|short story|paragraph|essay|speech|recipe|plan|outline|agenda|summary|invitation|blog post|post|article|caption|description|introduction|toast|biography|bio|script|report|review|quote|joke|song|haiku|email|message';
+const kinds = 'packing list|to-?do list|shopping list|grocery list|check ?list|list|note|letter|poem|story|short story|paragraph|essay|speech|recipe|plan|outline|agenda|summary|invitation|blog post|post|article|caption|description|introduction|toast|biography|bio|script|report|review|quote|joke|song|haiku|email|message|wish|greeting';
 const editor = /\b(?:textedit|notes|pages|word|notepad|wordpad|onenote|obsidian|bear|drafts|stickies|craft|writer|text editor|gedit|google docs)\b/i;
 export interface Paper { app: string; window: string; elements: { id: number; role: string; name: string; value: string; focused?: boolean; rect: number[] }[] }
 
@@ -9,16 +9,21 @@ export interface Paper { app: string; window: string; elements: { id: number; ro
 export function piece(words: string): string | null {
   const s = words.trim().replace(/^(?:(?:please|can you|could you|now|ok(?:ay)?|hey asku|asku|just)[, ]+)+/i, ''); if (twoThings(s)) return null;
   const m = new RegExp(`^(?:write|draft|compose|make|create|type|give|jot down)(?: up)?(?: me| us)? (?:(?:a|an|the|my|our|some)(?: \\w+){0,4}? )?(${kinds})s?\\b(.*)$`, 'i').exec(s); if (!m) return null;
+  if (/\b(?:capital|big|small|block|upper ?case|lower ?case|red|gold) letters?\b/i.test(s)) return null;
   // Somewhere else, or about something they are looking at: that needs eyes.
-  if (/\b(?:in|into|on|to) (?:the |my |a new )?(?:excel|sheet|spreadsheet|word|notes|gmail|mail|slack|whatsapp|messages|photoshop|powerpoint|slides?|canva|browser|brave|chrome|safari|new (?:document|page|file|note))\b|\b(?:this|that|these|those|above|below|selected|screen|it)\b|\bsend\b/i.test(s)) return null;
+  if (/\b(?:in|into|on|to) (?:the |my |a new )?(?:google )?(?:excel|sheets?|docs|keep|reminders|trello|notion|outlook|spreadsheet|word|notes|gmail|mail|slack|whatsapp|messages|photoshop|powerpoint|slides?|canva|browser|brave|chrome|safari|new (?:document|page|file|note))\b|\b(?:this|that|these|those|above|below|selected|screen|it)\b|\bsend\b|\b(?:e-?mail|mail) (?:folder|address|label|account)\b|\bsummary of my\b/i.test(s)) return null;
   // "Make the letters bigger" changes something that is there, and only this computer knows what is in "my downloads".
   if (/^(?:make|create|type|give)\b/i.test(s) && /^s?,? (?:(?:a (?:bit|little)|much|look|more|less) )*(?:bigger|smaller|larger|shorter|longer|bold(?:er)?|better|italic|darker|lighter|public|private|visible|disappear)\b/i.test(m[2]!) || /\bmy (?:\w+ )?(?:downloads?|files?|folders?|documents|desktop|inbox|e-?mails?|calendar|photos|contacts|computer|mac|laptop|apps|tabs)\b/i.test(m[2]!)) return null;
   return m[1]!.toLowerCase();
 }
+/** "Write a birthday wish for my sister in Notes": the app comes last. A note that is there already is not meant. */
+const at = (s: string) => { const m = /^((?:write|draft|compose|make|create|jot down) (?:me )?(?:an?|some) .+?) (?:in|into|on) (?:a new (?:note|page|document) in )?(?:the |my )?(apple notes|notes|textedit|pages|(?:microsoft )?word|notepad|wordpad)(?: app)?[.!]*$/i.exec(s); return m && !/\b(?:folder|called|named|titled|saying|that says)\b/i.test(s) ? [m[0], m[2]!.replace(/^apple /i, ''), m[1]!] : null; };
 /** "Open Word, make a new document and write a letter": the app, and what to write there. */
 export function pageIn(words: string): { app: string; text: string } | null {
+  // "Open Google Docs and write a speech": a page in the browser, always a new document.
+  const web = /^(?:(?:please|can you|could you|now|ok(?:ay)?|asku)[, ]+)*(?:open|launch|start|go to|use|in) (?:up )?(?:the |my )?google docs?(?:,| and| then| to|\b)+ *(?:(?:make|create|open|start|begin)(?: me)? (?:a |an )?(?:new|blank|empty) (?:document|page|file|doc|one)(?:,| and| then)+ *)?(?:(?:then|also) )?((?:write|draft|compose|make|create) .+)$/i.exec(words.trim()) ?? /^(?:(?:please|can you|could you|now|ok(?:ay)?|asku)[, ]+)*((?:write|draft|compose) (?:me )?(?:an?|some) .+?) (?:in|into|on) (?:a new )?google docs?[.!]*$/i.exec(words.trim()); if (web) return { app: 'Google Docs', text: web[1]! };
   const s = words.trim().replace(/^(?:(?:please|can you|could you|now|ok(?:ay)?|hey asku|asku|just)[, ]+)+/i, '');
-  const m = /^(?:open|launch|start|go to|use|in) (?:up )?(?:the |my )?(textedit|text edit|notes|pages|(?:microsoft )?word|notepad|wordpad|stickies)(?: app)?(?:,| and| then| to|\b)+ *(?:(?:make|create|open|start|begin)(?: me)? (?:a |an )?(?:new|blank|empty) (?:document|page|file|note|doc|one)(?:,| and| then)+ *)?(?:(?:then|also) )?((?:write|draft|compose|type|make|create|jot down) .+)$/i.exec(s); if (!m) return null;
+  const m = /^(?:open|launch|start|go to|use|in) (?:up )?(?:the |my )?(textedit|text edit|notes|pages|(?:microsoft )?word|notepad|wordpad|stickies)(?: app)?(?:,| and| then| to|\b)+ *(?:(?:make|create|open|start|begin)(?: me)? (?:a |an )?(?:new|blank|empty) (?:document|page|file|note|doc|one)(?:,| and| then)+ *)?(?:(?:then|also) )?((?:write|draft|compose|type|make|create|jot down) .+)$/i.exec(s) ?? at(s); if (!m) return null;
   const app = m[1]!.toLowerCase().replace('text edit', 'textedit').replace(/^word$/, 'microsoft word'); return { app: app.replace(/\b\w/g, (c) => c.toUpperCase()).replace('Textedit', 'TextEdit').replace('Wordpad', 'WordPad'), text: m[2]! };
 }
 /** The empty page in front that has the keyboard, or null. */
@@ -96,3 +101,16 @@ export function notInNotes(written: string, notes: string, ask = ''): string[] {
   for (const line of written.split(/\n|(?<=[.!?:]) /)) for (const [i, w] of (line.replace(/^[-•\d.) ]+/, '').match(/[\p{L}][\p{L}'-]*/gu) ?? []).entries()) if (/^\p{Lu}\p{Ll}{2,}/u.test(w) && !have.includes(w.toLowerCase().replace(/'s$/, '')) && !(i === 0) && !everyday.test(w)) out.push(w);
   return [...new Set(out)].slice(0, 5);
 }
+
+// ---- The same text once more, another way: "make the whole thing shorter", "more formal", "rewrite it in simple English".
+
+const how = '(?:(?:a (?:bit|little|lot)|much|even|way|some ?what|slightly|more|less|sound|look|feel|read) )*(?:short(?:er)?|brief(?:er)?|concise|long(?:er)?|formal|professional|casual|informal|friendl(?:y|ier)|warm(?:er)?|polite|kind(?:er)?|funn(?:y|ier)|simple(?:r)?|clear(?:er)?|personal|serious|detailed|enthusiastic|confident|direct)', whole = '(?:it|this|that|the (?:whole|entire|full) (?:thing|text|note|letter|page|document)|the (?:text|note|letter|document|poem|story|message|email|essay|speech|list|wording|tone)|everything)';
+/** Whether they want the text he just wrote done again, another way. Size and bold are about how it looks, so they are not here. */
+export function reworks(words: string): boolean {
+  const s = words.trim().toLowerCase().replace(/[.!?]+$/, '').replace(/^(?:(?:please|can you|could you|now|ok|okay|asku|just|and|but|no)[, ]+)+/, '').replace(/ (?:please|for me|now)$/, '');
+  return new RegExp(`^(?:make|keep) ${whole} ${how}(?: and ${how})?$|^(?:${how}(?: please)?)$|^add (?:an? |some |my |the )?.{2,60}? (?:at|to|on) (?:the )?(?:end|bottom|top|beginning|start)(?: of ${whole})?$|^(?:shorten|simplify|expand|condense|rephrase|reword|rewrite|redo|polish) ${whole}(?: (?:in|to|as|with|so) .{2,80})?$`).test(s) && !/\b(?:font|line|window|video|column|row|bold|selected|selection|paragraph)\b/.test(s);
+}
+const letters = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/** Only his own text stands on the page. With a word of theirs in it, nothing is written over. */
+export const onlyMine = (page: string, mine: string) => !!letters(mine) && letters(page) === letters(mine);
+export const reworkTurn = (words: string, text: string) => `This text is on their page:\n"""\n${text}\n"""\n\nThey say: ${words}\nWrite the whole text again, changed that way. Keep its facts and names.${/^\W*(?:\w+ )?add\b/i.test(words) ? ' Change nothing else in it.' : ''}${/\b(?:short|brief|concise|condense|shorten)/i.test(words) ? ` Use at most ${Math.max(12, Math.round(text.split(/\s+/).length * 0.55))} words.` : ''}`;

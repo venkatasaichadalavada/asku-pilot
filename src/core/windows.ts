@@ -5,7 +5,7 @@ import { repaired } from './words.ts';
  * Moving windows about: smaller, bigger, full screen, one half. The words are the ones people really say, also when
  * the recognizer writes "can I" for "can you". Anything about something else returns null and goes to the model.
  */
-export type How = 'minimize' | 'full' | 'leave' | 'maximize' | 'left' | 'right' | 'top' | 'bottom' | 'center' | 'restore' | /** One half, whichever is free: freeSide says which. */ 'side';
+export type How = 'minimize' | 'full' | 'leave' | 'maximize' | 'left' | 'right' | 'top' | 'bottom' | 'center' | 'restore' | 'smaller' | /** One half, whichever is free: freeSide says which. */ 'side';
 export interface Wish { how: How; app: string | null; video: boolean }
 
 const lead = /^(?:(?:hey|hi|ok|okay|so|and|then|now|also|please|kindly|just|asku|can|could|will|would|you|u|i|want|need|ask|asked|told|am asking|to|like|quickly|simply|do|one thing) )+/, moved = '(?:put|move|snap|send|keep|place|shift|take|push|shove|stick|pop|drag|slide|throw|bring|make)';
@@ -42,6 +42,8 @@ export function windowWish(words: string, app: (name: string) => string | null):
   if (only(s, `(?:${small})(?:${thing})(?: down)?|(?:make|get|put|keep|turn)${thing} (?:${small})|(?:hide|put away|send away) (?:the |this )?(?:window|app)|(?:make|put|send|bring|take)${thing} (?:to |in |into )?(?:the )?(?:dock|taskbar)`)) return one('minimize');
   if (only(s, `(?:${full})(?: mode)?${thing}|(?:make|put|keep|turn|set|get|bring|open|show|play|watch|view|use|take|see|go|go to|switch to|enter|change|turn on|do|give me|want|display|increase|maximi[sz]e|expand)${thing}(?: (?:on|in|to|into|as|at|is|the))* (?:${full})(?: mode)?|(?:make|put|play|show|open)${thing} full|full|${film} (?:in |on |to )?(?:${full})`)) return s === 'full' && !/\bask|\b(?:make|go|you)\b/.test(words.toLowerCase()) ? null : one('full');
   if (only(s, `(?:${big})(?: the size of| size of)?${thing}(?: size)?|(?:make|get|keep|turn)${thing} (?:a (?:bit|little) )?(?:${big}|big|larger|large|wider)|(?:(?:make|let|have)${thing} )?(?:fill|cover|use|take)(?: up)? the (?:whole |entire |full )?screen(?: with (?:it|this))?`)) return one('maximize');
+  // Only with the word window, app or browser in it: "make it smaller" may be about text.
+  if (only(s, `(?:make|get|turn) (?:the |this |that |my )?(?:current |browser |app )?(?:window|browser|app) (?:a (?:bit|little) )?(?:smaller|small|narrower)|(?:shrink|reduce|decrease)(?: the size of)? (?:the |this |that |my )?(?:current |browser |app )?(?:window|browser|app)(?: size|['’]?s size)?`)) return one('smaller');
   if (only(s, `(?:restore|unminimi[sz]e|bring back|get back|reopen|open back)(?: the| this| that)? (?:last |minimi[sz]ed )?(?:window|size|app)|(?:make|put|bring)${thing} (?:back )?(?:to )?(?:the )?(?:normal|original|previous|old)(?: size)?|(?:normal|original|previous) size`)) return one('restore');
   // The same with the name of an app: "minimise Brave", "make Excel full screen".
   m = new RegExp(`^(?:(${small}|hide)|(${big})) (?:the |my )?(.+?)(?: app| window| browser)?$`).exec(s) ?? null;
@@ -51,7 +53,14 @@ export function windowWish(words: string, app: (name: string) => string | null):
   return null;
 }
 
-export const windowSays: Record<How, string> = { minimize: 'Minimized', full: 'Full screen', leave: 'Out of full screen', maximize: 'Made it bigger', left: 'On the left half', right: 'On the right half', top: 'On the top half', bottom: 'On the bottom half', center: 'In the middle', restore: 'Back as it was', side: 'On one side' };
+/**
+ * Said in front of the camera: whether it is about a window, and so for him. People there tell each other "put it on the left"
+ * and "bigger", so it takes the word minimize, or the name of what is to be moved.
+ */
+export const aboutWindow = (said: string, steps: { do: string; how?: unknown }[] | null): boolean =>
+  !!steps?.some((q) => q.do === 'window' && (q.how === 'minimize' || q.how === 'leave' || /\b(?:camera|webcam|photo booth|window|full ?screen)\b/i.test(said)));
+
+export const windowSays: Record<How, string> = { minimize: 'Minimized', full: 'Full screen', leave: 'Out of full screen', maximize: 'Made it bigger', left: 'On the left half', right: 'On the right half', top: 'On the top half', bottom: 'On the bottom half', center: 'In the middle', restore: 'Back as it was', side: 'On one side', smaller: 'Made it smaller' };
 
 /** The windows to be seen on this display, front to back, and the room there is for them. */
 export interface Desk { windows: { pid: number; app: string; rect: Rect }[]; area: Rect }

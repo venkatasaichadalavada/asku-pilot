@@ -42,6 +42,10 @@
         "to": "helper/glass.node"
       },
       {
+        "from": "ears",
+        "to": "ears"
+      },
+      {
         "from": "engine",
         "to": "engine"
       }

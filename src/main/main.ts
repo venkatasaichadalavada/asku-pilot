@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { Menu, app, globalShortcut, ipcMain, nativeImage, nativeTheme, powerMonitor, screen, session, shell, type BrowserWindow } from 'electron';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -7,6 +8,7 @@ import { due, validTime } from '../core/automation.ts';
 import type { CameraDo } from '../core/camera.ts';
 import { bestLocal, localModels, modelFrom, providers, repoIn, type ProviderId } from '../core/models.ts';
 import { ProviderProblem, connect, listModels } from '../core/providers/index.ts';
+import { here } from '../core/state.ts';
 import type { HomeInfo, Settings } from '../core/state.ts';
 import { tools } from '../core/tools.ts';
 import { Engine } from './engine.ts';
@@ -15,7 +17,7 @@ import { Helper } from './helper.ts';
 import { Pilot } from './pilot.ts';
 import { Store } from './store.ts';
 import { Sign } from './tray.ts';
-import { barSize, enginePath, helperPath, isMac, makeBar, makeCamera, makeHome, makeOverlay, placeBar, toDip } from './windows.ts';
+import { barSize, earsPath, enginePath, helperPath, isMac, makeBar, makeCamera, makeHome, makeOverlay, placeBar, toDip } from './windows.ts';
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
@@ -23,8 +25,10 @@ else void app.whenReady().then(start);
 function start(): void {
   const store = new Store(), helper = new Helper(helperPath(), app.isPackaged ? ['--speech'] : []);
   helper.start();
+  here.country = app.getLocaleCountryCode();
   const engine = new Engine(join(app.getPath('userData'), 'models'), enginePath());
   const bar = makeBar(), overlay = makeOverlay(), pilot = new Pilot(helper, store, engine, bar, overlay);
+  if (isMac && process.arch === 'arm64' && existsSync(join(earsPath(), 'asku-whisper'))) pilot.ears = earsPath();
   setTimeout(() => pilot.wake(), 1500);
   let home: BrowserWindow | null = null, camera: BrowserWindow | null = null, shortcut = '', pulling: AbortController | null = null, dragFrom: number | null = null;
 
@@ -135,6 +139,7 @@ function start(): void {
     const id = watched, s = await helper.call<Seen>('window', { id, excludePids: ownPids() }).catch(() => ({}) as Seen);
     if (id !== watched || !camera || camera.isDestroyed()) return;
     if (!s.rect) return unwatch();   // the person closed the camera app
+    pilot.camera.away = !!s.covered;
     const a = toDip(s.rect[0], s.rect[1]), b = toDip(s.rect[0] + s.rect[2], s.rect[1] + s.rect[3]), to = { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(b.x - a.x), height: Math.round(b.y - a.y) }, now = camera.getBounds();
     if (!s.covered && (now.x !== to.x || now.y !== to.y || now.width !== to.width || now.height !== to.height)) camera.setBounds(to);
     if (s.covered && camera.isVisible()) camera.hide(); else if (!s.covered && !camera.isVisible()) camera.showInactive();
@@ -158,7 +163,12 @@ function start(): void {
     void track();
   };
   pilot.onCamera = (list) => {
-    if (list.some((c) => c.do === 'close')) { const id = watched; unwatch(); if (id) void helper.call('close_window', { id }).catch(() => {}); return; }
+    if (list.some((c) => c.do === 'close')) {
+      // They may have opened the camera app themselves, or before Asku was started again.
+      const id = watched; unwatch();
+      void (id ? Promise.resolve({ id }) : helper.call<Seen>('window', { app: 'camera', excludePids: ownPids() })).then((s) => { if (s.id) return helper.call('close_window', { id: s.id }); }).catch(() => {});
+      return;
+    }
     cameraWaiting.push(...list.filter((c) => c.do !== 'open'));
     if (cameraReady) camera?.webContents.send('camera:do', cameraWaiting.splice(0));
     if (!watched || list.some((c) => c.do === 'open')) void watchCamera().catch((e) => { unwatch(); pilot.set({ mode: 'reply', reply: e instanceof Error ? e.message : 'The camera app did not open.' }); });

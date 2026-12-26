@@ -9,6 +9,7 @@ Asku Pilot has no account, no analytics, no crash reports and no server of ours.
 | A task runs with an API key | Your request, a picture of the display you are using, the names and contents of the controls on it, your own instructions, and what Asku knows about you. This repeats after each group of steps | The provider you chose, under its own terms |
 | A task runs with a model on your computer | Nothing | |
 | You speak, on a Mac | Your voice, only for languages your Mac cannot turn into text by itself | Apple |
+| Asku listens a second time, on a Mac | Nothing. The speech model Whisper is inside the app. The sound of the sentence stays in memory until the next one and is never saved | |
 | You speak, on Windows | Nothing. Windows does it on the computer | |
 | You ask Asku to keep checking a public page | A visit to that page every few minutes, without your sign-ins or cookies, until it ends. Its address and the last value are kept in `settings.json` for that long | That website |
 | You ask for something out loud and a model behind an API key will do it | An empty request that opens the connection while you finish speaking, without your key, your words or your screen | The provider you chose |

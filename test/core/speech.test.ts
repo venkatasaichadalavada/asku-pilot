@@ -80,3 +80,8 @@ test('a goodbye is understood, and whether it is said to him', () => {
   for (const t of ["That's all for today", 'bye', 'see you later', "that's all I need, thanks", 'good night', 'Goodbye!']) assert.deepEqual(farewell(t), { toHim: false }, t);
   for (const t of ['take a rest day off my calendar', "that's all for today's notes, write them up", 'put the computer to sleep', 'Thanks', 'take a break reminder every hour', 'good night moon book search', 'I am done with this draft, send it', 'stop listening', "that's all for today, now email it to Jane", 'you can rest the cursor on the button', 'Asku?', 'bye bye birdie play it', 'rest api docs', '', 'thank you Asku', 'take a rest and then open Brave']) assert.equal(farewell(t), null, t);
 });
+
+test('"offline" said once or twice in front of a request', () => {
+  for (const t of ['Off-line off-line Open camera', 'offline, open camera', 'Offline. Offline. Open camera']) { const r = toThePoint(t); assert.equal(r.offline, true, t); assert.match(r.text, /^open camera$/i, t); }
+  for (const t of ['offline maps for Paris', 'open offline maps']) assert.equal(toThePoint(t).offline, false, t);
+});

@@ -112,8 +112,13 @@ export function pageText(l: Look, max = 6000): string { const out: string[] = []
  * A step at a control that has nothing to do with the request, on a page full of controls. Gives the control that fits
  * clearly better, or the reason not to press at all, or null when the step may go ahead.
  */
+/** What macOS and Windows call the buttons in a window's corner. "Close" is left out: many things on a page are closed that way. */
+const windowButton = /^(?:this button also has an action to (?:zoom|full ?screen).*|minimi[sz]e(?: (?:button|window))?|maximi[sz]e(?: (?:button|window))?|restore(?: down| (?:button|window))?|zoom button)$/i;
 export function suspect(task: string, steps: Step[], look: Look, done: boolean): { at: number; id: number } | { no: string; said: string } | null {
   const own = itself(task, steps, look); if (own) return own;
+  // The window's own little buttons stand at the top of every list, and a lost model takes one of them.
+  const frame = steps.map((s) => (s.do !== 'click' ? undefined : s.id !== undefined ? look.elements.find((e) => e.id === s.id) : s.name ? findByName(look.elements, s.name) : undefined)).find((e) => e && windowButton.test(e.name.trim()));
+  if (frame && !/\b(?:window|zoom|full ?-?screen|minimi[sz]e|maximi[sz]e|restore|bigger|smaller|larger|resize|shrink|enlarge|expand|hide|size|tile|split|side)\b/i.test(task)) return { no: `“${clip(frame.name)}” only changes the window, and they did not ask for that, so it was not pressed. Open what they want with open_app or open_url, or press the control that fits.`, said: 'I don’t see the right button for it.' };
   const at = steps.findLastIndex((s) => s.do === 'click' || s.do === 'double_click'), step = steps[at], many = look.elements.filter((e) => control.has(e.role) && e.name && e.enabled);
   if (!step || many.length < 12 || steps.some((s) => ['type', 'fill', 'cells', 'open_url', 'open_app', 'key'].includes(s.do))) return null;
   const of = (s: Step) => (s.id !== undefined ? look.elements.find((e) => e.id === s.id) : s.name ? findByName(look.elements, s.name) : undefined), e = of(step);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { instant } from '../../src/core/instant.ts';
-import { lead, listed, mostViewed, pick, fitQuestion, fitting, topViewed, views, watched, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
+import { clipAsk, lead, listed, mostViewed, ranked, pick, fitQuestion, fitting, topViewed, views, watched, query, results, sameTab, searchHere, siteInFront, titleOf, twoThings } from '../../src/core/sites.ts';
 
 const at = (window: string, app = 'Brave Browser') => siteInFront({ app, window });
 test('knows the site in front from the title of the window', () => {
@@ -90,4 +90,28 @@ test('views are read when the page shows only the number and a dot', () => {
   const page = [{ id: 1, role: 'link', name: 'Ramayana: Jai Jai Rama Telugu 2 minutes, 8 seconds', rect: [766, 264, 516, 52] as [number, number, number, number] }, text(2, 766, 264, 516, '3'), text(3, 766, 318, 24, '10M'), text(4, 794, 318, 5, '•'), text(5, 802, 318, 48, '2mo ago'), text(6, 770, 448, 15, '4K'),
     { id: 7, role: 'link', name: 'Ramayana: Rangulu Ranguley Song 2 minutes, 39 seconds', rect: [766, 561, 516, 52] as [number, number, number, number] }, text(8, 766, 615, 28, '7.4M'), text(9, 797, 615, 5, '•'), text(10, 770, 745, 15, '4K')];
   assert.deepEqual(watched(page).map((r) => r.seen), ['10M views', '7.4M views']); assert.equal(topViewed('Ramayanam song', watched(page))!.it.id, 1);
+});
+
+test('the second most viewed one goes on from the most viewed one', () => {
+  const last = { n: 1, what: 'Nova channel' };
+  for (const said of ['play the second highest viewed video', 'second highest viewed video', 'now the second highest', 'open the 2nd most viewed video', 'what about the second most viewed one', 'play the next most viewed one', 'play the next highest']) assert.deepEqual(ranked(said, 'youtube', last), { n: 2, what: 'Nova channel' }, said);
+  assert.deepEqual(ranked('play the next most viewed one', 'youtube', { n: 2, what: 'x' }), { n: 3, what: 'x' }); assert.deepEqual(ranked('play the third most viewed song by Nova', null, last), { n: 3, what: 'song by Nova' });
+  assert.deepEqual(ranked('play the second most viewed video on this channel', 'youtube', null), { n: 2, what: '' });
+  for (const said of ['play the most viewed video', 'play the second one', 'what is the second highest mountain', 'open the second most viewed file', 'play the second most popular song on Spotify', 'now the second highest', 'play the next song']) assert.equal(ranked(said, 'youtube', null), null, said);
+  const link = (id: number, y: number, name: string) => ({ id, role: 'link', name, rect: [556, y, 396, 52] as [number, number, number, number] }), list = watched([link(1, 100, 'A song 5M views 1 year ago 2 minutes'), link(2, 300, 'B song 9M views 1 year ago 2 minutes'), link(3, 500, 'C song 7M views 1 year ago 2 minutes')]);
+  assert.equal(topViewed('', list, 2)!.it.id, 3); assert.equal(topViewed('', list, 4), null); const fit = fitting('FIT: 1, 2', list, 2); assert.ok(fit && 'play' in fit && fit.play.it.id === 1);
+});
+
+test('opening somebody on YouTube is a search there', () => {
+  for (const site of ['youtube', null] as const) { const l = lead('can you open Mr Who is the Boss on YouTube', site)!; assert.equal(l.what, 'Mr Who is the Boss'); assert.match(l.url, /search_query=Mr%20Who%20is%20the%20Boss$/); }
+  for (const said of ['open my playlist on YouTube', 'open the first video on YouTube', 'open settings on YouTube', 'open a new tab on YouTube', 'open Safari', 'open it on YouTube', 'open history on YouTube']) assert.equal(lead(said, 'youtube'), null, said);
+});
+
+test('a video that plays is still YouTube, and a name with "video" is a person', () => {
+  for (const w of ['x - YouTube 🔊 - Brave', 'x - YouTube 🔊', 'x - YouTube 🔇 - Brave', 'x - YouTube - Audio playing - Brave']) assert.equal(siteInFront({ app: 'Brave Browser', window: w }), 'youtube', w);
+  const l = lead("Open Mr. Who's the Boss Video", 'youtube')!; assert.equal(l.what, "Mr. Who's the Boss"); assert.match(l.note, /a video by them/); assert.equal(lead('open the video', 'youtube'), null); assert.equal(lead('open my videos', 'youtube'), null);
+});
+
+test('a trailer, asked for the way people do', () => {
+  for (const t of ["I'd like to watch the Oppenheimer trailer", 'can we watch the Oppenheimer trailer', 'let me see the Oppenheimer trailer', 'put the Oppenheimer trailer on']) assert.equal(clipAsk(t, null)?.what, 'Oppenheimer trailer', t);
 });

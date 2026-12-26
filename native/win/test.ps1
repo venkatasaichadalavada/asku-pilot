@@ -161,6 +161,10 @@ try {
     $second = Look
     Check 'snapshot keeps to its time' ($second.ms.elements -le 900) "first $($s.ms.elements) ms, then $($second.ms.elements) ms"
     Check 'password field shows no value' ($secret -and $secret.value -eq '' -and ($s | ConvertTo-Json -Depth 6) -notmatch 'hunter2')
+    $r = Call 'windows' @{ excludePids = @() }
+    Check 'windows lists the test window' (@($r.result.windows | Where-Object { $_.pid -eq $bench.Id }).Count -ge 1 -and @($r.result.area).Count -eq 4) (Failure $r)
+    $r = Call 'read_text' @{ pid = $bench.Id }
+    Check 'read_text never reads a password' ($r.PSObject.Properties['result'] -and "$($r.result.text)" -notmatch 'hunter2') (Failure $r)
     if (-not $field -or -not $button) { throw 'Without those controls the rest cannot run.' }
 
     # ---- Typing

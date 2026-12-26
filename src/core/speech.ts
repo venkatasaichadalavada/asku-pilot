@@ -6,6 +6,16 @@ export function spokenAddress(text: string): string {
 }
 const joinName = (t: string) => t.replace(/\b((?:e-?mail|gmail)(?: address| id)?(?:(?: is| to| as|:))? |\bto |^)((?:\p{Lu}[\p{L}]+,? ){1,4}\d{1,6})(?=@[\w-]+\.\w{2,})/gu, (_, before: string, name: string) => before + name.replace(/[ ,]/g, '').toLowerCase());
 
+/**
+ * Which of two hearings of one sentence counts. The second one knows more words and accents, but near silence it makes sentences
+ * up or says one again and again. So it has to be about as long as the first.
+ */
+export function clearer(first: string, second: string, silence = 0): string {
+  const count = (t: string) => t.match(/[\p{L}\p{N}]+/gu)?.length ?? 0, a = count(first), b = count(second), t = second.replace(/\s+/g, ' ').trim();
+  if (!b || silence > 0.6 || b * 2 < a || b > a * 1.6 + 2 || /^[\[(♪]/.test(t) || /^(?:thank you(?: (?:so much|for watching))?|thanks for watching|you|bye)[.!]*$/i.test(t)) return first;
+  return t.replace(/(\d)\.(?=\d\d\b(?!\d| ?(?:percent|%|dollars?|rupees?|million|billion|crore|lakh)))/g, (m, d: string, at: number) => (/\bat \d?$/i.test(t.slice(0, at)) ? `${d}:` : m)).replace(/\.$/, '');
+}
+
 export const dangling = /(^|\s)(open|play|find|search|look|go|for|to|the|a|an|and|or|with|by|my|your|their|called|named|make|create|design|write|send|put|add|change|move|please|can you|could you|will you|i want|i need|so|like|then|but|because|if|when|is|are|um+|uh+)[.…,]*$|,\s*$/i;
 
 /**
@@ -68,6 +78,8 @@ export function gibberish(said: string): boolean {
   const t = bare(said); if (/[^\p{Script=Latin}\p{N}\p{P}\p{S}\s]/u.test(t)) return false;
   return t.split(' ').length >= 4 && !asks(t) && !english.test(t) && !/@|\d{3}/.test(t);
 }
+/** Orders of one to three words, said whole. "Bold this" is one, "like that" in the room is not. */
+const order = /^(?:please |can you |now |just |asku |and )*(?:log ?(?:out|in|off)|sign (?:out|in|up)|shut down|restart|hang up|pick up|answer|(?:bold|underline|italici[sz]e|highlight|cut|copy|paste|archive|star|pin|forward|duplicate|crop|resize|rotate|flip|share|bookmark|download|upload|submit|print|attach|rename|compress|unsubscribe from|subscribe to|dislike|erase) (?:it|this|that|them|these|here)|like (?:it|this(?: (?:video|post|one))?)|(?:un)?subscribe|dislike|(?:half|double|normal|full) speed|auto ?play (?:on|off)|(?:subtitles|captions|wi-?fi|bluetooth|dark mode|night shift) (?:on|off)|new (?:paragraph|line|page|tab|window|note|email|folder|layer)|(?:only|just) prime|(?:next|previous) (?:one|page|field|slide|tab|step)|(?:first|second|third|last) one|(?:(?:hit|press) (?:the )?)?(?:enter|return|escape|space ?(?:bar)?|backspace)|too (?:bright|dark|dim|loud|quiet|small|big|fast|slow)|(?:his|her|their|the) (?:newest|latest|oldest|best|most viewed|most popular)(?: (?:one|video))?|(?:older|newer|shorter|longer|cheaper|better) ones?|(?:choose|pick|select|tick|untick|check|uncheck|sum|filter|sort|cent(?:er|re)|indent|align|accept|reject|freeze|merge|wrap|scratch|insert|clear|remove|hide|unhide) [\w'’-]+|submit|option [a-z\d]|bold|italics?|underline|double spac(?:ed|ing)|new (?:document|doc|event|list|sheet|message|row|column|reminder)|go on|keep going|carry on|try again|say (?:that|it) again)(?: please| now)*$/i;
 /** Whether some words in it ask for something, in English or the way Hindi and Telugu speakers mix it. */
 export const asks = (said: string) => [verb, wish, indian].some((r) => r.test(said));
 /**
@@ -97,6 +109,18 @@ const nameAlone = new RegExp(`^(?:(?:hey|ok|okay)[, ]+)?(?:asku|${odd}|${wordy})
 export const called = (said: string) => nameAlone.test(said.trim());
 /** Said with his name in it, also the ways a recognizer writes it down. */
 export const named = (said: string) => /\b(?:asku|ascii pilot)\b/i.test(hearName(said.trim()));
+const nameWithin = new RegExp(`(?:\\b(?:hey|ok|okay)[, ]+)?\\b(?:asku|ascii pilot|${odd})\\b[,.!?…]*`, 'gi');
+/**
+ * What is meant for him while a film is playing: the words from his name on, or null when nobody said it. With his name at the
+ * end, "pause the video, Asku", it is the longest run of words before it that is clear by itself.
+ */
+export function withName(said: string, clear: (words: string) => boolean): string | null {
+  const t = hearName(said.trim()), at = [...t.matchAll(nameWithin)].at(-1); if (!at) return null;
+  const after = t.slice(at.index + at[0].length).trim(); if (/[\p{L}\p{N}]/u.test(after)) return `Asku, ${after}`;
+  const before = t.slice(0, at.index).trim().split(/\s+/).slice(-14);
+  for (let i = 0; i < before.length; i++) { const words = before.slice(i).join(' ').replace(/[,.!?]+$/, ''); if (words && clear(words)) return `Asku, ${words}`; }
+  return 'Asku';
+}
 const filler = /^(?:(?:yeah|yes|yep|yup|ok|okay|alright|all right|hmm+|mm+|mhm|uh huh|uh+|um+|oh|ah+|ha+|(?:ha ?){2,}|wow|ugh|oops|right|sure|fine|cool|nice|great|no|nope|nah|bye|hello|hi|hey|thanks|thank you|sorry|what|really|exactly|true|correct|wait|one sec|one second|hold on|never ?mind|forget it|leave it|let it be|i see|i know|i guess|i know right|got it|makes sense|no way|of course|not really|not again|never again|maybe|maybe later|no idea|same here|same|good (?:morning|afternoon|evening|night)|see you(?: later| soon| tomorrow)?|take care|bless you|excuse me|pardon|after you|you too|you first|you take care|my bad|oh well|whatever|anyway|so anyway|by the way|guess what|you know what|long story short|to be honest|honestly|literally|basically|i swear|trust me|believe me|no problem|no worries|all good|sounds good|good idea|good job|well done|give me a (?:minute|second|sec|moment)|come here|sit down|wake up|hurry up|love you(?: too)?|miss you(?: too)?|(?:talk to|call|catch) you later|speak soon|have a (?:good|nice|great) (?:day|night|evening|one|weekend)|have fun|drive safe|sleep well|happy birthday|congratulations|congrats|all the best|best of luck|a+c+h+a+|haan|ji|theek hai|thik hai|sare|sari|avunu|ledu|kaadu)[, ]*){1,3}$/;
 /** Said to oneself while working. */
 const toSelf = /^(?:(?:okay|ok|so|now|right|and|oh|ah)[, ]+)*(?:there we go|here we go|that should do it|where was i|what was i (?:saying|doing)|one thing at a time|almost (?:there|done)|so (?:tired|boring|sleepy)|too much)$/;
@@ -127,15 +151,19 @@ const followUp = /^(?:(?:so|and|but|okay|ok|wait|hey|no|yes|yeah)[, ]+)*(?:(?:di
  * In a call the person talks to the other side all the time. There, only what names him is for him.
  */
 export const inCall = (app: string, window: string) => /^(?:facetime|zoom(?:\.us)?|microsoft teams|teams|webex|skype|discord|whatsapp|telegram|signal|slack|google meet)$/i.test(app.trim()) && !/^(?:whatsapp|telegram|signal|slack|discord)$/i.test(app.trim()) || /\b(?:meet\.google\.com|google meet|zoom meeting|huddle|is calling|on a call|video call|voice call|in call)\b|^meet [-–] /i.test(window);
+/** A voice from a video or a text read out: a long sentence that tells something, where no part begins as an order, a question or a wish. */
+const opens = new RegExp(`(?:^|[,;.?!] |\\b(?:and|then|to|asku|please|so|now|but|first|also|just) )(?:please |just |also |then |now )*(?:${does}|${asked}|is|are|do|does|did|will|would|should|let|use|bring|leave|pick|choose|wake|log|sign)\\b`);
+const narrated = (t: string) => t.split(' ').length >= 9 && !named(t) && !wish.test(t) && !telling.test(t) && !opens.test(t) && !wants.test(t) && !indian.test(t) && !forHim(t) && !/@|\b(?:i|i'm|i've|my|me|you|your)\b/.test(t);
 export function chatter(said: string, sinceAnswer: number, asked = false, call = false): boolean {
   const t = bare(said), recent = sinceAnswer < 45_000;
-  if (onlySwearing(t)) return true;
+  if (onlySwearing(t)) return true; if (order.test(t) && (!call || named(t))) return false;
   // He just asked something, so a row of names may well be the answer.
   if (recent && asked) return false;
   if (call && !named(t)) return true;
   // Seconds after he did something, a "no" or a remark is about that. Later, words to a person are words to a person.
   if (sinceAnswer > 8_000 && aside(t) && !(recent && followUp.test(t) && !/\b(?:him|her|them|he|she|they|his|their)\b/.test(t))) return true;
-  if (gibberish(t)) return true;
+  // A name called out twice is somebody in the room.
+  if (gibberish(t) || narrated(t) || /^(\S{3,}),? \1$/.test(t) && !asks(t) && !named(t)) return true;
   // Right after he did something, "what the hell is this" is about that.
   if (recent) return false;
   return grumbling.test(t) || telling.test(t) && !asks(t) && !/\b(?:want|need|would like|wish|prefer)\b/.test(t) && !forHim(t) || t.split(/\s+/).length <= 2 && !asks(t);
@@ -174,14 +202,15 @@ export function dictated(said: string, field: string): boolean {
 // What people say on the way to what they want: "Oh, one more thing, Asku. I forgot. Open your settings."
 const shortStart = "o+h|a+h|u+m+|u+h+|hm+|so|ok|okay|asku|hey asku|hi asku|ok asku|okay asku";
 const sentenceStart = `${shortStart}|well|right|alright|all right|hey|hi|hello|yeah|yes|listen|look|wait|sorry|actually|also|and|now|then|(?:(?:and |oh |just |but )?(?:one|1) (?:more|last|other|final) thing|another thing|(?:and )?(?:the )?last thing|(?:oh )?by the way|before i forget|(?:i|i've|i have)(?: just)? (?:almost |nearly |completely |totally )?(?:forgot|forgotten)(?: (?:something|one thing|to (?:say|ask|mention|tell you)(?: (?:this|something))?))?|(?:i )?(?:almost|nearly) forgot|i just remembered|that reminds me|while (?:you're|you are|we're|we are|i'm|i am) at it|(?:one |a )?quick (?:one|thing|question|favou?r)|real quick|if you don't mind|(?:thanks|thank you|great|good|nice|perfect|cool|lovely)(?: asku)?)(?: asku)?`;
-const offlineSaid = "(?:i'm|i am|we're|we are|it's|it is)(?: (?:still|now|currently|completely))? offline(?: (?:now|here|right now|again))?|(?:there's|there is|i have|i've got|we have|i got|got) no (?:internet|wi-?fi|connection|network|signal)(?: (?:here|now|right now|again))?|(?:the|my) (?:internet|wi-?fi|connection|network) (?:is|went|has gone|is still) (?:down|off|out|gone|dead)|no (?:internet|wi-?fi)(?: (?:here|now|right now))?";
+const offlineSaid = "(?:i'm|i am|we're|we are|it's|it is)(?: (?:still|now|currently|completely))? offline(?: (?:now|here|right now|again))?|(?:there's|there is|i have|i've got|we have|i got|got) no (?:internet|wi-?fi|connection|network|signal)(?: (?:here|now|right now|again))?|(?:the|my) (?:internet|wi-?fi|connection|network) (?:is|went|has gone|is still) (?:down|off|out|gone|dead)|no (?:internet|wi-?fi)(?: (?:here|now|right now))?|off-?line";
 const startA = new RegExp(`^(?:${shortStart})(?:[\\s,.!;:…-]+|$)`, 'i'), startB = new RegExp(`^(?:${sentenceStart})(?:\\s*[,.!;:…-]+\\s*|$)`, 'i'), startOff = new RegExp(`^(?:${offlineSaid})(?:\\s*[,.!;:…-]+\\s*(?:(?:so|and|but)[, ]+)?|$)`, 'i');
 /**
  * The request without the talk before it. `named` when his name was in what went, `offline` when they said there is
  * no internet. Only whole phrases from a short list go, and only when a request is left: "I forgot my password" stays.
  */
 export function toThePoint(said: string): { text: string; named: boolean; offline: boolean } {
-  let s = said.trim().replace(/’/g, "'"), name = false, offline = false, phrase = false;
+  // "Off-line off-line open camera", said twice without a pause, is the same as "offline, open camera".
+  let s = said.trim().replace(/’/g, "'").replace(/^off-?line(?:[\s,.]+off-?line)+[\s,.]+/i, 'offline, '), name = false, offline = false, phrase = false;
   for (let i = 0; i < 12; i++) {
     const off = startOff.exec(s), m = off ?? startB.exec(s) ?? startA.exec(s); if (!m || m[0].length >= s.length) break;
     if (off) offline = true; else if (/\basku\b/i.test(m[0])) name = true; if (off || / /.test(m[0].replace(/[\s,.!;:…-]+$/, '').replace(/\basku\b/i, '').trim())) phrase = true;

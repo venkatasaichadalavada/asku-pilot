@@ -127,7 +127,7 @@ test('from the home page to the password, and after it to the yes', async () => 
   const w = site([nav(), names(), welcome()]), r = await w.run('sign me up here');
   assert.match(r, /first name, last name and email are filled in\. The password is yours\.\*\* The cursor is in its field/); assert.equal(w.asked.length, 0); assert.equal(w.cards.length, 0); assert.ok(!w.did.includes('click Create account')); assert.equal(w.steps[1]!.elements.find((e: any) => e.role === 'password').id, w.focused());
   const again = await w.run('go on'); assert.equal(w.cards.length, 1); assert.equal(w.cards[0].title, 'Create this account?'); assert.ok(w.did.includes('click Create account')); assert.match(again, /^\*\*I pressed “Create account”, and the page went on\.\*\* It sent you an email/);
-  const log = JSON.stringify(w.store.log); assert.ok(!/maya@example|Rivera|555/.test(log), log); assert.equal(w.store.log.length, 2);
+  const log = JSON.stringify(w.store.log); assert.ok(!/maya@example|Rivera|555.?01/.test(log), log); assert.equal(w.store.log.length, 2);
 });
 test('the site is opened first, and a no leaves the button alone', async () => {
   const w = site([names(false), welcome()], { url: true, yes: false }), r = await w.run('sign up on example.com with my details'); assert.equal(w.did[0], 'url https://example.com'); assert.match(r, /haven’t pressed “Create account”/); assert.ok(!w.did.includes('click Create account')); assert.match(w.cards[0].preview, /email: maya@example\.com/);

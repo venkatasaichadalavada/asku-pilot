@@ -1,3 +1,4 @@
+import { englishOf } from '../core/state.ts';
 import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -85,7 +86,7 @@ export class NoteTaker {
       if (p && p.screen !== 'granted') return this.host.problem('I can’t hear the call yet', 'To hear what this computer plays, Asku needs Screen Recording. Press the button, then Allow.', 'allow:screen');
       if (p && p.speech !== 'granted') { const q = await this.helper.call('permissions', { request: 'speech' }, 70_000).catch(() => null) as Record<string, string> | null; if (q?.speech !== 'granted') return this.host.problem('I can’t turn speech into text yet', 'Allow the microphone and speech recognition for Asku Pilot in System Settings.', 'Voice'); }
       const call = inCall(front.app, front.window);
-      const r = isMac ? await this.helper.call<{ mic?: boolean; window?: number }>('notes_start', { language: s.language, hints: this.host.hints(), own: process.pid, pid: call && front.pid ? front.pid : 0 }, 25_000) : {};
+      const r = isMac ? await this.helper.call<{ mic?: boolean; window?: number }>('notes_start', { language: englishOf(s.language), hints: this.host.hints(), own: process.pid, pid: call && front.pid ? front.pid : 0 }, 25_000) : {};
       this.since = Date.now(); this.transcript = new Transcript(this.since); this.parts = []; this.read = 0; this.dropped = false; this.used = { input: 0, output: 0, model: '' };
       this.place = { app: front.app, window: front.window, pid: call ? front.pid ?? 0 : 0, id: r.window ?? 0 };
       this.timer = setInterval(() => void this.tick(), 5000);

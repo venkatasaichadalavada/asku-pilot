@@ -475,6 +475,7 @@ namespace AskuPilot
             Hooks.Start();
             Speech.StartThread();
             Eyes.WarmUp();
+            Apps.WarmUp();
             Thread worker = new Thread(Work);
             worker.IsBackground = true;
             worker.Name = "requests";
@@ -576,13 +577,14 @@ namespace AskuPilot
                 }
                 case "wake": return nothing;   // Windows apps list their controls when asked
                 case "snapshot": return Eyes.Snapshot(p);
+                case "prompt": return Eyes.Prompt(p.StrOr("name", ""));
                 case "element_at": return Eyes.ElementAt(p.Int("x"), p.Int("y"));
                 case "click": return Hands.Click(p);
                 case "drag": Hands.Drag(p.Int("fromX"), p.Int("fromY"), p.Int("toX"), p.Int("toY")); return nothing;
                 case "scroll": Hands.Scroll(p.Int("x"), p.Int("y"), p.NumOr("dx", 0), p.NumOr("dy", 0)); return nothing;
                 case "hover": return Hands.Hover(p.Int("x"), p.Int("y"));
-                case "type": Hands.Stay(p); Hands.Type(p); return nothing;
-                case "key": Hands.Stay(p); Hands.Key(p.Str("keys")); return nothing;
+                case "type": Hands.Reach(p); Hands.Type(p); return nothing;
+                case "key": Hands.Reach(p); Hands.Key(p.Str("keys")); return nothing;
                 case "open_app": return Wire.Obj("app", Apps.Open(p.Str("name")));
                 case "quit_app": return Apps.Quit(p.Str("name"), p.Has("own") ? (uint)p.Int("own") : 0);
                 case "clear_notices": return Notices.Clear(p.BoolOr("look", false));
@@ -1443,20 +1445,40 @@ namespace AskuPilot
             else h = FrontWindow(p.Pids("excludePids"));
             if (h == IntPtr.Zero) throw new HelperError("not_found", "That app has no window to read.");
             int most = Math.Max(200, Math.Min(60000, p.Has("max") ? p.Int("max") : 20000));
-            string best = "";
+            string longest = "";
             try
             {
-                Condition kinds = new AndCondition(new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)), new PropertyCondition(AutomationElement.IsPasswordProperty, false));
-                foreach (AutomationElement el in AutomationElement.FromHandle(h).FindAll(TreeScope.Descendants, kinds))
+                // Step by step and with a limit: every later request waits for this one, and a long document or a busy app can take very long.
+                Timed.Run(delegate
                 {
-                    string text = null;
-                    try { object o; if (el.TryGetCurrentPattern(TextPattern.Pattern, out o)) text = ((TextPattern)o).DocumentRange.GetText(most); } catch (Exception) { }
-                    if (string.IsNullOrEmpty(text)) { try { text = el.GetCurrentPropertyValue(ValuePattern.ValueProperty, true) as string; } catch (Exception) { } }
-                    if (text != null && text.Length > best.Length) best = text;
-                }
+                    Stopwatch sw = Stopwatch.StartNew();
+                    Queue<AutomationElement> todo = new Queue<AutomationElement>();
+                    todo.Enqueue(AutomationElement.FromHandle(h));
+                    while (todo.Count > 0 && sw.ElapsedMilliseconds < 2500)
+                    {
+                        AutomationElementCollection children;
+                        try { children = todo.Dequeue().FindAll(TreeScope.Children, Automation.ControlViewCondition); }
+                        catch (Exception) { continue; }
+                        foreach (AutomationElement el in children)
+                        {
+                            try
+                            {
+                                int kind = el.Current.ControlType.Id;
+                                if (kind != ControlType.Document.Id && kind != ControlType.Edit.Id) { todo.Enqueue(el); continue; }
+                                if (el.Current.IsPassword || Native.IsPasswordEdit(new IntPtr(el.Current.NativeWindowHandle))) continue;
+                                string text = null;
+                                object o;
+                                try { if (el.TryGetCurrentPattern(TextPattern.Pattern, out o)) text = ((TextPattern)o).DocumentRange.GetText(most); } catch (Exception) { }
+                                if (string.IsNullOrEmpty(text)) text = el.GetCurrentPropertyValue(ValuePattern.ValueProperty, true) as string;
+                                if (text != null && text.Length > longest.Length) longest = text;
+                            }
+                            catch (Exception) { }
+                        }
+                    }
+                }, 3500);
             }
-            catch (Exception) { }
-            best = best.Replace("\uFFFC", "");
+            catch (Exception e) { Wire.Log("read_text: " + e.Message); }
+            string best = longest.Replace("\uFFFC", "").Replace("\r\n", "\n").Replace('\r', '\n');
             uint pid = RealPid(h);
             return Wire.Obj("app", NameOf(pid, h), "window", Native.TitleOf(h), "text", best.Length > most ? best.Substring(0, most) : best);
         }
@@ -1594,7 +1616,7 @@ namespace AskuPilot
 
         class Candidate { public string Name; public string Lnk; public string AppId; public string Exe; }
 
-        static List<Candidate> storeApps;
+        static volatile List<Candidate> storeApps;
         static DateTime storeAppsAt;
 
         public static string Open(string wanted)
@@ -1671,7 +1693,9 @@ namespace AskuPilot
         {
             try
             {
-                using (Process p = Process.Start(info)) { }
+                // Windows may first ask about an app that wants administrator rights, and waits for the answer as long as it takes.
+                if (!Timed.Run(delegate { using (Process p = Process.Start(info)) { } }, 12000, ApartmentState.STA))
+                    throw new HelperError("permission", "Windows is still waiting for an answer about that app.");
             }
             catch (Win32Exception e)
             {
@@ -1780,14 +1804,22 @@ namespace AskuPilot
                         if (string.IsNullOrEmpty(c.Name) || string.IsNullOrEmpty(c.AppId) || c.AppId.IndexOf("://", StringComparison.Ordinal) >= 0) continue;
                         list.Add(c);
                     }
+                    // Kept from here, so that a slow first reading, right after Windows has started, is there for the next request.
+                    storeAppsAt = DateTime.UtcNow;
+                    storeApps = list;
                 }, 6000, ApartmentState.STA);
             }
             catch (Exception e) { Wire.Log("apps folder: " + e.Message); }
             // A thread that ran out of time may still be adding to its list.
-            if (!done) return new List<Candidate>();
-            storeApps = list;
-            storeAppsAt = DateTime.UtcNow;
-            return list;
+            return done ? list : new List<Candidate>();
+        }
+
+        // Read once at the start, so that the first "open" does not wait for it.
+        public static void WarmUp()
+        {
+            Thread t = new Thread(delegate() { StoreApps(); });
+            t.IsBackground = true;
+            t.Start();
         }
 
         static Candidate OnPath(string name)
@@ -1912,6 +1944,7 @@ namespace AskuPilot
             if (how == "left" || how == "right") { wide /= 2; if (how == "right") x += a.Width - wide; }
             else if (how == "top" || how == "bottom") { high /= 2; if (how == "bottom") y += a.Height - high; }
             else if (how == "center") { x += (a.Width - seen.Width) / 2; y += (a.Height - seen.Height) / 2; wide = seen.Width; high = seen.Height; }
+            else if (how == "smaller") { wide = Math.Max(420, seen.Width * 3 / 4); high = Math.Max(300, seen.Height * 3 / 4); x = seen.Left + (seen.Width - wide) / 2; y = seen.Top + (seen.Height - high) / 2; }
             else if (how == "restore")
             {
                 // Nothing is known of an earlier size: a good size in the middle, as on a Mac.
@@ -1933,7 +1966,10 @@ namespace AskuPilot
         static void Put(IntPtr w, int x, int y, int wide, int high)
         {
             // 0x14: keeps its place among the other windows and does not take the keyboard.
-            if (!Native.SetWindowPos(w, IntPtr.Zero, x, y, wide, high, 0x0014)) throw new HelperError("failed", "This window cannot be moved.");
+            // This waits for the app, which may be frozen.
+            bool moved = false;
+            if (!Timed.Run(delegate { moved = Native.SetWindowPos(w, IntPtr.Zero, x, y, wide, high, 0x0014); }, 3000)) throw new HelperError("failed", "The app is not responding.");
+            if (!moved) throw new HelperError("failed", "This window cannot be moved.");
         }
     }
 
@@ -1945,6 +1981,27 @@ namespace AskuPilot
         const int FirstLookMs = 2500;
 
         // Loads Windows' accessibility system before the first task needs it.
+        // How many of these lie on the page itself. A browser's own buttons and tabs alone are already a dozen.
+        static int InPage(IntPtr window, List<Found> list)
+        {
+            Native.RECT page = new Native.RECT();
+            Native.EnumChildWindows(window, delegate(IntPtr c, IntPtr l)
+            {
+                Native.RECT r;
+                if (Native.IsWindowVisible(c) && Native.ClassOf(c) == "Chrome_RenderWidgetHostHWND" && Native.GetWindowRect(c, out r) &&
+                    (long)r.Width * r.Height > (long)page.Width * page.Height) page = r;
+                return true;
+            }, IntPtr.Zero);
+            if (page.Empty) return list.Count;
+            int count = 0;
+            foreach (Found f in list)
+            {
+                int x = f.Rect.Left + f.Rect.Width / 2, y = f.Rect.Top + f.Rect.Height / 2;
+                if (x >= page.Left && x < page.Right && y >= page.Top && y < page.Bottom) count++;
+            }
+            return count;
+        }
+
         public static void WarmUp()
         {
             Thread t = new Thread(delegate()
@@ -2027,11 +2084,11 @@ namespace AskuPilot
                 if (awake.Add(window) && Native.ClassOf(window).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal))
                 {
                     List<Found> list = new List<Found>(found);
-                    while (list.Count < 12 && scan.ElapsedMilliseconds < 2500)
+                    while ((list.Count < 12 || InPage(window, list) < 4) && scan.ElapsedMilliseconds < 2500)
                     {
                         Thread.Sleep(250);
                         List<Found> more = new List<Found>(new Scan(Apps.WithPopups(window), display).Collect(limit));
-                        bool settled = more.Count > 6 && more.Count == list.Count;
+                        bool settled = more.Count > 6 && more.Count == list.Count && InPage(window, more) > 0;
                         list = more;
                         if (settled) break;
                     }
@@ -2054,6 +2111,35 @@ namespace AskuPilot
             return Wire.Obj("app", pid == 0 ? "" : Apps.NameOf(pid, window), "pid", (int)pid,
                 "window", window == IntPtr.Zero ? "" : Native.TitleOf(window), "display", Box(display),
                 "image", image, "elements", elements, "ms", Wire.Obj("image", imageMs, "elements", elementsMs));
+        }
+
+        // A dialog of this one app that waits for an answer: the usual dialog class, or a window that has switched off its owner.
+        public static object Prompt(string name)
+        {
+            Dictionary<string, object> none = new Dictionary<string, object>();
+            if (name.Length == 0) return none;
+            foreach (IntPtr h in Apps.TopLevel())
+            {
+                if (!Native.IsWindowVisible(h) || Native.IsCloaked(h) || !Native.IsWindowEnabled(h)) continue;
+                IntPtr owner = Native.GetWindow(h, 4);
+                if (Native.ClassOf(h) != "#32770" && (owner == IntPtr.Zero || !Native.IsWindowVisible(owner) || Native.IsWindowEnabled(owner))) continue;
+                uint pid = Apps.RealPid(h);
+                string app = Apps.NameOf(pid, h);
+                if (app.IndexOf(name, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                List<IntPtr> roots = new List<IntPtr>();
+                roots.Add(h);
+                List<object> elements = new List<object>();
+                foreach (Found f in new Scan(roots, DisplayOf(h)).Collect(60))
+                {
+                    int id = ++lastId;
+                    known[id] = f;
+                    elements.Add(Wire.Obj("id", id, "role", f.Role, "name", f.Name, "value", f.Value,
+                        "rect", Box(f.Rect), "focused", f.Focused, "enabled", f.Enabled));
+                }
+                while (oldestId <= lastId - Remembered) known.Remove(oldestId++);
+                return Wire.Obj("app", app, "pid", (int)pid, "window", Native.TitleOf(h), "elements", elements);
+            }
+            return none;
         }
 
         static int[] Box(Native.RECT r) { return new int[] { r.Left, r.Top, r.Width, r.Height }; }
@@ -2836,7 +2922,7 @@ namespace AskuPilot
         {
             WRect now = WRect.Empty;
             Native.RECT window;
-            if (!Timed.Run(delegate { now = f.El.Current.BoundingRectangle; }, 1500))
+            if (!Timed.Run(delegate { now = f.El.Current.BoundingRectangle; }, 4000))
                 throw new HelperError("failed", "The app is not responding.");
             if (!Native.GetWindowRect(f.Root, out window)) throw new HelperError("stale", "That window is gone.");
             return Eyes.Visible(now, window);
@@ -2994,11 +3080,22 @@ namespace AskuPilot
         {
             if (p.Has("pid")) Stay((uint)p.Int("pid"), p.Has("own") ? (uint)p.Int("own") : 0);
         }
+        // The keyboard must be in the app itself. Asku's own bar may be in front, and would take the text without anyone noticing.
+        public static void Reach(Params p)
+        {
+            if (!p.Has("pid")) return;
+            uint pid = (uint)p.Int("pid"), own = p.Has("own") ? (uint)p.Int("own") : 0;
+            for (int i = 0; i < 15 && Native.GetForegroundWindow() == IntPtr.Zero; i++) Thread.Sleep(20);
+            IntPtr front = Native.GetForegroundWindow();
+            if (own != 0 && own != pid && front != IntPtr.Zero && Apps.RealPid(front) == own) Apps.Focus((int)pid);
+            Stay(pid, 0);
+        }
         public static void Stay(uint pid, uint own)
         {
             IntPtr front = Native.GetForegroundWindow();
             uint now = front == IntPtr.Zero ? 0 : Apps.RealPid(front);
-            if (now != 0 && now != own && now != pid) throw new HelperError("moved", "Another window came to the front, so nothing more was typed.");
+            // A Store app that has just opened still counts as its frame, and as itself a moment later.
+            if (now != 0 && now != own && now != pid && Native.PidOf(front) != pid) throw new HelperError("moved", "Another window came to the front, so nothing more was typed.");
         }
 
         public static void Type(Params p)
@@ -3008,7 +3105,7 @@ namespace AskuPilot
             Apps.RequireAccess(Native.GetForegroundWindow());
 
             IntPtr first = Native.GetForegroundWindow();
-            uint place = first == IntPtr.Zero ? 0 : Apps.RealPid(first), own = p.Has("own") ? (uint)p.Int("own") : 0;
+            uint place = first == IntPtr.Zero ? 0 : Apps.RealPid(first);
             List<Native.INPUT> batch = new List<Native.INPUT>();
             int inBatch = 0;
             foreach (char c in text)
@@ -3031,12 +3128,12 @@ namespace AskuPilot
                 // and the field is looked at again before the next one.
                 if (!moves && (inBatch < 12 || char.IsHighSurrogate(c))) continue;
                 // Whoever goes to another window takes the keyboard with them.
-                if (place != 0) Stay(place, own);
+                if (place != 0) Stay(place, 0);
                 SendText(batch);
                 inBatch = 0;
                 Thread.Sleep(moves ? 60 : 3);
             }
-            if (place != 0) Stay(place, own);
+            if (place != 0) Stay(place, 0);
             SendText(batch);
             Thread.Sleep(SettleMs);
         }
@@ -3168,7 +3265,7 @@ namespace AskuPilot
                 catch (Exception e) { Wire.Log("focus check: " + e.Message); }
                 Thread.Sleep(50);
             }
-            throw new HelperError("failed", "Could not tell which field has the keyboard, so nothing was typed.");
+            throw new HelperError("failed", "Could not tell which field has the keyboard, so typing stopped.");
         }
 
         // ---- Keys
@@ -3228,7 +3325,9 @@ namespace AskuPilot
                 short scan = Native.VkKeyScanEx(typed, layout);
                 int shift = (scan >> 8) & 0xFF;
                 bool plain = scan != -1 && (scan & 0xFF) != 0xFF && (shift & 6) == 0;
-                if (plain)
+                // In a shortcut these are the keys themselves: "1" needs Shift on a French keyboard, and Ctrl+1 does not.
+                if (held.Count > 0 && ((typed >= 'a' && typed <= 'z') || (typed >= '0' && typed <= '9'))) vk = char.ToUpperInvariant(typed);
+                else if (plain)
                 {
                     vk = (ushort)(scan & 0xFF);
                     if ((shift & 1) != 0 && !held.Contains(0x10)) held.Add(0x10);

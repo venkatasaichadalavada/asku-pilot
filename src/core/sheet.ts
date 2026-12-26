@@ -45,6 +45,32 @@ function people(task: string, elements: Cell[], cells: ReturnType<typeof at>, fr
   const lines = found.map((m) => Array.from({ length: z - a + 1 }, (_, i) => { const n = need[cols.indexOf(a + i)]; return n === 'name' ? m[1]!.trim() : n === 'phone' ? (m[2] ?? '').trim() : n === 'email' ? m[3] ?? '' : ''; }).join('\t'));
   return { steps: [{ do: 'cells', name: `${String.fromCharCode(a)}${first}`, text: lines.join('\n') }], reply: `**Added ${found.map((m) => m[1]!.trim()).join(' and ')}**, ${found.length > 1 ? `rows ${first} to ${first + found.length - 1}` : `row ${first}`}.` };
 }
+/** "Add Leo Chen 0400123456 Sydney" under Name, Phone, City: a name, a number and one thing more fall into place by themselves. */
+function entry(task: string, elements: Cell[], cells: ReturnType<typeof at>): Plan | null {
+  const heads = headsOf(cells), m = /^\W*(?:(?:please|can you|could you|now|also|ok|okay|and|then|just)[, ]+)*(?:(?:(?:put|add|write|enter|type|insert)(?: in)?|(?:and )?(?:one more|another one|next)(?: is)?)[:, ]+)(?:(?:one more|another|a new row|a row)[:, ]+)?(.+?)[.!]*$/i.exec(task.trim()); if (!heads || !m) return null;
+  if (/\b(?:row|column|cell|change|replace|instead|below|above|formula|sum|total of)\b|\n/i.test(m[1]!)) return null;
+  const all = cells.filter((c) => c.row === heads.row && c.value.trim()), wants = all.map((c) => ({ column: c.column, kind: kindOf(c.value) })); if (wants.length !== heads.of.size || wants.length < 2 || wants.some((w) => w.column.length > 1) || wants[0]!.kind !== 'name') return null;
+  let rest = ` ${m[1]!.replace(/,/g, ' ')} `; const put = new Map<string, string>(), take = (kind: string, re: RegExp) => { const f = wants.some((w) => w.kind === kind) ? re.exec(rest) : null; if (f) { put.set(kind, f[1]!.trim()); rest = `${rest.slice(0, f.index)} | ${rest.slice(f.index + f[0].length)}`; } };
+  take('email', /(?: (?:with|and|e-?mail|address|is))* (\S+@\S+\.\w+)(?= )/i); take('phone', /(?: (?:with|and|his|her|the|phone|mobile|number|is))* (\+?\d[\d -]{5,}\d)(?= )/i); take('age', /(?: (?:who is|who's|aged?|is))* (\d{1,3})(?: years old| years)?(?= )/i);
+  // What is left before the first value is the name, and after it one place for one more column.
+  const left = rest.split('|').map((x) => x.replace(/\b(?:from|in|lives in|living in|who|city|name|is|and|with)\b/gi, ' ').replace(/\s+/g, ' ').trim()), open = wants.filter((w) => w.kind !== 'name' && !put.has(w.kind)), more = left.slice(1).filter(Boolean);
+  if (!put.size || !left[0] || !/^[\p{L}'’. -]{2,40}$/u.test(left[0]) || left[0].split(' ').length > 3 || more.length !== open.length || more.length > 1 || more.some((x) => !/^[\p{L}'’. -]{2,40}$/u.test(x))) return null;
+  put.set('name', left[0]); if (more.length) put.set(open[0]!.kind, more[0]!);
+  const row = Math.max(heads.row, ...cells.map((c) => c.row)) + 1, codes = wants.map((w) => w.column.charCodeAt(0)); if (row > goesOn(elements) || Math.max(...codes) - Math.min(...codes) !== codes.length - 1) return null;
+  return { steps: [{ do: 'cells', name: `${wants[0]!.column}${row}`, text: wants.map((w) => put.get(w.kind) ?? '').join('\t') }], reply: `**Added ${left[0]}**, row ${row}.` };
+}
+/** "Add milk 60 2", "and bread 45 1" under Item, Price, Quantity: one name, then a number for each of the other columns, in their order. */
+function line(task: string, elements: Cell[], cells: ReturnType<typeof at>): Plan | null {
+  const heads = headsOf(cells), m = /^\W*(?:(?:please|can you|could you|now|ok|okay|just)[, ]+)*(?:(?:and|also|then|next)[, ]+(?:(?:add|put|write|enter|type|insert) )?|(?:add|put|write|enter|type|insert) )(?:(?:one more|another|a new row|a row)[:, ]+)?(\p{L}[\p{L}'’ -]{1,40}?)[, ]+((?:(?:for|at|and|of)? ?[$₹€£]?\d+(?:[.,]\d+)?(?: (?:rupees|dollars|euros|pounds|rs))?[, ]*)+)[.!]*$/iu.exec(task.trim()); if (!heads || !m) return null;
+  const wants = cells.filter((c) => c.row === heads.row && c.value.trim()), numbers = m[2]!.match(/\d+(?:[.,]\d+)?/g)!; if (wants.length !== heads.of.size || wants.length !== numbers.length + 1 || wants.length < 2 || wants.some((w, i) => w.column.length > 1 || (i > 0 && !/price|amount|total|cost|quantity|qty|age|no\.?$/i.test(w.value)))) return null;
+  if (/\b(?:row|column|cell|to|in|by|with|line|from|below|above)\b/i.test(m[1]!) || wants.at(-1)!.column.charCodeAt(0) - wants[0]!.column.charCodeAt(0) !== wants.length - 1) return null;
+  const row = Math.max(heads.row, ...cells.map((c) => c.row)) + 1, name = m[1]!.trim().replace(/^\p{L}/u, (c) => c.toUpperCase()); if (row > goesOn(elements)) return null;
+  return { steps: [{ do: 'cells', name: `${wants[0]!.column}${row}`, text: [name, ...numbers].join('\t') }], reply: `**Added ${name}**, row ${row}.` };
+}
+/** A sheet copied as text, as cells from A1 on. */
+export const copiedCells = (text: string): Cell[] => text.replace(/\r/g, '').split('\n').slice(0, 2000).flatMap((r, y) => r.split('\t').slice(0, 26).flatMap((v, x) => (v.trim() ? [{ role: 'cell' as const, name: `${String.fromCharCode(65 + x)}${y + 1}`, value: v.trim() }] : [])));
+/** Words that need to know what is in the sheet: a new entry, or a question. */
+export const addsRow = (task: string) => /^\W*(?:(?:please|can you|could you|now|also|ok|okay|and|then|just|next)[, ]+)*(?:add|put|write|enter|type|insert|one more|another)\b/i.test(task) || /^\W*(?:and|also|next)\b.*\d/i.test(task);
 /** "Change the phone number of Ravi to 0400999999": the cell where his row meets that column. */
 function change(task: string, cells: ReturnType<typeof at>): Plan | null {
   const m = /\b(?:change|update|correct|set|make|fix|replace|edit) (?:the )?(.+?) (?:of|for) (.+?) (?:to|as|with|into) (.+?)[.!]*$/i.exec(task.trim()) ?? /\b(?:change|update|correct|set|make|fix|edit) ()(.+?)(?:['’]s) (.+?) (?:to|as|into) (.+?)[.!]*$/i.exec(task.trim()); if (!m) return null;
@@ -56,7 +82,7 @@ function change(task: string, cells: ReturnType<typeof at>): Plan | null {
 export function rowPlan(task: string, elements: Cell[], before = '', fresh = false): Plan | null {
   if (fresh && !elements.some((e) => e.role === 'cell')) return headPlan(task, []) ?? people(task, elements, [], true);
   // Headers in the second row, because the first was left empty, are headers too.
-  const top3 = at(elements); if (headsOf(top3)) { const it = change(task, top3) ?? people(task, elements, top3, fresh); if (it) return it; }
+  const top3 = at(elements); if (headsOf(top3)) { const it = change(task, top3) ?? people(task, elements, top3, fresh) ?? entry(task, elements, top3) ?? line(task, elements, top3); if (it) return it; }
   // Where no cell can be read, as in Google Sheets, or the top is out of sight, a plan could write over something.
   if (!elements.some((e) => e.role === 'cell') || topHidden(elements)) return null;
   const cells = at(elements), quick = headPlan(task, cells) ?? change(task, cells) ?? people(task, elements, cells, fresh); if (quick) return quick;
@@ -88,7 +114,9 @@ export function rowPlan(task: string, elements: Cell[], before = '', fresh = fal
 const headWord = /(?:full|first|last|company|user) ?names?|names?|(?:phone|mobile|contact|account|roll|order|invoice|serial|id) (?:numbers?|no\.?)|phone|mobile|e-?mail(?: (?:address(?:es)?|ids?))?|(?:home |street |postal )?address|(?:start |end |due |birth )?dates?(?: of birth)?|items?|products?|unit price|prices?|costs?|amounts?|quantity|qty|totals?|city|state|country|zip(?: code)?|pin ?code|age|gender|status|notes?|remarks|department|salary|category|description|company|title|marks|grade|subject|time|id/;
 /** "Keep headers like name phone number email address": each one in its own column, though nobody says the commas. */
 function headPlan(task: string, cells: ReturnType<typeof at>): { steps: Step[]; reply: string } | null {
-  const said = /\b(?:headers?|headings?|column (?:names|titles|headers))(?: row)?(?: (?:like|as|called|named|for|with|to be|such as|are|is|should be)|:|,)* (.+?)[.!]*$/i.exec(task.trim())?.[1]; if (!said || !/^\W*(?:(?:please|can you|could you|now|also|ok|and) )*(?:keep|add|put|make|write|create|set|type|enter|give|insert|use)\b/i.test(task)) return null;
+  // "Write name, phone and city in the first row"
+  const across = /^\W*(?:(?:please|can you|could you|now|also|ok|okay|and) )*(?:keep|add|put|make|write|create|set|type|enter|insert) (.+?) (?:in|on|into|at|across|as|along) (?:the )?(?:(?:very )?(?:first|top) row|row (?:number )?(?:1|one)|top|(?:column )?head(?:er|ing)s?(?: row)?)[.!]*$/i.exec(task.trim())?.[1];
+  const said = across ?? /\b(?:headers?|headings?|column (?:names|titles|headers))(?: row)?(?: (?:like|as|called|named|for|with|to be|such as|are|is|should be)|:|,)* (.+?)[.!]*$/i.exec(task.trim())?.[1]; if (!said || !/^\W*(?:(?:please|can you|could you|now|also|ok|and) )*(?:keep|add|put|make|write|create|set|type|enter|give|insert|use)\b/i.test(task)) return null;
   const parts = said.split(/\s*(?:,|;| and | & )\s*(?:and )?/i).filter(Boolean), names: string[] = [];
   for (const p of parts) {
     let rest = p.trim(); const from = names.length;
@@ -104,4 +132,61 @@ function headPlan(task: string, cells: ReturnType<typeof at>): { steps: Step[]; 
 export function newEntry(elements: Cell[]): string {
   const cells = at(elements), row = Math.max(0, ...cells.map((c) => c.row)) + 1, heads = cells.filter((c) => c.row === 1);
   return row < 2 || row > goesOn(elements) ? '' : ` A new entry goes in row ${row}${heads.length > 1 ? ` as one line with \\t between the values: ${heads.map((h) => `${h.column}${row} is the ${h.value.toLowerCase()}`).join(', ')}` : ''}.`;
+}
+
+/** What Asku wrote in one sheet. Some versions of Excel show no cells at all, only how far the sheet is filled. */
+export interface Kept { book: string; sheet: string; cells: Map<string, string> }
+const letters = (c: string) => [...c].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0);
+const lettered = (n: number): string => (n > 26 ? lettered(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + (n - 1) % 26);
+/** The sheet in front and its last filled cell, as Excel's own sheet button says it: "Selected, Sheet1, , Used range: A1 to C4". */
+export function filledTo(elements: Cell[]): { sheet: string; column: number; row: number } | null {
+  for (const e of elements) { const m = e.role === 'button' ? /^Selected, (.+?),.*\bUsed range: \$?[A-Z]{1,3}\$?\d+(?: to \$?([A-Z]{1,3})\$?(\d+))?/i.exec(e.name) : null; if (m) return { sheet: m[1]!, column: m[2] ? letters(m[2].toUpperCase()) : 1, row: Number(m[3] ?? 1) }; }
+  return null;
+}
+/** The cells he wrote himself, when no cell can be read and the sheet is filled exactly as far as he filled it. Otherwise nothing: someone else wrote there too. */
+export function recall(kept: Kept | null, window: string, elements: Cell[]): Cell[] {
+  const now = kept && !elements.some((e) => e.role === 'cell') ? filledTo(elements) : null; if (!kept || !now || now.sheet !== kept.sheet || bookOf(window) !== kept.book) return [];
+  const all = [...kept.cells].map(([name, value]) => ({ role: 'cell' as const, name, value })), spots = all.map((c) => place(c.name)!);
+  return spots.length && Math.max(...spots.map((p) => p.row)) === now.row && Math.max(...spots.map((p) => letters(p.column))) === now.column ? all : [];
+}
+/** What he knows of the sheet after writing these rows from this cell on. */
+export function keep(before: Cell[], window: string, sheet: string, first: string, rows: string[][]): Kept | null {
+  const from = place(first.split(':')[0]!.toUpperCase()); if (!from) return null; const cells = new Map(before.map((c) => [c.name, c.value ?? '']));
+  for (const [y, r] of rows.entries()) for (const [x, v] of r.entries()) { const name = `${lettered(letters(from.column) + x)}${from.row + y}`; if (v.trim()) cells.set(name, v.trim()); else cells.delete(name); }
+  return { book: bookOf(window), sheet, cells };
+}
+/** A new entry under the headers he wrote himself. Nothing else is done from memory: the person may have sorted or changed the rows since. */
+export function addPlan(task: string, kept: Cell[]): Plan | null { const cells = at(kept); return cells.length && headsOf(cells) ? people(task, kept, cells, false) ?? entry(task, kept, cells) ?? line(task, kept, cells) : null; }
+
+const amountHead = /^(?:amounts?|prices?|costs?|totals?|expenses?|salary|value|spent|marks|score)$/i, totalRow = /^(?:grand )?total\b/i, money = (v: string) => { const n = Number(v.replace(/[$₹€£,\s]/g, '')); return v.trim() && Number.isFinite(n) ? n : null; };
+/** "Make a monthly budget with rent 1200, groceries 400 and petrol 150": a list of things, each with its number, in an empty sheet. */
+export function listPlan(task: string): Plan | null {
+  const m = /^\W*(?:(?:please|can you|could you|now|ok|okay|i want|i need)[, ]+)*(?:make|create|build|prepare|start|set up|write|do)?(?: me)? ?(?:an? |my |the )?((?:[\p{L}]+ ){0,3}?(?:budget|expenses?(?: (?:list|sheet|table|tracker))?|price list|shopping list|cost sheet|bill|list|table|invoice|salary sheet))(?: (?:for|of) [\p{L} ]{2,30}?)?(?: with|:| like| containing| having|,)+ (.+?)[.!]*$/iu.exec(task.trim()); if (!m) return null;
+  const parts = m[2]!.replace(/(\d),(?=\d{3}\b)/g, '$1').split(/\s*(?:,|;| and | & )\s*(?:and )?/i).filter(Boolean), rows = parts.map((p) => /^(\p{L}[\p{L}'’ -]{1,40}?)(?: (?:for|at|of|is|costs?|=|:))* ?[$₹€£]?(\d+(?:\.\d+)?)(?: ?(?:dollars|rupees|euros|pounds|rs))?$/iu.exec(p.trim())); if (rows.length < 2 || rows.some((r) => !r)) return null;
+  const nice = (x: string) => x.trim().replace(/^\p{L}/u, (c) => c.toUpperCase()), lines = ['Item\tAmount', ...rows.map((r) => `${nice(r![1]!)}\t${r![2]}`)];
+  return { steps: [{ do: 'cells', name: 'A1', text: lines.join('\n') }], reply: `**Your ${m[1]!.trim().toLowerCase()} is in the sheet**, ${rows.length} rows. Say “add up the amounts” for the total.` };
+}
+/** The column with the numbers, and what stands in it row by row. */
+function amounts(task: string, kept: Cell[]) {
+  const cells = at(kept), heads = headsOf(cells); if (!heads) return null;
+  const all = cells.filter((c) => c.row === heads.row), said = all.filter((c) => c.value.length > 2 && new RegExp(`\\b${c.value.replace(/[^\p{L}\p{N} ]/gu, '.')}s?\\b`, 'iu').test(task)), numeric = all.filter((h) => { const v = cells.filter((c) => c.column === h.column && c.row > heads.row); return v.length > 0 && v.every((c) => money(c.value) !== null || /^=/.test(c.value)) && !/phone|mobile|id|no\.?$|zip|pin/i.test(h.value); });
+  const pick = numeric.filter((h) => said.includes(h)), col = pick.length === 1 ? pick[0]! : numeric.filter((h) => amountHead.test(h.value)).length === 1 ? numeric.find((h) => amountHead.test(h.value))! : numeric.length === 1 ? numeric[0]! : null, names = all[0]; if (!col || !names || names.column === col.column) return null;
+  const rows = cells.filter((c) => c.column === col.column && c.row > heads.row).map((c) => ({ row: c.row, n: money(c.value), name: cells.find((x) => x.column === names.column && x.row === c.row)?.value ?? '' }));
+  const own = rows.filter((r) => !totalRow.test(r.name)); if (own.length < 2 || own.some((r) => r.n === null || !r.name)) return null;
+  return { col, names, own: own as { row: number; n: number; name: string }[], done: rows.length > own.length, last: Math.max(...cells.map((c) => c.row)), first: heads.row + 1 };
+}
+const plain = (n: number) => (Math.round(n * 100) / 100).toLocaleString('en-US');
+/** "Add up all the expenses" writes the total under the list, "which one is the biggest" only answers. */
+export function sumPlan(task: string, kept: Cell[]): Plan | null {
+  const t = task.trim().replace(/[.?!]+$/, ''); if (/\b(?:row|column|cell|above \d|below \d|over \d|under \d|only|except|without)\b/i.test(t)) return null;
+  const most = /\b(?:which|what|who)\b.*\b(biggest|largest|highest|most expensive|costliest|costs? (?:the )?most|smallest|lowest|cheapest|least)\b/i.exec(t), mean = /\b(?:what(?:['’]?s| is)|calculate|find|tell me)\b.*\b(?:average|mean)\b/i.test(t);
+  const add = /^\W*(?:(?:please|can you|could you|now|also|and|then|ok|okay|just)[, ]+)*(?:add (?:them |it |these |those |everything |all )?(?:all )?up|sum(?: up)?|total(?: up)?|calculate (?:the )?(?:total|sum)|(?:add|put|write|show|give me|find|get) (?:me )?(?:the |a )?(?:grand )?(?:total|sum))\b/i.test(t), ask = /\b(?:what(?:['’]?s| is)|how much (?:is|are|do|does|did))\b.*\b(?:total|sum|altogether|in all|all together|come to)\b/i.test(t);
+  if (!most && !mean && !add && !ask) return null; const a = amounts(t, kept); if (!a) return null;
+  if (most) { const low = /smallest|lowest|cheapest|least/i.test(most[1]!), n = (low ? Math.min : Math.max)(...a.own.map((r) => r.n)), who = a.own.filter((r) => r.n === n).map((r) => r.name); return { steps: [], reply: `**${who.join(' and ')}**, with ${plain(n)}.` }; }
+  const sum = a.own.reduce((x, r) => x + r.n, 0); if (mean) return { steps: [], reply: `The average is **${plain(sum / a.own.length)}**, over ${a.own.length} rows.` };
+  if (ask || a.done) return { steps: [], reply: `The total is **${plain(sum)}**.` };
+  const from = a.names.column.charCodeAt(0), to = a.col.column.charCodeAt(0); if (a.col.column.length > 1 || a.names.column.length > 1 || to < from) return null;
+  // The rows follow each other, so one formula covers them, and it stays right when they change a number.
+  if (a.own.some((r, i) => r.row !== a.first + i)) return null; const end = a.own.at(-1)!.row; if (a.last > end) return null;
+  return { steps: [{ do: 'cells', name: `${a.names.column}${end + 1}`, text: ['Total', ...Array.from({ length: to - from - 1 }, () => ''), `=SUM(${a.col.column}${a.first}:${a.col.column}${end})`].join('\t') }], reply: `**The total is ${plain(sum)}**, in ${a.col.column}${end + 1}.` };
 }

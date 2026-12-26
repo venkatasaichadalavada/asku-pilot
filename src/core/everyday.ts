@@ -125,7 +125,7 @@ export function everyday(words: string, k: Known): Quick[] | null {
     const times = /\btwice\b/.test(t) ? 2 : num(/(\w+) times$/.exec(t)?.[1] ?? 'one'); if (!(times >= 1 && times <= 5)) return null;
     return [{ do: 'scroll', dy: (m[1] === 'up' ? -1 : 1) * (/\b(?:little|bit|slowly|slightly)\b/.test(t) ? 5 : /\blot\b/.test(t) ? 30 : 12) * times }];
   }
-  if ((m = /^zoom (?:(?:page|screen|it) )?(in|out)(?: (?:on )?(?:page|screen|it))?(?: (?:little|bit|little bit|more|again))*$/.exec(t))) return key(m[1] === 'in' ? `${c}+=` : `${c}+-`, m[1] === 'in' ? 'Zoomed in' : 'Zoomed out');
+  if ((m = /^zoom (?:(?:page|screen|it) )?(in|out)(?: (?:on )?(?:page|screen|it))?(?: (?:little|bit|little bit|more|again))*$/.exec(t))) return /excel/i.test(k.app ?? '') ? null : key(m[1] === 'in' ? `${c}+=` : `${c}+-`, m[1] === 'in' ? 'Zoomed in' : 'Zoomed out');
   if (/^(?:make|do) (?:it|text|letters|page|font|words) (?:bit |little |little bit )?(?:bigger|larger)$/.test(t) && inBrowser && !/ it /.test(t)) return key(`${c}+=`, 'Zoomed in');
   if (/^(?:make|do) (?:text|letters|page|font|words) (?:bit |little |little bit )?smaller$/.test(t) && inBrowser) return key(`${c}+-`, 'Zoomed out');
   if (/^(?:reset (?:zoom|page zoom|zoom level)|(?:go back to |set |make )?(?:normal|default|actual|original) (?:zoom|page size)|zoom (?:back )?to (?:normal|100 percent|100|default)|(?:set )?zoom (?:to |at )?100(?: percent)?|undo zoom)$/.test(t)) return key(`${c}+0`, 'Normal size');
@@ -196,8 +196,8 @@ export function everyday(words: string, k: Known): Quick[] | null {
       const w = m[1] && !/^(?:max|full|half)/.test(m[1]) ? num(m[1]) : (m[2] ?? m[1]) === 'half' ? 50 : 100; if (!(w >= 0 && w <= 100)) return null;
       return w === 100 ? key('brightnessup', 'As bright as it goes', 16) : [...key('brightnessdown', 'Brightness at the lowest', 16), ...key('brightnessup', `Brightness at about ${w} percent`, Math.round(w * 16 / 100))];
     }
-    if (new RegExp(`^(?:(?:turn|bring|take|put|bump) up ${lit}${bit}|turn ${lit} up${bit}|(?:increase|raise|up) ${lit}${bit}|${lit} (?:up|increase|higher|high)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?brighter${bit}|${shown} is too (?:dark|dim))$`).test(t)) return key('brightnessup', 'Brighter', by);
-    if (new RegExp(`^(?:(?:turn|bring|take|tone) down ${lit}${bit}|turn ${lit} (?:right |way )?down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|${shown} is too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
+    if (new RegExp(`^(?:(?:turn|bring|take|put|bump) up ${lit}${bit}|turn ${lit} up${bit}|(?:increase|raise|up) ${lit}${bit}|${lit} (?:up|increase|higher|high)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?brighter${bit}|(?:${shown} is |its |it's |it’s )?too (?:dark|dim))$`).test(t)) return key('brightnessup', 'Brighter', by);
+    if (new RegExp(`^(?:(?:turn|bring|take|tone) down ${lit}${bit}|turn ${lit} (?:right |way )?down${bit}|(?:decrease|lower|reduce|down|dim|less) (?:${lit}|screen|display)${bit}|${lit} (?:down|decrease|lower|low)${bit}|(?:make ${shown} )?(?:bit |little |little bit )?(?:dimmer|darker)${bit}|(?:${shown} is |its |it's |it’s )?too bright)$`).test(t)) return key('brightnessdown', 'Dimmer', by);
   }
 
   // The computer
