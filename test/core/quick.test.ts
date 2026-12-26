@@ -172,7 +172,8 @@ test('a yes and a no with his name in front answer every card', async () => {
   }
 });
 
-test('YouTube that is open behind another app is gone on with, not opened twice', async () => {
+// Only the Mac helper can tell which page is open behind another app.
+test('YouTube that is open behind another app is gone on with, not opened twice', { skip: process.platform !== 'darwin' }, async () => {
   const go = async (behind: { pid?: number; app?: string; window?: string }) => {
     const w = world({ app: 'Claude', window: 'Claude' }), call = w.helper.call, did: string[] = [];
     w.helper.call = (m: string, p: any = {}) => { did.push(m === 'key' ? `key ${p.keys}` : m); if (m === 'browser_page') return Promise.resolve(behind); if (m === 'focus') { w.at.app = behind.app!; w.at.window = behind.window!; } return call(m, p); };
