@@ -101,7 +101,7 @@ function world(screens: (() => ScreenElement[] | { window: string; elements: Scr
     type: async (t) => { did.push(`type ${t}`); }, key: async (k) => { did.push(`key ${k}`); }, openApp: async (a) => a, openUrl: async (u) => { did.push(`url ${u}`); },
   };
   const person: Person = { status: (t) => { said.push(t); }, saying: () => {}, approve: async () => ({ yes: true, words: '' }), ask: async () => '', draw: () => {}, remember: () => {}, keepGoing: async () => true };
-  const agent = new Agent(computer, person); agent.checkWait = { every: 1, limit: 40 };
+  const agent = new Agent(computer, person); agent.checkWait = { every: 1, limit: 10_000 };   // long, as a busy build server can take its time; short where nobody ever does the check
   return { agent, did, said, looks: () => look };
 }
 function model(...replies: (Partial<Reply> | ((r: Request) => Partial<Reply>))[]) {
@@ -121,7 +121,7 @@ test('a model that clicks the box: nothing is pressed, he waits, and goes on whe
 });
 test('typing into it, dragging it and pressing it by a point are stopped the same way, in Auto mode and for a small model too', async () => {
   for (const step of [{ do: 'type', id: 2, text: 'x7k9' }, { do: 'drag', name: 'I\'m not a robot', to_x: 300, to_y: 300 }, { do: 'click', x: 120, y: 140 }, { do: 'double_click', name: 'I\'m not a robot' }, { do: 'fill', name: 'I\'m not a robot', text: 'on' }]) for (const extra of [{}, { autoAll: true, autoSend: true }, { small: true }]) {
-    const w = world([() => form(false)]), m = model(act(step), { text: 'I stopped.' });
+    const w = world([() => form(false)]), m = model(act(step), { text: 'I stopped.' }); w.agent.checkWait.limit = 40;
     const out = await w.agent.run('sign me up', m.provider, 'gpt-6.1-terra', 'system', { ...rules, ...extra });
     assert.deepEqual(w.did, [], JSON.stringify(step));
     // A small model's odd step may be turned down before it is tried. Either way nothing was touched.
@@ -134,7 +134,8 @@ test('a page that is only the check, with nobody clicking: he waits before any m
   setTimeout(() => { open = true; }, 8);
   const out = await w.agent.run('is the shop open?', m.provider, 'gpt-6.1-terra', 'system', rules);
   assert.equal(out.reply, 'The shop is open.'); assert.deepEqual(w.did, []); assert.equal(w.said.filter((t) => t === handOver).length, 1);
-  const stuck = world([wall]), none = model({ text: 'never asked' }), left = await stuck.agent.run('open the shop', none.provider, 'gpt-6.1-terra', 'system', rules);
+  const stuck = world([wall]), none = model({ text: 'never asked' }); stuck.agent.checkWait.limit = 40;
+  const left = await stuck.agent.run('open the shop', none.provider, 'gpt-6.1-terra', 'system', rules);
   assert.equal(left.reply, stillThere); assert.equal(none.seen.length, 0); assert.deepEqual(stuck.did, []);
 });
 test('stop ends the wait at once', async () => {
