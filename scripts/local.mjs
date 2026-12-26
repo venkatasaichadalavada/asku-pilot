@@ -18,7 +18,8 @@ try {
   const said = () => bar.run('document.querySelector(".say")?.innerText ?? ""');
   const over = await until(() => bar.run('!!document.querySelector(".answer,[data-act=again]")'), 480_000);
   const steps = await bar.run('window.pilot.call("home:info").then((r) => JSON.stringify(r.ok.log[0]))');
-  if (!over || !steps) throw new Error(`no answer after ${Math.round((Date.now() - t) / 1000)} s`);
+  // Without this a run that hangs says nothing about where it hangs.
+  if (!over || !steps) { await bar.picture('41-no-answer'); throw new Error(`no answer after ${Math.round((Date.now() - t) / 1000)} s. The bar shows: ${String(await bar.run('document.body.className + " | " + document.body.innerText')).replace(/\s+/g, ' ').slice(0, 400)}`); }
   check('does a task with it', JSON.parse(steps).outcome === 'done' && JSON.parse(steps).steps.length > 0, `${Math.round((Date.now() - t) / 1000)} s, ${(await said()).replace(/\n/g, ' ')}`); await bar.picture('41-local-reply');
   if (JSON.parse(steps).outcome !== 'done') console.log(steps);
 } catch (e) { check('ran to the end', false, e.stack); }

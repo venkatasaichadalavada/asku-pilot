@@ -58,6 +58,7 @@ jobs:
         if: always()
         run: npm run test:auto
       - name: Run a task with a real model on this computer
+        env: { ASKU_TRACE: '1' }
         run: npm run test:local
       - name: Package the installer
         run: npx electron-builder --win --publish never
