@@ -98,6 +98,11 @@ export async function alsoInSystem(when: When, task: string, host: PlanHost): Pr
   } catch { went = { to: 'none', why: isMac ? 'I couldn’t add it to Reminders.' : 'I couldn’t add it to your Windows apps.' }; }
   return wentSays(went);
 }
+/** Opens a calendar file in the calendar app. False when Windows has none: opening the file would then only bring up its “pick an app” box, and still count as opened. */
+async function openInCalendar(file: string, host: PlanHost): Promise<boolean> {
+  const { kind } = await host.helper.call<{ kind: string }>('opens_with', { ending: '.ics' });
+  return !!kind && !await shell.openPath(file);
+}
 /** Windows: Microsoft To Do when it is installed, which reads the day and time from the line itself. Otherwise a calendar file, opened in the calendar app for them to save. */
 async function windowsReminder(title: string, at: Date, host: PlanHost): Promise<Went> {
   const has = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-AppxPackage -Name Microsoft.Todos).Name'], 10_000);
@@ -111,7 +116,7 @@ async function windowsReminder(title: string, at: Date, host: PlanHost): Promise
   }
   const file = join(app.getPath('temp'), `asku-reminder-${randomUUID().slice(0, 8)}.ics`);
   await writeFile(file, ics({ id: randomUUID(), title, start: at, alert: 0 }), 'utf8');
-  return await shell.openPath(file) ? { to: 'none', why: 'Windows has no calendar app to put it in, so it is only with me.' } : { to: 'calendar', open: true };
+  return await openInCalendar(file, host) ? { to: 'calendar', open: true } : { to: 'none', why: 'Windows has no calendar app to put it in, so it is only with me.' };
 }
 
 // ---- Calendar
@@ -168,7 +173,7 @@ async function calendarOnWindows(_words: string, a: CalendarAsk, host: PlanHost,
   const now = new Date();
   if (a.do === 'add') {
     const file = join(app.getPath('temp'), `asku-event-${randomUUID().slice(0, 8)}.ics`); await writeFile(file, ics({ id: randomUUID(), title: a.title, start: a.start, end: a.end, ...(a.place ? { place: a.place } : {}), alert: 15 }), 'utf8');
-    if (await shell.openPath(file)) return end('**I couldn’t open your calendar app.** Windows has none set for calendar files.', false);
+    if (!await openInCalendar(file, host)) return end('**I couldn’t open your calendar app.** Windows has none set for calendar files.', false);
     did.push(`Opened “${a.title}” in the calendar app`); return end(`**I opened “${a.title}” in your calendar app, with the day and time filled in.** Press Save there to keep it.`);
   }
   await shell.openExternal(winCalendar); did.push('Opened the calendar app');

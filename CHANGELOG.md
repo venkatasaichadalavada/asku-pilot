@@ -56,6 +56,8 @@ version.
 
 ### Fixed
 
+- On a Windows computer without a calendar app, a reminder no longer opens the "pick an app" box, and he says that it is only
+  with him instead of saying that it is in the calendar.
 - "Play the third one" on YouTube scrolls to it when it is below the edge of a small window.
 - "Close it" after he opened an app or a settings page closes that one.
 - The voice of a video that plays is no longer taken as an order when it tells a story.

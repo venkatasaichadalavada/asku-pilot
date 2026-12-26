@@ -257,6 +257,12 @@ try {
     Check 'unknown app gives not_found' ((Code (Call 'open_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
     Check 'quitting an app that is not open gives not_found' ((Code (Call 'quit_app' @{ name = 'no such app zzqx' })) -eq 'not_found')
     Check 'the shell is never asked to quit' ((Code (Call 'quit_app' @{ name = 'explorer' })) -eq 'not_found')
+    $txt = (Call 'opens_with' @{ ending = '.txt' }).result.kind
+    Check 'an app opens text files' ([bool]$txt) "$txt"
+    $none = Call 'opens_with' @{ ending = '.no-app-zzqx' }
+    Check 'no app opens an unknown kind of file' ($none.result -and $none.result.kind -eq '') "$($none.result.kind)"
+    Check 'a path is no file ending' ((Code (Call 'opens_with' @{ ending = 'C:\a.txt' })) -eq 'bad_request')
+    Write-Host "note  calendar files are opened by: '$((Call 'opens_with' @{ ending = '.ics' }).result.kind)'"
     Check 'unknown element gives stale' ((Code (Call 'click' @{ element = 999999; button = 'left'; count = 1 })) -eq 'stale')
 
     # ---- A menu of the old kind. However Windows presses it, the helper must not take that for the person's own mouse:

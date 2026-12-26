@@ -140,6 +140,7 @@ namespace AskuPilot
 
         // Windows
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] public static extern int AssocQueryStringW(uint flags, int what, string of, string verb, System.Text.StringBuilder to, ref uint length);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
@@ -593,6 +594,7 @@ namespace AskuPilot
                 case "open_url": Apps.OpenUrl(p.Str("url")); return nothing;
                 case "apps": return Wire.Obj("apps", Apps.List());
                 case "focus": Apps.Focus(p.Int("pid")); return nothing;
+                case "opens_with": return Wire.Obj("kind", Apps.OpensWith(p.Str("ending")));
                 case "window": return Apps.WindowInfo(p);
                 case "windows": return Apps.Seen(p);
                 case "read_text": return Apps.ReadText(p);
@@ -1384,6 +1386,16 @@ namespace AskuPilot
                 if (sw.ElapsedMilliseconds > ms) return false;
                 Thread.Sleep(15);
             }
+        }
+
+        // The kind of file Windows takes an ending for, or "" when no app opens it. Opening such a file only brings up
+        // the "pick an app" box, and Windows still says that it went well. 0x400 leaves that box out of the answer, 20 asks for the kind.
+        public static string OpensWith(string ending)
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(ending, "^\\.[A-Za-z0-9-]{1,20}$")) throw new HelperError("bad_request", "\"ending\" is a file ending such as .ics.");
+            uint length = 512;
+            System.Text.StringBuilder to = new System.Text.StringBuilder((int)length);
+            return Native.AssocQueryStringW(0x400, 20, ending, null, to, ref length) == 0 ? to.ToString() : "";
         }
 
         public static void Focus(int pid)

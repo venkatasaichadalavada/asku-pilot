@@ -63,7 +63,10 @@ function asked(): { file: string; method: string; keys: string[] }[] {
 const methods = (text: string) => new Set(all(text, /case "([a-z_]+)"\s*:/g));
 
 test('the Mac helper knows every method the app asks of it, and reads what it is given', () => {
-  const swift = read('native/mac/main.swift') + read('native/mac/Video.swift') + read('native/mac/Notes.swift') + read('native/mac/Sounds.swift'), known = methods(swift.slice(swift.indexOf('private func take(_ line: String)'))), list = asked();
+  const swift = read('native/mac/main.swift') + read('native/mac/Video.swift') + read('native/mac/Notes.swift') + read('native/mac/Sounds.swift'), known = methods(swift.slice(swift.indexOf('private func take(_ line: String)'))), every = asked();
+  // Checked by hand: these calls sit where isMac is false. A new name here needs the same look before it is added.
+  const winOnly = ['opens_with'], list = every.filter((c) => !winOnly.includes(c.method));
+  assert.deepEqual([...new Set(every.map((c) => c.method).filter((m) => !known.has(m)))].sort(), winOnly);
   assert.ok(list.length > 100 && known.has('snapshot'), 'this test no longer finds the calls or the helper’s methods');
   for (const c of list) assert.ok(known.has(c.method), `${c.file} asks the helper for “${c.method}”, which native/mac/main.swift does not have`);
   // A value under a name the helper never reads is dropped without a word.

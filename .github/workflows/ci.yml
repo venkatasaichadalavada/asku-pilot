@@ -33,6 +33,9 @@ jobs:
       - name: Close the Microsoft account window that a new computer opens over everything
         shell: pwsh
         run: |
+          # GitHub's Windows computers open "wsl.exe" by themselves, again and again, to ask for an update. Its window lands over the tests, so it is not let start.
+          $wsl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+          New-Item $wsl -Force | Out-Null; Set-ItemProperty $wsl Debugger "$env:WINDIR\System32\systray.exe"
           # Then the search panel that opened with it: Escape, and a click on the empty desktop.
           Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'
           foreach ($i in 1..3) {
