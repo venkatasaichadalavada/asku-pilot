@@ -1,8 +1,8 @@
 // Downloads the model Settings suggests for this computer, as a person would, and does one real task with it in the test window. About 3 GB.
 import { execFileSync, spawn } from 'node:child_process';
-import { check, sleep, startApp, until } from './drive.mjs';
+import { check, sleep, startApp, toFront, until } from './drive.mjs';
 
-const mac = process.platform === 'darwin', bench = spawn(mac ? 'native/mac/bin/test-bench' : 'native\\win\\bin\\test-bench.exe', [], { env: { ...process.env, BENCH_SECONDS: '900' }, stdio: 'ignore' });
+const mac = process.platform === 'darwin', bench = spawn(mac ? 'native/mac/bin/test-bench' : 'native\\win\\bin\\test-bench.exe', [], { env: { ...process.env, BENCH_SECONDS: '2700' }, stdio: 'ignore' });
 const app = startApp({ ready: true }), bar = await app.open('bar'); await sleep(800);
 try {
   await bar.run('window.pilot.send("bar:settings","Model")'); const home = await app.open('home'); await sleep(1500);
@@ -13,7 +13,7 @@ try {
   await home.run(`document.querySelector("[data-get='${id}']").click()`);
   let t = Date.now(); check('downloads and checks a model', await until(async () => /In use/.test(await row()), 1_800_000), `${Math.round((Date.now() - t) / 1000)} s, ${(await row()).replace(/\n/g, ' ')}`); await home.picture('40-model');
   await home.run('window.pilot.send("home:close")');
-  if (!mac) { const h = spawn('native\\win\\bin\\asku-helper.exe', { stdio: ['pipe', 'pipe', 'inherit'] }); h.stdin.write(`${JSON.stringify({ id: 1, method: 'focus', params: { pid: bench.pid } })}\n`); await sleep(1500); h.stdin.end(); }
+  if (bench.exitCode !== null || !await toFront(bench.pid, 'Asku Test Bench')) throw new Error(`the test window is not in front${bench.exitCode !== null ? ', it has closed' : ''}`);
   await sleep(500); t = Date.now(); await bar.run('window.pilot.send("bar:submit","type Maya Chen into the name field and save it")');
   const said = () => bar.run('document.querySelector(".say")?.innerText ?? ""');
   const over = await until(() => bar.run('!!document.querySelector(".answer,[data-act=again]")'), 480_000);

@@ -10,6 +10,18 @@ export async function until(f, ms = 5000) { const end = Date.now() + ms; for (;;
 let failed = 0;
 export const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${more ? `  (${more})` : ''}`); };
 
+/** Brings the window of a program to the front and looks that it is there: on a new Windows computer another window may still come up over it. The window's title, or '' when it never came. */
+export async function toFront(pid, title, ms = 25_000) {
+  const h = spawn(process.platform === 'darwin' ? 'native/mac/bin/asku-helper' : 'native\\win\\bin\\asku-helper.exe', { stdio: ['pipe', 'pipe', 'inherit'] }), waiting = new Map(); let rest = '', n = 0, last = '', why = '';
+  h.stdout.on('data', (d) => { rest += d; const lines = rest.split('\n'); rest = lines.pop(); for (const l of lines) try { const r = JSON.parse(l); waiting.get(r.id)?.(r); } catch { /* not an answer */ } });
+  const call = (method, params) => Promise.race([new Promise((r) => { waiting.set(++n, r); h.stdin.write(`${JSON.stringify({ id: n, method, params })}\n`); }), sleep(8000).then(() => ({ error: { message: `${method} did not answer` } }))]);
+  const there = await until(async () => {
+    const f = await call('focus', { pid }); why = f.error?.message ?? ''; await sleep(400);
+    last = (await call('snapshot', { image: false, limit: 5 })).result?.window ?? ''; return last.includes(title);
+  }, ms);
+  h.stdin.end(); if (!there) console.log(`note  “${title}” is not in front, “${last}” is. ${why}`); return there ? last : '';
+}
+
 export function startApp(settings) {
   const port = 9300 + Math.floor(Math.random() * 600), profile = mkdtempSync(join(tmpdir(), 'asku-pilot-check-')), windows = {};
   mkdirSync('smoke', { recursive: true });
